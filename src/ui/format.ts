@@ -1,0 +1,59 @@
+/** Display formatting for distances, times and timetables. */
+
+export type Units = 'km' | 'mi';
+
+export function fmtDist(m: number, units: Units, digits?: number): string {
+  if (units === 'mi') {
+    const mi = m / 1609.344;
+    return `${mi.toFixed(digits ?? (mi < 10 ? 1 : 0))} mi`;
+  }
+  const km = m / 1000;
+  return `${km.toFixed(digits ?? (km < 10 ? 1 : 0))} km`;
+}
+
+export function fmtShort(m: number, units: Units): string {
+  if (units === 'mi') {
+    const yd = m / 0.9144;
+    return yd < 400 ? `${Math.round(yd / 10) * 10} yd` : fmtDist(m, units);
+  }
+  return m < 950 ? `${Math.round(m / 10) * 10} m` : fmtDist(m, units);
+}
+
+export function fmtClimb(m: number, units: Units): string {
+  return units === 'mi' ? `${Math.round((m * 3.28084) / 10) * 10} ft` : `${Math.round(m / 5) * 5} m`;
+}
+
+export function fmtDuration(minutes: number): string {
+  const total = Math.max(5, Math.round(minutes / 5) * 5);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (!h) return `${m} min`;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false });
+
+/** Clock time in UK time, e.g. "14:05". */
+export function fmtClock(iso: string | Date): string {
+  return hm.format(typeof iso === 'string' ? new Date(iso) : iso);
+}
+
+export function fmtDay(day: string): string {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+    new Date(`${day}T12:00:00Z`),
+  );
+}
+
+/** "every 30 min", "every 30–60 min", "about hourly". */
+export function fmtHeadway(h: { lo: number; hi: number }): string {
+  const one = (m: number) => (m === 60 ? 'hour' : m === 120 ? '2 hours' : `${m} min`);
+  if (h.lo === h.hi || h.hi - h.lo <= 5) return `every ${one(h.hi)}`;
+  if (h.hi >= 180) return `every ${one(h.lo)} or less often`;
+  return `every ${h.lo}–${h.hi} min`;
+}
+
+/** Value for a datetime-local input, in the device's local time. */
+export function toLocalInput(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}

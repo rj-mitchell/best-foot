@@ -1,0 +1,57 @@
+/** Settings kept between visits. */
+import type { LatLon } from '../engine/geo';
+import type { BaseMap } from './map';
+import type { Units } from './format';
+
+export interface Settings {
+  units: Units;
+  paceKmh: number;
+  base: BaseMap;
+  showTrails: boolean;
+  showWaymarked: boolean;
+  targetKind: 'distance' | 'time';
+  km: number;
+  hours: number;
+  loops: boolean;
+  linear: boolean;
+  start: (LatLon & { label: string }) | null;
+}
+
+const DEFAULTS: Settings = {
+  units: 'km',
+  paceKmh: 4.5,
+  base: 'outdoor',
+  showTrails: true,
+  showWaymarked: true,
+  targetKind: 'distance',
+  km: 8,
+  hours: 2,
+  loops: true,
+  linear: true,
+  start: null,
+};
+
+const KEY = 'trails.settings.v1';
+
+export function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) } : DEFAULTS;
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+export function saveSettings(s: Settings): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* private browsing: settings just won't persist */
+  }
+}
+
+export const PACES: { label: string; kmh: number }[] = [
+  { label: 'Leisurely', kmh: 3.5 },
+  { label: 'Steady', kmh: 4.5 },
+  { label: 'Brisk', kmh: 5.5 },
+];

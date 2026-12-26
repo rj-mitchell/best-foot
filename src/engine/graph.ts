@@ -1,0 +1,269 @@
+/**
+ * The walking network: OSM ways joined at shared nodes, with runs of
+ * plain shape points collapsed so that vertices are only junctions and ends.
+ */
+import { fastDist, projectOnSegment, type LatLon } from './geo';
+import { classifyWay, type WayClass } from './profile';
+import type { OsmRoute, OsmWay, Poi, TileData } from './types';
+
+export interface GraphWay extends WayClass {
+  id: number;
+  tags: Record<string, string>;
+  coords: number[];
+  /** Indices into Graph.routes of waymarked routes using this way. */
+  routes: number[];
+  /** Edge ids cut from this way, in order along it. */
+  edges: number[];
+}
+
+export interface Edge {
+  u: number;
+  v: number;
+  /** Length in metres. */
+  len: number;
+  /** Routing cost (length × way factor). */
+  cost: number;
+  way: number;
+  /** Shape runs from way.coords[i0] to way.coords[i1] unless `geom` is set. */
+  i0: number;
+  i1: number;
+  /** Explicit flat lat/lon shape from u to v, for edges split at a snapped point. */
+  geom?: number[];
+  /** For a split half: the whole edge it was cut from. */
+  parent?: number;
+  /** For a whole edge: halves cut from it by snapping. */
+  kids?: number[];
+}
+
+export interface Snap {
+  vertex: number;
+  /** Distance in metres from the requested point to the network. */
+  dist: number;
+  lat: number;
+  lon: number;
+}
+
+function polylineLength(c: number[], i0: number, i1: number): number {
+  let d = 0;
+  for (let i = i0; i < i1; i++) d += fastDist(c[2 * i], c[2 * i + 1], c[2 * i + 2], c[2 * i + 3]);
+  return d;
+}
+
+export class Graph {
+  ways: GraphWay[] = [];
+  routes: OsmRoute[] = [];
+  pois: Poi[] = [];
+  edges: Edge[] = [];
+  vlat: number[] = [];
+  vlon: number[] = [];
+  /** Edge ids touching each vertex. */
+  adj: number[][] = [];
+  /** Connected-component id per vertex, and total path length of each component. */
+  comp: number[] = [];
+  compLen: number[] = [];
+
+  get vertexCount(): number {
+    return this.vlat.length;
+  }
+
+  static fromTiles(tiles: TileData[]): Graph {
+    const ways = new Map<number, OsmWay>();
+    const routes = new Map<number, OsmRoute>();
+    const pois = new Map<string, Poi>();
+    for (const t of tiles) {
+      for (const w of t.ways) ways.set(w.id, w);
+      for (const r of t.routes) {
+        const have = routes.get(r.id);
+        if (have) have.ways = [...new Set([...have.ways, ...r.ways])];
+        else routes.set(r.id, { ...r, ways: [...r.ways] });
+      }
+      for (const p of t.pois) pois.set(p.id, p);
+    }
+    return Graph.build([...ways.values()], [...routes.values()], [...pois.values()]);
+  }
+
+  static build(osmWays: OsmWay[], routes: OsmRoute[], pois: Poi[] = []): Graph {
+    const g = new Graph();
+    g.routes = routes;
+    g.pois = pois;
+
+    const wayRoutes = new Map<number, number[]>();
+    routes.forEach((r, ri) => {
+      for (const id of r.ways) {
+        const list = wayRoutes.get(id);
+        if (list) list.push(ri);
+        else wayRoutes.set(id, [ri]);
+      }
+    });
+
+    // Keep walkable ways only.
+    const kept: OsmWay[] = [];
+    for (const w of osmWays) {
+      const onRoute = wayRoutes.get(w.id) ?? [];
+      const cls = classifyWay(w.tags, onRoute.length > 0);
+      if (!cls) continue;
+      kept.push(w);
+      g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, routes: onRoute, edges: [], ...cls });
+    }
+
+    // A node becomes a vertex if it ends a way or is used more than once.
+    const uses = new Map<number, number>();
+    for (const w of kept) {
+      const n = w.nodes;
+      for (let i = 0; i < n.length; i++) {
+        const end = i === 0 || i === n.length - 1;
+        uses.set(n[i], (uses.get(n[i]) ?? 0) + (end ? 2 : 1));
+      }
+    }
+    const vertexOf = new Map<number, number>();
+    const vertex = (node: number, lat: number, lon: number): number => {
+      let v = vertexOf.get(node);
+      if (v === undefined) {
+        v = g.vlat.length;
+        vertexOf.set(node, v);
+        g.vlat.push(lat);
+        g.vlon.push(lon);
+        g.adj.push([]);
+      }
+      return v;
+    };
+
+    kept.forEach((w, wi) => {
+      const n = w.nodes;
+      let i0 = 0;
+      for (let i = 1; i < n.length; i++) {
+        if (i < n.length - 1 && uses.get(n[i])! < 2) continue;
+        const u = vertex(n[i0], w.coords[2 * i0], w.coords[2 * i0 + 1]);
+        const v = vertex(n[i], w.coords[2 * i], w.coords[2 * i + 1]);
+        const len = polylineLength(w.coords, i0, i);
+        if (len > 0) g.addEdge({ u, v, len, cost: len * g.ways[wi].factor, way: wi, i0, i1: i });
+        i0 = i;
+      }
+    });
+
+    g.computeComponents();
+    return g;
+  }
+
+  private addEdge(e: Edge, register = true): number {
+    const id = this.edges.length;
+    this.edges.push(e);
+    this.adj[e.u].push(id);
+    if (e.v !== e.u) this.adj[e.v].push(id);
+    if (register) this.ways[e.way].edges.push(id);
+    return id;
+  }
+
+  private computeComponents(): void {
+    const n = this.vertexCount;
+    this.comp = new Array(n).fill(-1);
+    this.compLen = [];
+    for (let s = 0; s < n; s++) {
+      if (this.comp[s] !== -1) continue;
+      const c = this.compLen.length;
+      let total = 0;
+      const stack = [s];
+      this.comp[s] = c;
+      while (stack.length) {
+        const x = stack.pop()!;
+        for (const ei of this.adj[x]) {
+          const e = this.edges[ei];
+          if (e.u === x) total += e.len;
+          const y = e.u === x ? e.v : e.u;
+          if (this.comp[y] === -1) {
+            this.comp[y] = c;
+            stack.push(y);
+          }
+        }
+      }
+      this.compLen.push(total);
+    }
+  }
+
+  /** An edge plus the edges that cover the same ground (its split halves or its parent). */
+  sameGround(edge: number): number[] {
+    const e = this.edges[edge];
+    if (e.parent !== undefined) return [edge, e.parent];
+    return e.kids ? [edge, ...e.kids] : [edge];
+  }
+
+  other(edge: number, vertex: number): number {
+    const e = this.edges[edge];
+    return e.u === vertex ? e.v : e.u;
+  }
+
+  /** Flat lat/lon shape of an edge, oriented to start at `from`. */
+  edgeCoords(edge: number, from: number): number[] {
+    const e = this.edges[edge];
+    const shape = e.geom ?? this.ways[e.way].coords.slice(2 * e.i0, 2 * e.i1 + 2);
+    if (from === e.u) return shape;
+    const out: number[] = new Array(shape.length);
+    for (let i = 0, j = shape.length - 2; j >= 0; i += 2, j -= 2) {
+      out[i] = shape[j];
+      out[i + 1] = shape[j + 1];
+    }
+    return out;
+  }
+
+  /**
+   * Attach a point to the network: finds the nearest spot on any way (ignoring
+   * tiny disconnected fragments), and returns a vertex there, splitting the
+   * edge if the spot is mid-way along one.
+   */
+  snap(p: LatLon, maxDist = 600): Snap | null {
+    const pass = (minCompLen: number): Snap | null => {
+      let best = Infinity;
+      let bw = -1;
+      let bi = -1;
+      let bp = { t: 0, lat: 0, lon: 0, dist: 0 };
+      const dLatMax = maxDist / 111000;
+      for (let wi = 0; wi < this.ways.length; wi++) {
+        const w = this.ways[wi];
+        if (!w.edges.length) continue;
+        if (this.compLen[this.comp[this.edges[w.edges[0]].u]] < minCompLen) continue;
+        const c = w.coords;
+        for (let i = 0; i + 3 < c.length; i += 2) {
+          const dl = Math.min(Math.abs(c[i] - p.lat), Math.abs(c[i + 2] - p.lat));
+          if (dl > dLatMax && (c[i] - p.lat) * (c[i + 2] - p.lat) > 0) continue;
+          const pr = projectOnSegment(p.lat, p.lon, c[i], c[i + 1], c[i + 2], c[i + 3]);
+          if (pr.dist < best) {
+            best = pr.dist;
+            bw = wi;
+            bi = i / 2;
+            bp = pr;
+          }
+        }
+      }
+      if (bw < 0 || best > maxDist) return null;
+      return { vertex: this.vertexAt(bw, bi, bp.lat, bp.lon), dist: best, lat: bp.lat, lon: bp.lon };
+    };
+    // Prefer the connected network; fall back to fragments only if nothing else is near.
+    return pass(2000) ?? pass(0);
+  }
+
+  /** Vertex at parameter t along segment `seg` of way `wi`, creating one if needed. */
+  private vertexAt(wi: number, seg: number, lat: number, lon: number): number {
+    const w = this.ways[wi];
+    const ei = w.edges.find((id) => this.edges[id].i0 <= seg && seg < this.edges[id].i1);
+    if (ei === undefined) return this.edges[w.edges[0]].u;
+    const e = this.edges[ei];
+    const c = w.coords;
+    const before = polylineLength(c, e.i0, seg) + fastDist(c[2 * seg], c[2 * seg + 1], lat, lon);
+    if (before < 3) return e.u;
+    if (e.len - before < 3) return e.v;
+    const x = this.vlat.length;
+    this.vlat.push(lat);
+    this.vlon.push(lon);
+    this.adj.push([]);
+    this.comp.push(this.comp[e.u]);
+    const head = c.slice(2 * e.i0, 2 * seg + 2);
+    head.push(lat, lon);
+    const tail = [lat, lon, ...c.slice(2 * seg + 2, 2 * e.i1 + 2)];
+    const base = { way: wi, i0: e.i0, i1: e.i1, parent: ei };
+    const rest = e.len - before;
+    const a = this.addEdge({ ...base, u: e.u, v: x, len: before, cost: before * w.factor, geom: head }, false);
+    const b = this.addEdge({ ...base, u: x, v: e.v, len: rest, cost: rest * w.factor, geom: tail }, false);
+    (e.kids ??= []).push(a, b);
+    return x;
+  }
+}

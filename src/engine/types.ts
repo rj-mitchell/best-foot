@@ -1,0 +1,79 @@
+import type { LatLon } from './geo';
+
+/** A walkable OpenStreetMap way, as stored in the tile cache. */
+export interface OsmWay {
+  id: number;
+  /** OSM node ids, one per vertex — shared ids are how ways join up. */
+  nodes: number[];
+  /** Flat [lat0, lon0, lat1, lon1, …], same length ×2 as `nodes`. */
+  coords: number[];
+  tags: Record<string, string>;
+}
+
+/** A waymarked walking route (OSM route relation), e.g. "Cumbria Way". */
+export interface OsmRoute {
+  id: number;
+  name: string;
+  ref?: string;
+  /** iwn / nwn / rwn / lwn: international, national, regional, local. */
+  network?: string;
+  /** Ids of member ways inside the fetched area. */
+  ways: number[];
+}
+
+export type PoiKind =
+  | 'peak'
+  | 'place'
+  | 'viewpoint'
+  | 'attraction'
+  | 'pub'
+  | 'cafe'
+  | 'parking'
+  | 'toilets'
+  | 'water'
+  | 'wood'
+  | 'waterfall'
+  | 'historic'
+  | 'station';
+
+export interface Poi extends LatLon {
+  id: string;
+  kind: PoiKind;
+  name?: string;
+  /** Elevation in metres for peaks, when tagged. */
+  ele?: number;
+  /** place=* value (town, village, hamlet, …) for kind "place". */
+  place?: string;
+  /** Extent of area features (lakes, woods): [south, west, north, east]. */
+  box?: [number, number, number, number];
+}
+
+export interface TileData {
+  key: string;
+  version: number;
+  fetchedAt: number;
+  ways: OsmWay[];
+  routes: OsmRoute[];
+  pois: Poi[];
+}
+
+/** What kind of ground an edge is, for stats and map styling. */
+export type Kind = 'path' | 'track' | 'lane' | 'road';
+
+/** Minimal async key-value store (IndexedDB in the app, memory in tests). */
+export interface KV {
+  get<T>(key: string): Promise<T | undefined>;
+  set<T>(key: string, value: T): Promise<void>;
+}
+
+export class MemoryKV implements KV {
+  private m = new Map<string, unknown>();
+  async get<T>(key: string): Promise<T | undefined> {
+    return this.m.get(key) as T | undefined;
+  }
+  async set<T>(key: string, value: T): Promise<void> {
+    this.m.set(key, value);
+  }
+}
+
+export type Progress = (message: string) => void;

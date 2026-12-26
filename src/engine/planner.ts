@@ -1,0 +1,486 @@
+/**
+ * Ties the engine together: loads map data, finds and scores walks, measures
+ * climb and time, and looks up public transport for one-way routes.
+ */
+import { bboxAround, bboxOfPoints, bboxUnion, bearing, fastDist, tileKey, tilesForBBox, type BBox, type LatLon } from './geo';
+import { Elevation, profileOf, walkingMinutes } from './elevation';
+import { Graph } from './graph';
+import { TILE_ZOOM, TileStore, type FetchLike } from './osm';
+import { joinWalks, shortestPath, walkCoords, walkStats, type Walk } from './route';
+import {
+  findHighlights,
+  generateLinear,
+  generateLoops,
+  overlap,
+  pickDiverse,
+  type Candidate,
+  type Highlight,
+  type Shape,
+} from './suggest';
+import { dayTimetable, reachableStops, ukDayOf, type ReachableStop, type ServiceSummary, type TransitInfo } from './transit';
+import type { Kind, Poi, Progress, TileData } from './types';
+
+export interface SuggestRequest {
+  start: LatLon;
+  target: { kind: 'distance'; meters: number } | { kind: 'time'; minutes: number };
+  /** Offer circular walks. */
+  loops: boolean;
+  /** Offer one-way walks with public transport back. */
+  linear: boolean;
+  /** Flat walking speed in km/h. */
+  paceKmh: number;
+  /** When the walk starts (ISO). Used to read the right day's timetable. */
+  depart: string;
+}
+
+export interface RouteResult {
+  id: string;
+  title: string;
+  shape: Shape | 'custom';
+  /** Flat [lat, lon, …]. */
+  coords: number[];
+  length: number;
+  minutes: number;
+  ascent: number;
+  descent: number;
+  profile: { dist: number[]; ele: number[] } | null;
+  byKind: Record<Kind, number>;
+  rightOfWay: number;
+  unverified: number;
+  demanding: number;
+  repeated: number;
+  trails: { name: string; length: number }[];
+  highlights: Highlight[];
+  start: LatLon;
+  end: LatLon;
+  /** For one-way walks: where the walk ends and how to get back. */
+  endStop?: { name: string; lat: number; lon: number };
+  transit?: TransitInfo | null;
+}
+
+export interface SuggestResponse {
+  routes: RouteResult[];
+  /** Things worth telling the user, e.g. why no one-way walks were found. */
+  notes: string[];
+}
+
+export interface PlannerDeps {
+  tiles: TileStore;
+  elevation: Elevation;
+  fetchFn?: FetchLike;
+}
+
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+
+function nearestPlace(pois: Poi[], p: LatLon, maxM: number): Poi | null {
+  let best: Poi | null = null;
+  let bd = maxM;
+  for (const poi of pois) {
+    if (poi.kind !== 'place' || !poi.name || poi.place === 'locality') continue;
+    const d = fastDist(p.lat, p.lon, poi.lat, poi.lon);
+    // Bigger places "win" from further away.
+    const w = poi.place === 'city' || poi.place === 'town' ? 0.5 : poi.place === 'village' ? 0.75 : 1;
+    if (d * w < bd) {
+      bd = d * w;
+      best = poi;
+    }
+  }
+  return best;
+}
+
+/** How well a feature names a walk; 0 means never use it. */
+function nameRank(h: Highlight): number {
+  switch (h.kind) {
+    case 'peak':
+      return 6 + Math.min(2, (h.ele ?? 0) / 500);
+    case 'waterfall':
+      return 5.5;
+    case 'water': {
+      const size = h.box ? fastDist(h.box[0], h.box[1], h.box[2], h.box[3]) : 0;
+      return /basin|pond|reservoir no|lagoon|sewage/i.test(h.name ?? '') ? 0 : size > 900 ? 5.8 : 3.6;
+    }
+    case 'place':
+      return h.place === 'village' || h.place === 'town' ? 4.6 : h.place === 'hamlet' ? 4.2 : h.place === 'locality' ? 2.6 : 2;
+    case 'historic':
+      return 3.8;
+    case 'wood':
+      return 3.4;
+    case 'viewpoint':
+      return 3.2;
+    case 'attraction':
+      return 2.2;
+    default:
+      return 0;
+  }
+}
+
+/** Up to `n` distinct named features that best describe where a walk goes. */
+function namedFeatures(c: { highlights: Highlight[]; length: number }, avoid: Set<string>, n: number): string[] {
+  const picked = c.highlights
+    .filter((h) => h.name && !avoid.has(h.name) && h.at > 0.08 * c.length && h.at < 0.94 * c.length)
+    .map((h) => ({ h, rank: nameRank(h) }))
+    .filter((p) => p.rank > 0)
+    .sort((a, b) => b.rank - a.rank);
+  const names: Highlight[] = [];
+  for (const p of picked) {
+    if (names.length >= n) break;
+    if (names.every((x) => x.name !== p.h.name && Math.abs(x.at - p.h.at) > 0.12 * c.length)) names.push(p.h);
+  }
+  return names.sort((a, b) => a.at - b.at).map((h) => h.name!.replace(/\s*\([^)]*\)\s*$/, ''));
+}
+
+/** Trim the highlight list for display: no clutter from the town you start in. */
+function tidyHighlights(list: Highlight[], length: number, oneWay: boolean): Highlight[] {
+  const edge = Math.min(700, 0.12 * length);
+  const mid = (h: Highlight) => h.at > edge && (oneWay || h.at < length - edge);
+  const seen = new Set<string>();
+  const out: Highlight[] = [];
+  let refreshments = 0;
+  for (const h of list) {
+    const key = `${h.kind}:${h.name ?? h.id}`;
+    if (seen.has(key)) continue;
+    if (h.kind === 'pub' || h.kind === 'cafe') {
+      if (!h.name || !mid(h) || refreshments >= 6) continue;
+      refreshments++;
+    } else if (h.kind === 'toilets' || h.kind === 'parking') {
+      if (out.some((o) => o.kind === h.kind && Math.abs(o.at - h.at) < 1500)) continue;
+    } else if (!h.name) continue;
+    else if (h.kind === 'water' && nameRank(h) === 0) continue;
+    seen.add(key);
+    out.push(h);
+  }
+  return out;
+}
+
+function listNames(names: string[]): string {
+  return names.length <= 1 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+}
+
+function titleFor(
+  shape: Shape,
+  highlights: Highlight[],
+  stats: { length: number; trails: { name: string; length: number }[] },
+  coords: number[],
+  startName: string | null,
+  endName: string | null,
+  /** Feature names already used by other titles in this list, to keep titles distinct. */
+  used: Set<string> = new Set(),
+): string {
+  const avoid = new Set<string>([startName ?? '', endName ?? '']);
+  let feats = namedFeatures({ highlights, length: stats.length }, avoid, 2);
+  if (feats.length && feats.every((f) => used.has(f))) {
+    // Another walk already carries these names: describe this one by what is different about it.
+    const fresh = namedFeatures({ highlights, length: stats.length }, new Set([...avoid, ...used]), 1);
+    if (fresh.length) feats = [feats[0], fresh[0]];
+  }
+  for (const f of feats) used.add(f);
+  const trail = stats.trails[0] && stats.trails[0].length > 0.45 * stats.length ? stats.trails[0].name : null;
+  if (shape === 'linear') {
+    const to = endName ?? 'the bus stop';
+    const from = startName ? `${startName} to ` : 'To ';
+    if (feats.length) return `${from}${to} via ${listNames(feats)}`;
+    if (trail) return `${from}${to} on the ${trail.replace(/^the /i, '')}`;
+    return `${from}${to}`;
+  }
+  const kind = shape === 'out-and-back' ? 'there and back' : 'circular';
+  if (feats.length) return `${listNames(feats)} ${shape === 'out-and-back' ? '— there and back' : 'circular'}`;
+  if (trail) return `${trail} ${kind}`;
+  // Fall back to the direction the walk heads in.
+  let lat = 0;
+  let lon = 0;
+  const n = coords.length / 2;
+  for (let i = 0; i < coords.length; i += 2) {
+    lat += coords[i];
+    lon += coords[i + 1];
+  }
+  const dir = COMPASS[Math.round(bearing(coords[0], coords[1], lat / n, lon / n) / 45) % 8];
+  return `${kind[0].toUpperCase()}${kind.slice(1)} walk to the ${dir}${startName ? ` of ${startName}` : ''}`;
+}
+
+/** Keep the services a walker would actually use: drop roundabout and one-off ones when better exist. */
+function usefulServices(services: ServiceSummary[]): ServiceSummary[] {
+  if (!services.length) return services;
+  const best = Math.min(...services.map((s) => s.typicalMinutes));
+  const direct = services.some((s) => s.changes === 0);
+  const regular = services.some((s) => s.journeys.length >= 4);
+  return services
+    .filter(
+      (s) =>
+        s.typicalMinutes <= Math.max(best * 2, best + 25) &&
+        !(direct && s.changes > 0 && s.journeys.length < 4) &&
+        !(regular && s.journeys.length < 2),
+    )
+    .slice(0, 3);
+}
+
+let nextId = 1;
+
+export class Planner {
+  private graph: Graph | null = null;
+  private graphKey = '';
+  private fetchFn: FetchLike;
+
+  constructor(private deps: PlannerDeps) {
+    this.fetchFn = deps.fetchFn ?? ((u, i) => fetch(u, i));
+  }
+
+  /** Path data for every tile touching `bbox` (downloads what is missing). */
+  loadTiles(bbox: BBox, progress?: Progress): Promise<TileData[]> {
+    return this.deps.tiles.ensure(bbox, progress);
+  }
+
+  private async graphFor(bbox: BBox, progress?: Progress): Promise<Graph> {
+    const key = tilesForBBox(bbox, TILE_ZOOM).map(tileKey).sort().join(',');
+    if (this.graph && this.graphKey === key) return this.graph;
+    const tiles = await this.loadTiles(bbox, progress);
+    this.graph = Graph.fromTiles(tiles);
+    this.graphKey = key;
+    return this.graph;
+  }
+
+  private async toResult(
+    g: Graph,
+    shape: Shape | 'custom',
+    walk: Walk,
+    paceKmh: number,
+    pre?: { coords: number[]; highlights: Highlight[] },
+  ): Promise<RouteResult> {
+    const stats = walkStats(g, walk);
+    const coords = pre?.coords ?? walkCoords(g, walk);
+    const highlights = pre?.highlights ?? findHighlights(g.pois, coords);
+    const prof = await profileOf(this.deps.elevation, coords).catch(() => null);
+    const ascent = prof?.ascent ?? 0;
+    const n = coords.length;
+    return {
+      id: `r${nextId++}`,
+      title: '',
+      shape,
+      coords,
+      length: stats.length,
+      minutes: walkingMinutes(stats.length, ascent, paceKmh),
+      ascent,
+      descent: prof?.descent ?? 0,
+      profile: prof ? { dist: prof.dist, ele: prof.ele } : null,
+      byKind: stats.byKind,
+      rightOfWay: stats.rightOfWay,
+      unverified: stats.unverified,
+      demanding: stats.demanding,
+      repeated: stats.repeated,
+      trails: stats.trails.filter((t) => t.length > 0.06 * stats.length).slice(0, 4),
+      highlights,
+      start: { lat: coords[0], lon: coords[1] },
+      end: { lat: coords[n - 2], lon: coords[n - 1] },
+    };
+  }
+
+  /** Suggest walks from a start point for a target distance or time. */
+  async suggest(req: SuggestRequest, progress: Progress = () => {}): Promise<SuggestResponse> {
+    const notes: string[] = [];
+    const pace = req.paceKmh;
+    const byTime = req.target.kind === 'time';
+    const targetMin = req.target.kind === 'time' ? req.target.minutes : 0;
+    // For a time target, start from a flat-ground guess and correct for hills below.
+    let D = req.target.kind === 'distance' ? req.target.meters : (targetMin / 60) * pace * 1000 * 0.9;
+    const depart = new Date(req.depart);
+
+    const loopBox = (d: number) => bboxAround(req.start, Math.min(0.45 * d + 600, 15000));
+    let bbox = loopBox(D);
+    let g = await this.graphFor(bbox, progress);
+    let snap = g.snap(req.start, 600);
+    if (!snap) throw new Error('No paths or roads found near that starting point.');
+    const startName = nearestPlace(g.pois, req.start, 1500)?.name ?? null;
+
+    type Scored = { c: Candidate; r: RouteResult; final: number };
+    const measure = async (cands: Candidate[], gr: Graph): Promise<Scored[]> =>
+      Promise.all(
+        cands.map(async (c) => {
+          const r = await this.toResult(gr, c.shape, c.walk, pace, c);
+          return { c, r, final: c.score };
+        }),
+      );
+    const fit = (r: RouteResult) =>
+      byTime ? Math.abs(r.minutes - targetMin) / targetMin : Math.abs(r.length - D) / D;
+
+    /* ---- circular walks ---- */
+    let loops: Scored[] = [];
+    if (req.loops) {
+      progress('Looking for circular walks…');
+      let cands = pickDiverse(g, generateLoops(g, snap.vertex, D), 10, 0.75);
+      loops = await measure(cands, g);
+      if (byTime && loops.length) {
+        // Hills change how far you get in the time: rescale the distance once and retry.
+        const ratios = loops.map((l) => targetMin / l.r.minutes).sort((a, b) => a - b);
+        const ratio = ratios[ratios.length >> 1];
+        if (Math.abs(ratio - 1) > 0.07) {
+          D *= Math.max(0.6, Math.min(1.5, ratio));
+          bbox = loopBox(D);
+          g = await this.graphFor(bbox, progress);
+          snap = g.snap(req.start, 600)!;
+          cands = pickDiverse(g, generateLoops(g, snap.vertex, D), 10, 0.75);
+          loops = await measure(cands, g);
+        }
+      }
+      loops = loops.filter((l) => fit(l.r) <= 0.22);
+      if (!loops.length) notes.push('No circular walk of that length was found from here — try a different distance.');
+    }
+    const loopGraph = g;
+
+    /* ---- one-way walks with a ride back ---- */
+    let linear: Scored[] = [];
+    let linGraph = g;
+    let stops: ReachableStop[] = [];
+    let inBand: ReachableStop[] = [];
+    if (req.linear) {
+      progress('Checking buses and trains…');
+      const walkMs = (byTime ? targetMin : walkingMinutes(D, D * 0.02, pace)) * 60000;
+      try {
+        stops = await reachableStops(req.start, new Date(depart.getTime() + walkMs + 30 * 60000), {
+          fetchFn: this.fetchFn,
+        });
+      } catch {
+        notes.push('Public transport information is unavailable right now, so only circular walks are shown.');
+      }
+      if (stops.length) {
+        inBand = stops.filter((s) => {
+          const crow = fastDist(req.start.lat, req.start.lon, s.lat, s.lon);
+          return crow >= 0.45 * D && crow <= 0.85 * D;
+        });
+        // One promising stop per compass sector decides which extra map data to fetch.
+        const sectors = new Map<number, ReachableStop>();
+        for (const s of inBand) {
+          const k = Math.floor(bearing(req.start.lat, req.start.lon, s.lat, s.lon) / 60);
+          const cur = sectors.get(k);
+          if (!cur || s.rides < cur.rides || (s.rides === cur.rides && s.minutes < cur.minutes)) sectors.set(k, s);
+        }
+        let box = bbox;
+        let budget = 30;
+        const have = new Set(tilesForBBox(bbox, TILE_ZOOM).map(tileKey));
+        for (const s of [...sectors.values()].sort((a, b) => a.rides - b.rides || a.minutes - b.minutes)) {
+          const corridor = bboxOfPoints([req.start, s], 1800);
+          const extra = tilesForBBox(bboxUnion(box, corridor), TILE_ZOOM).filter((t) => !have.has(tileKey(t)));
+          if (extra.length > budget) continue;
+          budget -= extra.length;
+          box = bboxUnion(box, corridor);
+          for (const t of extra) have.add(tileKey(t));
+        }
+        if (inBand.length) {
+          progress('Looking for one-way walks…');
+          linGraph = await this.graphFor(box, progress);
+          const ls = linGraph.snap(req.start, 600);
+          if (ls) {
+            const cands = generateLinear(linGraph, ls.vertex, D, inBand);
+            // Prefer direct, quick rides back when routes are otherwise similar.
+            for (const c of cands) {
+              const s = inBand[c.stop!];
+              c.score += s.rides === 1 ? 0.05 : 0;
+            }
+            linear = await measure(pickDiverse(linGraph, cands, 6, 0.7), linGraph);
+            linear = linear.filter((l) => fit(l.r) <= 0.25);
+          }
+        }
+        if (!linear.length)
+          notes.push('No one-way walk of that length ends near a bus or train back to the start.');
+      } else if (!notes.length || req.loops) {
+        if (!notes.some((n) => n.startsWith('Public transport')))
+          notes.push('No bus or train back to this starting point was found, so only circular walks are shown.');
+      }
+    }
+
+    /* ---- final ranking, with distance/time fit now exact ---- */
+    const rank = (list: Scored[]) => {
+      for (const s of list) s.final = s.c.score - 0.5 * Math.max(0, fit(s.r) - 0.05);
+      return list.sort((a, b) => b.final - a.final);
+    };
+    const takeDiverse = (list: Scored[], gr: Graph, max: number, maxOverlap: number) => {
+      const out: Scored[] = [];
+      for (const s of rank(list)) {
+        if (out.length >= max) break;
+        if (out.every((o) => overlap(gr, s.c, o.c) <= maxOverlap)) out.push(s);
+      }
+      return out;
+    };
+    let pickedLoops = takeDiverse(loops, loopGraph, 4, 0.55);
+    // Only show there-and-back walks when there are few real circuits.
+    const circuits = pickedLoops.filter((l) => l.c.shape !== 'out-and-back');
+    if (circuits.length >= 2) pickedLoops = circuits;
+    const pickedLinear = takeDiverse(linear, linGraph, 3, 0.5);
+
+    const usedNames = new Set<string>();
+    const titles = new Set<string>();
+    for (const s of pickedLoops) {
+      s.r.title = titleFor(s.c.shape, s.r.highlights, s.r, s.r.coords, startName, null, usedNames);
+    }
+    // Two walks that still end up with the same name are too alike to offer both.
+    pickedLoops = pickedLoops.filter((s) => (titles.has(s.r.title) ? false : (titles.add(s.r.title), true)));
+
+    if (pickedLinear.length) {
+      progress('Reading timetables…');
+      const day = ukDayOf(depart);
+      await Promise.all(
+        pickedLinear.map(async (s) => {
+          const stop = inBand[s.c.stop!];
+          s.r.endStop = { name: stop.name, lat: stop.lat, lon: stop.lon };
+          const endName = nearestPlace(linGraph.pois, stop, 1200)?.name ?? null;
+          const samePlace = endName === startName;
+          s.r.title = titleFor('linear', s.r.highlights, s.r, s.r.coords, startName, samePlace ? stop.name : (endName ?? stop.name));
+          try {
+            s.r.transit = await dayTimetable(s.r.end, req.start, day, this.fetchFn);
+          } catch {
+            s.r.transit = null;
+          }
+        }),
+      );
+    }
+    // A one-way walk is only useful if something actually runs back that day.
+    const usable = pickedLinear.filter((s) => s.r.transit === null || s.r.transit!.services.length > 0);
+    if (pickedLinear.length && !usable.length)
+      notes.push('One-way walks were found, but nothing runs back from them on that day.');
+
+    for (const s of [...pickedLoops, ...usable]) {
+      s.r.highlights = tidyHighlights(s.r.highlights, s.r.length, s.c.shape === 'linear');
+      if (s.r.transit) s.r.transit.services = usefulServices(s.r.transit.services);
+    }
+
+    // Interleave so both kinds are visible near the top.
+    const routes: RouteResult[] = [];
+    const a = pickedLoops.map((s) => s.r);
+    const b = usable.map((s) => s.r);
+    while (a.length || b.length) {
+      if (a.length) routes.push(a.shift()!);
+      if (b.length) routes.push(b.shift()!);
+    }
+    return { routes, notes };
+  }
+
+  /** Route through the given points in order, following paths and trails. */
+  async route(waypoints: LatLon[], paceKmh: number, progress?: Progress): Promise<RouteResult> {
+    if (waypoints.length < 2) throw new Error('Add at least two points.');
+    const g = await this.graphFor(bboxOfPoints(waypoints, 1500), progress);
+    const snaps = waypoints.map((p) => g.snap(p, 800));
+    if (snaps.some((s) => !s)) throw new Error('One of the points is too far from any path.');
+    const legs: Walk[] = [];
+    for (let i = 1; i < snaps.length; i++) {
+      const leg = shortestPath(g, snaps[i - 1]!.vertex, snaps[i]!.vertex);
+      if (!leg) throw new Error('No walkable route links those points.');
+      legs.push(leg);
+    }
+    const r = await this.toResult(g, 'custom', joinWalks(...legs), paceKmh);
+    r.highlights = tidyHighlights(r.highlights, r.length, true);
+    const startName = nearestPlace(g.pois, r.start, 1200)?.name;
+    const endName = nearestPlace(g.pois, r.end, 1200)?.name;
+    const closed = fastDist(r.start.lat, r.start.lon, r.end.lat, r.end.lon) < 150;
+    r.title = closed
+      ? `Circular route${startName ? ` from ${startName}` : ''}`
+      : startName && endName && startName !== endName
+        ? `${startName} to ${endName}`
+        : 'Planned route';
+    return r;
+  }
+
+  /** Public transport between two places for the day containing `when`. */
+  async transit(from: LatLon, to: LatLon, when: string): Promise<TransitInfo> {
+    const info = await dayTimetable(from, to, ukDayOf(new Date(when)), this.fetchFn);
+    info.services = usefulServices(info.services);
+    return info;
+  }
+}

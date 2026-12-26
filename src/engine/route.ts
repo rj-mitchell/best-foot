@@ -1,0 +1,234 @@
+/** Shortest-path search over the walking network, and route assembly. */
+import { Graph } from './graph';
+import { fastDist } from './geo';
+import { MIN_FACTOR } from './profile';
+import type { Kind } from './types';
+
+class MinHeap {
+  private keys: number[] = [];
+  private vals: number[] = [];
+  get size(): number {
+    return this.keys.length;
+  }
+  push(key: number, val: number): void {
+    const k = this.keys;
+    const v = this.vals;
+    let i = k.length;
+    k.push(key);
+    v.push(val);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (k[p] <= key) break;
+      k[i] = k[p];
+      v[i] = v[p];
+      i = p;
+    }
+    k[i] = key;
+    v[i] = val;
+  }
+  /** Removes the smallest entry; read it first with topKey/topVal. */
+  pop(): void {
+    const k = this.keys;
+    const v = this.vals;
+    const key = k.pop()!;
+    const val = v.pop()!;
+    const n = k.length;
+    if (n === 0) return;
+    let i = 0;
+    for (;;) {
+      let c = 2 * i + 1;
+      if (c >= n) break;
+      if (c + 1 < n && k[c + 1] < k[c]) c++;
+      if (k[c] >= key) break;
+      k[i] = k[c];
+      v[i] = v[c];
+      i = c;
+    }
+    k[i] = key;
+    v[i] = val;
+  }
+  topKey(): number {
+    return this.keys[0];
+  }
+  topVal(): number {
+    return this.vals[0];
+  }
+}
+
+export interface SearchOptions {
+  /** Stop once this vertex is settled. */
+  target?: number;
+  /** Do not explore beyond this many metres from the source. */
+  maxLen?: number;
+  /** Extra cost multipliers per edge id (e.g. to discourage re-walking a path). */
+  penalty?: Map<number, number>;
+}
+
+export interface SearchTree {
+  source: number;
+  /** Weighted cost from the source; Infinity if unreached. */
+  cost: Float64Array;
+  /** Real length in metres along the cheapest path. */
+  len: Float64Array;
+  /** Edge by which each vertex was reached, -1 for the source/unreached. */
+  prev: Int32Array;
+}
+
+/** Dijkstra (A* when a target is given) from `source`. */
+export function search(g: Graph, source: number, opts: SearchOptions = {}): SearchTree {
+  const n = g.vertexCount;
+  const cost = new Float64Array(n).fill(Infinity);
+  const len = new Float64Array(n);
+  const prev = new Int32Array(n).fill(-1);
+  const done = new Uint8Array(n);
+  const heap = new MinHeap();
+  const { target, maxLen = Infinity, penalty } = opts;
+  const tLat = target !== undefined ? g.vlat[target] : 0;
+  const tLon = target !== undefined ? g.vlon[target] : 0;
+  const h = (v: number) =>
+    target === undefined ? 0 : fastDist(g.vlat[v], g.vlon[v], tLat, tLon) * MIN_FACTOR * 0.999;
+
+  cost[source] = 0;
+  heap.push(h(source), source);
+  while (heap.size) {
+    const x = heap.topVal();
+    heap.pop();
+    if (done[x]) continue;
+    done[x] = 1;
+    if (x === target) break;
+    const cx = cost[x];
+    const lx = len[x];
+    for (const ei of g.adj[x]) {
+      const e = g.edges[ei];
+      const y = e.u === x ? e.v : e.u;
+      if (done[y]) continue;
+      const nl = lx + e.len;
+      if (nl > maxLen) continue;
+      let c = e.cost;
+      if (penalty) {
+        const m = penalty.get(ei);
+        if (m !== undefined) c *= m;
+      }
+      const nc = cx + c;
+      if (nc < cost[y]) {
+        cost[y] = nc;
+        len[y] = nl;
+        prev[y] = ei;
+        heap.push(nc + h(y), y);
+      }
+    }
+  }
+  return { source, cost, len, prev };
+}
+
+/** A walk through the network: vertices[i] —edges[i]→ vertices[i+1]. */
+export interface Walk {
+  vertices: number[];
+  edges: number[];
+}
+
+export function tracePath(g: Graph, tree: SearchTree, to: number): Walk | null {
+  if (!isFinite(tree.cost[to])) return null;
+  const vertices = [to];
+  const edges: number[] = [];
+  let x = to;
+  while (x !== tree.source) {
+    const e = tree.prev[x];
+    if (e < 0) return null;
+    edges.push(e);
+    x = g.other(e, x);
+    vertices.push(x);
+  }
+  vertices.reverse();
+  edges.reverse();
+  return { vertices, edges };
+}
+
+export function shortestPath(g: Graph, from: number, to: number, opts: SearchOptions = {}): Walk | null {
+  if (from === to) return { vertices: [from], edges: [] };
+  return tracePath(g, search(g, from, { ...opts, target: to }), to);
+}
+
+export function joinWalks(...walks: Walk[]): Walk {
+  const out: Walk = { vertices: [walks[0].vertices[0]], edges: [] };
+  for (const w of walks) {
+    out.edges.push(...w.edges);
+    out.vertices.push(...w.vertices.slice(1));
+  }
+  return out;
+}
+
+/** Remove there-and-back spurs: an edge immediately followed by itself in reverse. */
+export function stripSpurs(walk: Walk): Walk {
+  const vertices = [walk.vertices[0]];
+  const edges: number[] = [];
+  for (let i = 0; i < walk.edges.length; i++) {
+    const e = walk.edges[i];
+    if (edges.length && edges[edges.length - 1] === e) {
+      edges.pop();
+      vertices.pop();
+    } else {
+      edges.push(e);
+      vertices.push(walk.vertices[i + 1]);
+    }
+  }
+  return { vertices, edges };
+}
+
+export interface WalkStats {
+  length: number;
+  byKind: Record<Kind, number>;
+  /** Metres on recorded rights of way or waymarked routes. */
+  rightOfWay: number;
+  /** Metres on tracks/service roads with no recorded right for walkers. */
+  unverified: number;
+  /** Metres on hard, scrambly ground. */
+  demanding: number;
+  /** Metres walked more than once. */
+  repeated: number;
+  /** Waymarked routes followed, longest share first. */
+  trails: { name: string; length: number }[];
+}
+
+export function walkStats(g: Graph, walk: Walk): WalkStats {
+  const byKind: Record<Kind, number> = { path: 0, track: 0, lane: 0, road: 0 };
+  let length = 0;
+  let rightOfWay = 0;
+  let unverified = 0;
+  let demanding = 0;
+  let repeated = 0;
+  const seen = new Set<string>();
+  const trail = new Map<number, number>();
+  for (const ei of walk.edges) {
+    const e = g.edges[ei];
+    const w = g.ways[e.way];
+    length += e.len;
+    byKind[w.kind] += e.len;
+    if (w.rightOfWay || w.routes.length) rightOfWay += e.len;
+    if (w.unverified) unverified += e.len;
+    if (w.demanding) demanding += e.len;
+    // Split edges share their parent's stretch of way, so key on geometry not edge id.
+    const key = e.geom ? `${e.way}:${e.u}:${e.v}` : `${e.way}:${e.i0}`;
+    if (seen.has(key)) repeated += e.len;
+    else seen.add(key);
+    for (const r of w.routes) trail.set(r, (trail.get(r) ?? 0) + e.len);
+  }
+  const trails = [...trail.entries()]
+    .map(([r, l]) => ({ name: g.routes[r].name, length: l }))
+    .sort((a, b) => b.length - a.length);
+  return { length, byKind, rightOfWay, unverified, demanding, repeated, trails };
+}
+
+/** Flat [lat, lon, …] line for a walk. */
+export function walkCoords(g: Graph, walk: Walk): number[] {
+  const out: number[] = [];
+  if (!walk.edges.length) {
+    const v = walk.vertices[0];
+    return [g.vlat[v], g.vlon[v]];
+  }
+  for (let i = 0; i < walk.edges.length; i++) {
+    const c = g.edgeCoords(walk.edges[i], walk.vertices[i]);
+    for (let j = i === 0 ? 0 : 2; j < c.length; j++) out.push(c[j]);
+  }
+  return out;
+}

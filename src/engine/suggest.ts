@@ -1,0 +1,393 @@
+/**
+ * Proposes walks of a target length from a start point: circular routes built
+ * from two or three legs that avoid re-walking the same ground, and one-way
+ * routes ending at public transport stops.
+ */
+import { angleDiff, bearing, fastDist, type LatLon } from './geo';
+import { Graph } from './graph';
+import {
+  joinWalks,
+  search,
+  shortestPath,
+  stripSpurs,
+  tracePath,
+  walkCoords,
+  walkStats,
+  type SearchTree,
+  type Walk,
+  type WalkStats,
+} from './route';
+import type { Poi } from './types';
+
+export type Shape = 'loop' | 'lollipop' | 'out-and-back' | 'linear';
+
+export interface Candidate {
+  shape: Shape;
+  walk: Walk;
+  stats: WalkStats;
+  coords: number[];
+  /** Notable places on or beside the route, in walking order. */
+  highlights: Highlight[];
+  /** 0..1-ish quality score before elevation is known. */
+  score: number;
+  /** For linear walks: index into the stop list passed to generateLinear. */
+  stop?: number;
+}
+
+export interface Highlight extends Poi {
+  /** Metres along the route where it is passed. */
+  at: number;
+}
+
+/** Cost multiplier for ground already used earlier in the same walk. */
+const REUSE = 3.2;
+const SECTORS = 12;
+
+function penalise(g: Graph, penalty: Map<number, number>, walk: Walk, mult = REUSE): void {
+  for (const e of walk.edges) for (const x of g.sameGround(e)) penalty.set(x, mult);
+}
+
+/** Area enclosed by a flat lat/lon ring, in m² (shoelace on a local flat projection). */
+function enclosedArea(coords: number[]): number {
+  const lat0 = coords[0];
+  const kx = 111320 * Math.cos((lat0 * Math.PI) / 180);
+  const ky = 110540;
+  let a = 0;
+  for (let i = 0; i + 3 < coords.length; i += 2) {
+    a += coords[i + 1] * kx * (coords[i + 2] * ky) - coords[i + 3] * kx * (coords[i] * ky);
+  }
+  return Math.abs(a) / 2;
+}
+
+const NOTABLE: Partial<Record<Poi['kind'], number>> = {
+  peak: 70,
+  viewpoint: 80,
+  waterfall: 100,
+  historic: 90,
+  attraction: 80,
+  pub: 70,
+  cafe: 60,
+  place: 250,
+  water: 60,
+  wood: 20,
+  toilets: 70,
+  parking: 80,
+  station: 150,
+};
+
+/** POIs passed by a route (within a kind-specific distance), in order along it. */
+export function findHighlights(pois: Poi[], coords: number[]): Highlight[] {
+  if (!pois.length || coords.length < 4) return [];
+  // Cumulative distance along the line.
+  const n = coords.length / 2;
+  const along = new Float64Array(n);
+  let south = 90, north = -90, west = 180, east = -180;
+  for (let i = 0; i < n; i++) {
+    const lat = coords[2 * i];
+    const lon = coords[2 * i + 1];
+    if (i) along[i] = along[i - 1] + fastDist(coords[2 * i - 2], coords[2 * i - 1], lat, lon);
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+    if (lon < west) west = lon;
+    if (lon > east) east = lon;
+  }
+  const out: Highlight[] = [];
+  for (const p of pois) {
+    const reach = NOTABLE[p.kind];
+    if (!reach) continue;
+    const dLat = reach / 111000;
+    const dLon = dLat * 1.8;
+    if (p.box) {
+      // Area features: count how much of the route runs inside (or right beside) them.
+      const [bs, bw, bn, be] = p.box;
+      if (bs - dLat > north || bn + dLat < south || bw - dLon > east || be + dLon < west) continue;
+      let inside = 0;
+      let first = -1;
+      for (let i = 1; i < n; i++) {
+        const lat = coords[2 * i];
+        const lon = coords[2 * i + 1];
+        if (lat < bs - dLat || lat > bn + dLat || lon < bw - dLon || lon > be + dLon) continue;
+        inside += along[i] - along[i - 1];
+        if (first < 0) first = i;
+      }
+      if (inside >= 350) out.push({ ...p, at: along[first] + inside / 2 });
+      continue;
+    }
+    if (p.lat < south - dLat || p.lat > north + dLat || p.lon < west - dLon || p.lon > east + dLon) continue;
+    let best = Infinity;
+    let bi = 0;
+    for (let i = 0; i < n; i++) {
+      const dl = Math.abs(coords[2 * i] - p.lat);
+      if (dl > dLat * 3) continue;
+      const d = fastDist(p.lat, p.lon, coords[2 * i], coords[2 * i + 1]);
+      if (d < best) {
+        best = d;
+        bi = i;
+      }
+    }
+    // Vertices can be sparse on straight paths, so allow a little slack.
+    if (best <= reach * 1.25) out.push({ ...p, at: along[bi] });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+function scoreCandidate(c: Omit<Candidate, 'score'>, target: number): number {
+  const s = c.stats;
+  const L = s.length;
+  const distFit = 1 - Math.min(1, Math.abs(L - target) / (0.25 * target));
+  const natural = (s.byKind.path + 0.9 * s.byKind.track + 0.3 * s.byKind.lane) / L;
+  const fresh = 1 - s.repeated / L;
+  const waymarked = Math.min(1, s.trails.reduce((a, t) => a + t.length, 0) / L);
+  const notable = c.highlights.filter(
+    (h) => h.kind === 'peak' || h.kind === 'viewpoint' || h.kind === 'waterfall' || h.kind === 'historic' || h.kind === 'water',
+  ).length;
+  const refresh = c.highlights.some((h) => h.kind === 'pub' || h.kind === 'cafe') ? 1 : 0;
+  let score =
+    0.3 * distFit +
+    0.26 * natural +
+    0.08 * waymarked +
+    0.07 * Math.min(1, notable / 3) +
+    0.03 * refresh -
+    0.3 * (s.byKind.road / L) -
+    0.15 * (s.unverified / L) -
+    0.1 * (s.demanding / L);
+  if (c.shape === 'linear') {
+    score += 0.2;
+  } else {
+    const round = Math.min(1, (4 * Math.PI * enclosedArea(c.coords)) / (L * L) / 0.35);
+    score += 0.16 * fresh + 0.1 * round;
+    if (c.shape === 'out-and-back') score -= 0.12;
+  }
+  return score;
+}
+
+function finish(
+  g: Graph,
+  raw: Walk,
+  target: number,
+  forced?: Shape,
+  stop?: number,
+): Candidate | null {
+  const walk = forced === 'out-and-back' || forced === 'linear' ? raw : stripSpurs(raw);
+  if (walk.edges.length < 2) return null;
+  const stats = walkStats(g, walk);
+  const frac = stats.repeated / stats.length;
+  const shape: Shape = forced ?? (frac < 0.12 ? 'loop' : frac < 0.6 ? 'lollipop' : 'out-and-back');
+  const coords = walkCoords(g, walk);
+  const base = { shape, walk, stats, coords, highlights: findHighlights(g.pois, coords), stop };
+  return { ...base, score: scoreCandidate(base, target) };
+}
+
+interface Pick {
+  v: number;
+  q: number;
+}
+
+/** Best vertex per compass sector among those passing `accept`, by lowest `quality`. */
+function pickBySector(
+  g: Graph,
+  origin: number,
+  accept: (v: number) => boolean,
+  quality: (v: number) => number,
+  perSector = 1,
+): number[] {
+  const sectors: Pick[][] = Array.from({ length: SECTORS }, () => []);
+  const oLat = g.vlat[origin];
+  const oLon = g.vlon[origin];
+  for (let v = 0; v < g.vertexCount; v++) {
+    if (g.adj[v].length < 3 || !accept(v)) continue;
+    const s = Math.floor(bearing(oLat, oLon, g.vlat[v], g.vlon[v]) / (360 / SECTORS)) % SECTORS;
+    sectors[s].push({ v, q: quality(v) });
+  }
+  const out: number[] = [];
+  for (const list of sectors) {
+    list.sort((a, b) => a.q - b.q);
+    const chosen: number[] = [];
+    for (const p of list) {
+      if (chosen.length >= perSector) break;
+      // Keep picks in the same sector well apart.
+      if (chosen.every((c) => fastDist(g.vlat[c], g.vlon[c], g.vlat[p.v], g.vlon[p.v]) > 500)) chosen.push(p.v);
+    }
+    out.push(...chosen);
+  }
+  return out;
+}
+
+/** How "trail-like" the approach to v is: weighted cost per metre (lower is better). */
+const approach = (t: SearchTree, v: number) => t.cost[v] / Math.max(1, t.len[v]);
+
+export interface LoopOptions {
+  /** Called now and then so long searches can report progress. */
+  tick?: () => void;
+}
+
+/** Circular walk candidates of about `target` metres from vertex `s`. */
+export function generateLoops(g: Graph, s: number, target: number, opts: LoopOptions = {}): Candidate[] {
+  const D = target;
+  const out: Candidate[] = [];
+  const sLat = g.vlat[s];
+  const sLon = g.vlon[s];
+  const bearingOf = (v: number) => bearing(sLat, sLon, g.vlat[v], g.vlon[v]);
+
+  // Vertices next to something worth walking to make attractive turning points.
+  // (Snapping can add vertices, so it has to happen before any search.)
+  const poiVertex = new Set<number>();
+  for (const p of g.pois) {
+    if (p.kind !== 'peak' && p.kind !== 'viewpoint' && p.kind !== 'waterfall') continue;
+    if (fastDist(sLat, sLon, p.lat, p.lon) > 0.55 * D) continue;
+    const sn = g.snap(p, 80);
+    if (sn) poiVertex.add(sn.vertex);
+  }
+  const tree0 = search(g, s, { maxLen: 0.66 * D });
+  const bonus = (v: number) => (poiVertex.has(v) ? 0.75 : 1);
+
+  /* --- three-leg loops: start → a → b → start --- */
+  const farPoints = pickBySector(
+    g,
+    s,
+    (v) => tree0.len[v] >= 0.24 * D && tree0.len[v] <= 0.4 * D && isFinite(tree0.cost[v]),
+    (v) => approach(tree0, v) * bonus(v) + Math.abs(tree0.len[v] - 0.32 * D) / D,
+    2,
+  );
+  for (const p of poiVertex) {
+    if (isFinite(tree0.cost[p]) && tree0.len[p] >= 0.2 * D && tree0.len[p] <= 0.42 * D && !farPoints.includes(p))
+      farPoints.push(p);
+  }
+
+  for (const a of farPoints) {
+    opts.tick?.();
+    const p1 = tracePath(g, tree0, a);
+    if (!p1) continue;
+    const pen = new Map<number, number>();
+    penalise(g, pen, p1);
+    const tree1 = search(g, a, { maxLen: 0.5 * D, penalty: pen });
+    const ba = bearingOf(a);
+    const la = tree0.len[a];
+    // Best second turning point on each side of the outward leg.
+    const side: (Pick | null)[] = [null, null];
+    for (let x = 0; x < g.vertexCount; x++) {
+      if (g.adj[x].length < 3) continue;
+      const l1 = tree1.len[x];
+      const l0 = tree0.len[x];
+      if (!isFinite(tree1.cost[x]) || !isFinite(tree0.cost[x])) continue;
+      if (l1 < 0.18 * D || l0 < 0.18 * D || l0 > 0.45 * D) continue;
+      const est = la + l1 + l0;
+      if (Math.abs(est - D) > 0.1 * D) continue;
+      const bx = bearingOf(x);
+      const sep = angleDiff(ba, bx);
+      if (sep < 35 || sep > 140) continue;
+      const q = approach(tree1, x) * bonus(x) + Math.abs(est - D) / D + Math.abs(sep - 75) / 400;
+      const k = (bx - ba + 360) % 360 < 180 ? 0 : 1;
+      if (!side[k] || q < side[k]!.q) side[k] = { v: x, q };
+    }
+    for (const pick of side) {
+      if (!pick) continue;
+      const p2 = tracePath(g, tree1, pick.v);
+      if (!p2) continue;
+      const pen2 = new Map(pen);
+      penalise(g, pen2, p2);
+      const p3 = shortestPath(g, pick.v, s, { penalty: pen2, maxLen: 0.7 * D });
+      if (!p3) continue;
+      const c = finish(g, joinWalks(p1, p2, p3), D);
+      if (c) out.push(c);
+    }
+  }
+
+  /* --- two-leg loops: out one way, back another --- */
+  const turnPoints = pickBySector(
+    g,
+    s,
+    (v) => tree0.len[v] >= 0.4 * D && tree0.len[v] <= 0.54 * D && isFinite(tree0.cost[v]),
+    (v) => approach(tree0, v) * bonus(v) + Math.abs(tree0.len[v] - 0.47 * D) / D,
+  );
+  for (const p of poiVertex) {
+    if (isFinite(tree0.cost[p]) && tree0.len[p] >= 0.36 * D && tree0.len[p] <= 0.56 * D && !turnPoints.includes(p))
+      turnPoints.push(p);
+  }
+  for (const a of turnPoints) {
+    opts.tick?.();
+    const p1 = tracePath(g, tree0, a);
+    if (!p1) continue;
+    const pen = new Map<number, number>();
+    penalise(g, pen, p1);
+    const back = shortestPath(g, a, s, { penalty: pen, maxLen: 0.8 * D });
+    if (back) {
+      const c = finish(g, joinWalks(p1, back), D);
+      if (c) out.push(c);
+    }
+    // A straight there-and-back, in case nothing better exists (or the goal is worth it).
+    const rev: Walk = { vertices: [...p1.vertices].reverse(), edges: [...p1.edges].reverse() };
+    const oab = finish(g, joinWalks(p1, rev), D, 'out-and-back');
+    if (oab) out.push(oab);
+  }
+
+  return out.filter((c) => c.stats.length >= 0.78 * D && c.stats.length <= 1.25 * D);
+}
+
+export interface StopPoint extends LatLon {
+  name: string;
+}
+
+/**
+ * One-way walk candidates from `s` to each stop that lies about `target`
+ * metres away on foot.
+ */
+export function generateLinear(g: Graph, s: number, target: number, stops: StopPoint[]): Candidate[] {
+  const out: Candidate[] = [];
+  const sLat = g.vlat[s];
+  const sLon = g.vlon[s];
+  // Snap first: snapping can add vertices, which the search must know about.
+  const snapped = stops.map((st) => {
+    const crow = fastDist(sLat, sLon, st.lat, st.lon);
+    if (crow > 1.05 * target || crow < 0.35 * target) return null;
+    return g.snap(st, 120);
+  });
+  const tree = search(g, s, { maxLen: 1.22 * target });
+  // Stops come in clusters (both sides of a road, neighbouring stops): one walk per end point.
+  const seen = new Set<number>();
+  snapped.forEach((sn, i) => {
+    if (!sn || !isFinite(tree.cost[sn.vertex]) || seen.has(sn.vertex)) return;
+    seen.add(sn.vertex);
+    const l = tree.len[sn.vertex];
+    if (l < 0.8 * target || l > 1.2 * target) return;
+    const walk = tracePath(g, tree, sn.vertex);
+    if (!walk) return;
+    const c = finish(g, walk, target, 'linear', i);
+    if (c) out.push(c);
+  });
+  return out;
+}
+
+/** Share of the shorter route's length that the two routes have in common (0..1). */
+export function overlap(g: Graph, a: Candidate, b: Candidate): number {
+  const ground = (c: Candidate) => {
+    const m = new Map<string, number>();
+    for (const ei of c.walk.edges) {
+      const e = g.edges[ei];
+      m.set(`${e.way}:${e.i0}`, e.len);
+    }
+    return m;
+  };
+  const ga = ground(a);
+  const gb = ground(b);
+  let shared = 0;
+  let la = 0;
+  let lb = 0;
+  for (const [k, l] of ga) {
+    la += l;
+    if (gb.has(k)) shared += l;
+  }
+  for (const l of gb.values()) lb += l;
+  return shared / Math.max(1, Math.min(la, lb));
+}
+
+/** Highest-scoring candidates that are not near-duplicates of one another. */
+export function pickDiverse(g: Graph, cands: Candidate[], max: number, maxOverlap = 0.6): Candidate[] {
+  const sorted = [...cands].sort((a, b) => b.score - a.score);
+  const chosen: Candidate[] = [];
+  for (const c of sorted) {
+    if (chosen.length >= max) break;
+    if (chosen.every((o) => overlap(g, c, o) <= maxOverlap)) chosen.push(c);
+  }
+  return chosen;
+}

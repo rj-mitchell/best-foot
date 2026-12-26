@@ -1,0 +1,169 @@
+import { useState } from 'preact/hooks';
+import type { LatLon } from '../../engine/geo';
+import type { RouteResult } from '../../engine/planner';
+import { fmtDist, fmtDuration, type Units } from '../format';
+import { ROUTE_COLOURS } from '../map';
+import { PACES, type Settings } from '../state';
+import { RouteCard } from './RouteCard';
+import { StartPicker } from './StartPicker';
+
+export interface FindState {
+  status: 'idle' | 'loading' | 'done' | 'error';
+  message: string;
+  routes: RouteResult[];
+  notes: string[];
+}
+
+interface Props {
+  settings: Settings;
+  update: (patch: Partial<Settings>) => void;
+  /** Local datetime-input value; empty means "now". */
+  depart: string;
+  setDepart: (v: string) => void;
+  find: FindState;
+  selected: string | null;
+  near: () => LatLon | null;
+  onSearch: () => void;
+  onEdit: () => void;
+  onSelect: (id: string) => void;
+  onOpen: (id: string) => void;
+}
+
+export function FindPanel({ settings: s, update, depart, setDepart, find, selected, near, onSearch, onEdit, onSelect, onOpen }: Props) {
+  const units: Units = s.units;
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const byTime = s.targetKind === 'time';
+  const targetText = byTime ? fmtDuration(s.hours * 60) : fmtDist(s.km * 1000, units, units === 'mi' ? 1 : s.km % 1 ? 1 : 0);
+
+  if (find.status === 'done' || find.status === 'loading') {
+    return (
+      <div class="panel">
+        <div class="summary">
+          <div>
+            <b>{targetText}</b> from <b>{s.start?.label ?? 'start'}</b>
+          </div>
+          <button class="btn btn-quiet" onClick={onEdit}>
+            Change
+          </button>
+        </div>
+        {find.status === 'loading' ? (
+          <div class="loading" role="status">
+            <span class="spinner" aria-hidden="true" />
+            <div>
+              <b>{find.message || 'Working…'}</b>
+              <div class="muted small">The first search in a new area downloads its paths, which can take up to a minute.</div>
+            </div>
+          </div>
+        ) : (
+          <>
+            {find.routes.length === 0 && <div class="empty">No walks found. Try a different distance, or a start nearer to paths.</div>}
+            <ul class="cards">
+              {find.routes.map((r, i) => (
+                <RouteCard
+                  key={r.id}
+                  route={r}
+                  colour={ROUTE_COLOURS[i % ROUTE_COLOURS.length]}
+                  units={units}
+                  selected={r.id === selected}
+                  onSelect={() => onSelect(r.id)}
+                  onOpen={() => onOpen(r.id)}
+                />
+              ))}
+            </ul>
+            {find.notes.map((n) => (
+              <div class="note" key={n}>
+                {n}
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const canSearch = !!s.start && (s.loops || s.linear);
+  return (
+    <div class="panel">
+      <h2 class="panel-title">Where from?</h2>
+      <StartPicker start={s.start} near={near} onPick={(p) => update({ start: p })} onClear={() => update({ start: null })} />
+
+      <h2 class="panel-title">How far?</h2>
+      <div class="segmented" role="group" aria-label="Choose by distance or time">
+        <button class={!byTime ? 'on' : ''} onClick={() => update({ targetKind: 'distance' })} aria-pressed={!byTime}>
+          Distance
+        </button>
+        <button class={byTime ? 'on' : ''} onClick={() => update({ targetKind: 'time' })} aria-pressed={byTime}>
+          Time
+        </button>
+      </div>
+      <div class="slider-row">
+        {byTime ? (
+          <input
+            type="range"
+            min="0.5"
+            max="8"
+            step="0.25"
+            value={s.hours}
+            aria-label="Walking time"
+            onInput={(e) => update({ hours: parseFloat((e.target as HTMLInputElement).value) })}
+          />
+        ) : (
+          <input
+            type="range"
+            min="2"
+            max="30"
+            step="0.5"
+            value={s.km}
+            aria-label="Walk distance"
+            onInput={(e) => update({ km: parseFloat((e.target as HTMLInputElement).value) })}
+          />
+        )}
+        <output class="slider-value">{targetText}</output>
+      </div>
+
+      <h2 class="panel-title">What kind of walk?</h2>
+      <div class="chips">
+        <label class={`chip ${s.loops ? 'on' : ''}`}>
+          <input type="checkbox" checked={s.loops} onChange={(e) => update({ loops: (e.target as HTMLInputElement).checked })} />
+          Circular
+        </label>
+        <label class={`chip ${s.linear ? 'on' : ''}`}>
+          <input type="checkbox" checked={s.linear} onChange={(e) => update({ linear: (e.target as HTMLInputElement).checked })} />
+          One way, bus or train back
+        </label>
+      </div>
+
+      <details class="options" open={optionsOpen} onToggle={(e) => setOptionsOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>Setting off, pace and units</summary>
+        <label class="field">
+          <span>Setting off</span>
+          <input type="datetime-local" class="input" value={depart} onInput={(e) => setDepart((e.target as HTMLInputElement).value)} />
+        </label>
+        <div class="muted small">Used to read the right day's bus and train times. Leave blank for now.</div>
+        <label class="field">
+          <span>Pace</span>
+          <select class="input" value={String(s.paceKmh)} onChange={(e) => update({ paceKmh: parseFloat((e.target as HTMLSelectElement).value) })}>
+            {PACES.map((p) => (
+              <option key={p.kmh} value={String(p.kmh)}>
+                {p.label} ({units === 'mi' ? `${(p.kmh / 1.609).toFixed(1)} mph` : `${p.kmh} km/h`})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label class="field">
+          <span>Units</span>
+          <select class="input" value={units} onChange={(e) => update({ units: (e.target as HTMLSelectElement).value as Units })}>
+            <option value="km">Kilometres and metres</option>
+            <option value="mi">Miles and feet</option>
+          </select>
+        </label>
+      </details>
+
+      {find.status === 'error' && <div class="warn">{find.message}</div>}
+      <button class="btn btn-primary btn-big" disabled={!canSearch} onClick={onSearch}>
+        Find walks
+      </button>
+      {!s.start && <div class="hint center">Choose a starting point first.</div>}
+    </div>
+  );
+}

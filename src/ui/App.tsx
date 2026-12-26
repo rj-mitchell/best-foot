@@ -8,6 +8,7 @@ import { PlanPanel } from './components/PlanPanel';
 import { RouteDetail } from './components/RouteDetail';
 import { describePoint } from './geocode';
 import { MapView, ROUTE_COLOURS, type BaseMap } from './map';
+import { addSaved, forgetLast, keyOf, loadLast, loadSaved, rememberLast, removeSaved, type SavedWalk } from './saved';
 import { loadSettings, saveSettings, type Settings } from './state';
 
 type SheetSize = 'peek' | 'half' | 'full';
@@ -16,6 +17,13 @@ const PLAN_COLOUR = ROUTE_COLOURS[1];
 const UK_VIEW = { center: { lat: 54.4, lon: -3.2 }, zoom: 5 };
 
 const isWide = () => window.matchMedia('(min-width: 900px)').matches;
+
+/** How much of each edge of the map the panel, the map credits above it and the controls cover. */
+function panelPadding(sheet: SheetSize, following: boolean) {
+  if (isWide()) return { top: 40, bottom: 40, left: 440, right: 40 };
+  const h = window.innerHeight;
+  return { top: following ? 100 : 40, left: 10, right: 10, bottom: following ? 30 : (sheet === 'peek' ? 140 : Math.round(h * 0.52)) + 70 };
+}
 
 export function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
@@ -37,6 +45,11 @@ export function App() {
   const [layersOpen, setLayersOpen] = useState(false);
   const [trailNote, setTrailNote] = useState('');
   const [toast, setToast] = useState('');
+  const [saved, setSaved] = useState<SavedWalk[]>(loadSaved);
+  const [last, setLast] = useState<RouteResult | null>(loadLast);
+  /** A saved walk opened from the list (it belongs to neither the search results nor the planner). */
+  const [extra, setExtra] = useState<RouteResult | null>(null);
+  const [openedAt, setOpenedAt] = useState(() => new Date().toISOString());
 
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapView | null>(null);
@@ -86,11 +99,9 @@ export function App() {
     mv.setTrailsVisible(s.showTrails);
     mv.setWaymarkedVisible(s.showWaymarked);
     mapRef.current = mv;
-    if (!s.start) {
-      // Frame Great Britain in the part of the map the panel leaves visible.
-      const pad = isWide() ? { top: 30, bottom: 30, left: 450, right: 30 } : { top: 20, left: 10, right: 10, bottom: Math.round(window.innerHeight * 0.52) };
-      mv.map.fitBounds([-7.8, 49.9, 1.9, 58.8], { padding: pad, duration: 0 });
-    }
+    mv.padding = panelPadding('half', false);
+    // With no starting point yet, frame Great Britain in the part of the map the panel leaves visible.
+    if (!s.start) mv.map.fitBounds([-7.8, 49.9, 1.9, 58.8], { padding: 4, duration: 0 });
     return () => mv.map.remove();
   }, []);
 
@@ -145,8 +156,11 @@ export function App() {
 
   const detailRoute = useMemo(() => {
     if (!detail) return null;
-    return find.routes.find((r) => r.id === detail) ?? (plan.route?.id === detail ? plan.route : null);
-  }, [detail, find.routes, plan.route]);
+    return (
+      find.routes.find((r) => r.id === detail) ?? (plan.route?.id === detail ? plan.route : null) ?? (extra?.id === detail ? extra : null)
+    );
+  }, [detail, find.routes, plan.route, extra]);
+  const fromSearch = !!detailRoute && find.routes.includes(detailRoute);
 
   useEffect(() => {
     const mv = mapRef.current;
@@ -170,13 +184,7 @@ export function App() {
 
   // Tell the map how much of it the panel covers, so routes are framed in what's visible.
   useEffect(() => {
-    const mv = mapRef.current;
-    if (!mv) return;
-    if (isWide()) mv.padding = { top: 50, bottom: 50, left: 460, right: 50 };
-    else {
-      const h = window.innerHeight;
-      mv.padding = { top: following ? 110 : 60, left: 30, right: 30, bottom: following ? 40 : sheet === 'peek' ? 150 : Math.round(h * 0.5) + 20 };
-    }
+    if (mapRef.current) mapRef.current.padding = panelPadding(sheet, !!following);
   }, [sheet, following]);
 
   /* ---------- finding walks ---------- */
@@ -202,6 +210,8 @@ export function App() {
           linear: settings.linear,
           paceKmh: settings.paceKmh,
           depart: departIso,
+          stop: settings.stop,
+          hills: settings.hills,
         },
         (message) => {
           if (seq === searchSeq.current) setFind((f) => ({ ...f, message }));
@@ -226,9 +236,40 @@ export function App() {
   const openDetail = (id: string) => {
     setShown(null);
     setDetail(id);
+    setOpenedAt(new Date().toISOString());
     setSheet('half');
     const r = find.routes.find((x) => x.id === id) ?? plan.route;
     if (r) mapRef.current?.fitRoutes([r]);
+  };
+
+  const closeDetail = () => {
+    setDetail(null);
+    setShown(null);
+    setExtra(null);
+    mapRef.current?.setProbe(null);
+    mapRef.current?.setFocus(null);
+  };
+
+  /* ---------- saved walks ---------- */
+  const openSaved = (r: RouteResult) => {
+    setExtra(r);
+    setShown(null);
+    setDetail(r.id);
+    setOpenedAt(new Date().toISOString());
+    setSheet('half');
+    mapRef.current?.fitRoutes([r]);
+  };
+
+  const toggleSave = (r: RouteResult) => {
+    const key = keyOf(r);
+    if (saved.some((s) => s.key === key)) {
+      setSaved(removeSaved(saved, key));
+      return flash('Removed from saved walks.');
+    }
+    const next = addSaved(saved, r);
+    if (!next) return flash('This device would not store the walk.');
+    setSaved(next);
+    flash('Saved on this device.');
   };
 
   /* ---------- planning a route by hand ---------- */
@@ -349,7 +390,11 @@ export function App() {
             mapRef.current?.setMe(p);
             if (p && centre) mapRef.current?.flyTo(p, Math.max(15, mapRef.current.map.getZoom()));
           }}
-          onStop={() => setFollowing(null)}
+          onStop={() => {
+            setFollowing(null);
+            forgetLast();
+            setLast(null);
+          }}
         />
       )}
 
@@ -377,18 +422,23 @@ export function App() {
                 colour={colourOf(detailRoute!.id)}
                 units={units}
                 paceKmh={settings.paceKmh}
-                depart={tab === 'plan' ? new Date().toISOString() : searchDepart}
-                onBack={() => {
-                  setDetail(null);
-                  setShown(null);
-                  mapRef.current?.setProbe(null);
-                }}
+                depart={fromSearch ? searchDepart : openedAt}
+                backLabel={fromSearch ? 'All walks' : extra ? 'Back' : 'Back to planner'}
+                onBack={closeDetail}
                 onFollow={(r) => {
                   setFollowing(r);
+                  rememberLast(r);
+                  mapRef.current?.setFocus(null);
                   mapRef.current?.fitRoutes([r]);
                 }}
                 onShow={setShown}
                 onProbe={(p) => mapRef.current?.setProbe(p)}
+                onFocus={(p, label) => {
+                  if (sheet === 'full') setSheet('half');
+                  mapRef.current?.setFocus(p, label);
+                }}
+                saved={saved.some((s) => s.key === keyOf(detailRoute!))}
+                onToggleSave={toggleSave}
               />
             ) : tab === 'find' ? (
               <FindPanel
@@ -400,6 +450,10 @@ export function App() {
                 find={find}
                 selected={selected}
                 near={() => (mapRef.current && mapRef.current.map.getZoom() > 8 ? mapRef.current.center() : null)}
+                searchDepart={searchDepart}
+                saved={saved}
+                last={last}
+                onOpenSaved={openSaved}
                 onSearch={search}
                 onEdit={() => {
                   searchSeq.current++;

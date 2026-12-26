@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { LatLon } from '../../engine/geo';
+import { openAt } from '../../engine/hours';
 import type { RouteResult } from '../../engine/planner';
 import type { TransitInfo } from '../../engine/transit';
+import { isRefreshment, type Poi } from '../../engine/types';
 import { call } from '../api';
+import { daylight } from '../daylight';
 import { cumulative, pointAt } from '../follow';
 import { fmtClimb, fmtClock, fmtDist, fmtDuration, fmtShort, type Units } from '../format';
 import { downloadGpx } from '../gpx';
+import { POI_ICON, POI_LABEL } from '../icons';
 import { reverseRoute } from '../reverse';
 import { ElevationChart } from './ElevationChart';
-import { KindBar, SHAPE_LABEL, offRoadPct } from './RouteCard';
+import { GradeBadge, KindBar, SHAPE_LABEL, offRoadPct } from './RouteCard';
 import { TransitBox } from './TransitBox';
 
 interface Props {
@@ -18,31 +22,67 @@ interface Props {
   paceKmh: number;
   /** ISO time the walker sets off. */
   depart: string;
-  /** Where a custom route's walker wants to get back to (its first point). */
+  backLabel: string;
   onBack: () => void;
   onFollow: (route: RouteResult) => void;
   /** Tell the map which version of the route (as found, or reversed) is on show. */
   onShow: (route: RouteResult) => void;
   onProbe: (p: LatLon | null) => void;
+  /** Show a place from the list on the map. */
+  onFocus: (p: LatLon, label: string) => void;
+  saved: boolean;
+  onToggleSave: (route: RouteResult) => void;
 }
 
-const ICONS: Record<string, string> = {
-  peak: '▲',
-  viewpoint: '◉',
-  waterfall: '≋',
-  historic: '♜',
-  attraction: '★',
-  pub: '🍺',
-  cafe: '☕',
-  place: '⌂',
-  water: '≈',
-  wood: '♣',
-  toilets: 'WC',
-  parking: 'P',
-  station: '🚆',
-};
+/** One place on or near the walk: tap the name to see it on the map. */
+function PlaceRow({ place, where, arrive, best, onFocus }: { place: Poi; where: string; arrive: Date; best?: boolean; onFocus: (p: LatLon, label: string) => void }) {
+  const name = place.name ?? POI_LABEL[place.kind] ?? 'Place';
+  const stop = isRefreshment(place.kind) || place.kind === 'shop';
+  const open = stop ? openAt(place.hours, arrive) : null;
+  const facts: string[] = [];
+  if (place.food !== undefined) facts.push(place.food ? 'food served' : 'no food');
+  if (place.dogs !== undefined) facts.push(place.dogs ? 'dogs welcome' : 'no dogs');
+  if (place.outdoor) facts.push('outdoor seating');
+  return (
+    <li>
+      <span class="along-at">{where}</span>
+      <span class="along-icon" aria-hidden="true">{POI_ICON[place.kind] ?? '•'}</span>
+      <div>
+        <button class="along-name" onClick={() => onFocus(place, name)} title="Show on the map">
+          {name}
+          {place.kind === 'peak' && place.ele ? <span class="muted"> · {Math.round(place.ele)} m</span> : null}
+          {place.name && POI_LABEL[place.kind] ? <span class="muted"> · {POI_LABEL[place.kind]!.toLowerCase()}</span> : null}
+        </button>
+        {best && <span class="badge badge-stop">Good place for a break</span>}
+        {stop && (
+          <div class="small along-facts">
+            {open ? (
+              <span class={open.open ? 'is-open' : 'is-closed'}>
+                {open.open ? 'Open' : 'Closed'} around {fmtClock(arrive)}
+                {open.open ? (open.until ? `, until ${open.until === '00:00' ? 'midnight' : open.until}` : ', all day') : open.opens ? `, opens ${open.opens}` : ''}
+              </span>
+            ) : (
+              <span class="muted">{place.hours ? `Hours: ${place.hours}` : 'Opening hours not on the map'}</span>
+            )}
+            {facts.map((f) => (
+              <span class="muted" key={f}> · {f}</span>
+            ))}
+            {place.web && (
+              <>
+                <span class="muted"> · </span>
+                <a href={place.web} target="_blank" rel="noopener noreferrer">
+                  website
+                </a>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
 
-export function RouteDetail({ route, colour, units, paceKmh, depart, onBack, onFollow, onShow, onProbe }: Props) {
+export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave }: Props) {
   const oneWay = route.shape === 'linear';
   const custom = route.shape === 'custom';
   const customOneWay = custom && Math.hypot(route.start.lat - route.end.lat, route.start.lon - route.end.lon) > 0.002;
@@ -85,18 +125,27 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, onBack, onF
     setLoading(false);
   };
 
+  // A saved one-way walk has no timetable stored with it: read today's.
+  const needsBack = oneWay && route.transit === undefined;
+  useEffect(() => {
+    if (needsBack) void findRideBack();
+  }, [route.id]);
+
   const L = shown.length || 1;
+  const light = daylight(shown.start, depart, shown.minutes);
+  const arriveAt = (m: number) => new Date(Date.parse(depart) + (shown.minutes * 60000 * m) / L);
   const notable = shown.highlights.filter((h) => h.kind !== 'toilets' && h.kind !== 'parking');
   const facilities = shown.highlights.filter((h) => h.kind === 'toilets' || h.kind === 'parking');
 
   return (
     <div class="detail" style={{ '--route': colour }}>
       <button class="btn btn-quiet back" onClick={onBack}>
-        ‹ {custom ? 'Back to planner' : 'All walks'}
+        ‹ {backLabel}
       </button>
       <div class="card-top">
         <span class="swatch" aria-hidden="true" />
         <span class={`badge badge-${route.shape}`}>{SHAPE_LABEL[route.shape]}</span>
+        <GradeBadge route={shown} />
         {shown.demanding > 200 && <span class="badge badge-hard">Rough ground</span>}
       </div>
       <h2 class="detail-title">{route.title}</h2>
@@ -124,10 +173,25 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, onBack, onF
         <button class="btn btn-primary" onClick={() => onFollow(shown)}>
           Start walking
         </button>
+        <button class="btn" onClick={() => onToggleSave(route)} aria-pressed={saved}>
+          {saved ? '★ Saved' : '☆ Save'}
+        </button>
         <button class="btn" onClick={() => downloadGpx(shown)}>
-          Save GPX
+          GPX
         </button>
       </div>
+
+      {light?.afterDark && (
+        <div class="warn">
+          Setting off at {fmtClock(depart)} you would finish about {fmtClock(finish)} — after sunset ({fmtClock(light.sunset)}). Start
+          earlier, pick a shorter walk, or take a torch.
+        </div>
+      )}
+      {light?.tight && (
+        <div class="note">
+          Sunset is at {fmtClock(light.sunset)} and you would finish about {fmtClock(finish)}: not much daylight to spare.
+        </div>
+      )}
 
       {oneWay && (
         <section>
@@ -146,7 +210,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, onBack, onF
           {rideFirst ? (
             <TransitBox info={outInfo} loading={loading} readyAt={depart} direction="out" />
           ) : (
-            <TransitBox info={route.transit} readyAt={finish} direction="back" />
+            <TransitBox info={needsBack ? customInfo : route.transit} loading={needsBack && loading} readyAt={finish} direction="back" />
           )}
         </section>
       )}
@@ -175,7 +239,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, onBack, onF
           />
           <div class="muted small">
             {fmtClimb(shown.ascent, units)} up, {fmtClimb(shown.descent, units)} down. Setting off at {fmtClock(depart)} you would
-            finish about {fmtClock(finish)}, not counting stops.
+            finish about {fmtClock(finish)}, not counting stops{light && !light.afterDark ? ` (sunset ${fmtClock(light.sunset)})` : ''}.
           </div>
         </section>
       )}
@@ -221,16 +285,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, onBack, onF
           <h3>Along the way</h3>
           <ul class="along">
             {notable.map((h) => (
-              <li key={h.id}>
-                <span class="along-at">{fmtDist(h.at, units, 1)}</span>
-                <span class="along-icon" aria-hidden="true">{ICONS[h.kind] ?? '•'}</span>
-                <span>
-                  {h.name}
-                  {h.kind === 'peak' && h.ele ? <span class="muted"> · {fmtClimb(h.ele, units)}</span> : null}
-                  {h.kind === 'pub' ? <span class="muted"> · pub</span> : null}
-                  {h.kind === 'cafe' ? <span class="muted"> · café</span> : null}
-                </span>
-              </li>
+              <PlaceRow key={h.id} place={h} where={fmtDist(h.at, units, 1)} arrive={arriveAt(h.at)} best={h.id === shown.refreshment?.id} onFocus={onFocus} />
             ))}
           </ul>
           {facilities.length > 0 && (
@@ -240,6 +295,17 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, onBack, onF
               {facilities.some((f) => f.kind === 'toilets') ? 'public toilets' : ''} on the route.
             </div>
           )}
+        </section>
+      )}
+
+      {shown.atFinish && shown.atFinish.length > 0 && (
+        <section>
+          <h3>At the finish</h3>
+          <ul class="along">
+            {shown.atFinish.map((p) => (
+              <PlaceRow key={p.id} place={p} where={fmtShort(Math.max(10, p.dist), units)} arrive={arriveAt(L)} onFocus={onFocus} />
+            ))}
+          </ul>
         </section>
       )}
 

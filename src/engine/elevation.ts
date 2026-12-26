@@ -179,3 +179,16 @@ export async function profileOf(elev: Elevation, coords: number[]): Promise<Prof
 export function walkingMinutes(lengthM: number, ascentM: number, paceKmh: number): number {
   return (lengthM / 1000 / paceKmh) * 60 + ascentM / 10;
 }
+
+export type Grade = 'easy' | 'moderate' | 'challenging' | 'strenuous';
+
+/**
+ * A rough grade for a walk from its "flat equivalent" distance: each 100 m of
+ * climb counts as an extra kilometre. Rough mountain ground bumps it up one.
+ */
+export function gradeOf(lengthM: number, ascentM: number, demandingM = 0): Grade {
+  const effort = lengthM / 1000 + ascentM / 100;
+  let g = effort < 8 ? 0 : effort < 16 ? 1 : effort < 26 ? 2 : 3;
+  if (demandingM > 200 && g < 3) g++;
+  return (['easy', 'moderate', 'challenging', 'strenuous'] as const)[g];
+}

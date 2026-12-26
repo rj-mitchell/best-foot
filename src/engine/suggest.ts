@@ -17,7 +17,7 @@ import {
   type Walk,
   type WalkStats,
 } from './route';
-import type { Poi } from './types';
+import { isRefreshment, type Poi } from './types';
 
 export type Shape = 'loop' | 'lollipop' | 'out-and-back' | 'linear';
 
@@ -67,6 +67,10 @@ const NOTABLE: Partial<Record<Poi['kind'], number>> = {
   attraction: 80,
   pub: 70,
   cafe: 60,
+  restaurant: 60,
+  shop: 60,
+  tap: 40,
+  picnic: 60,
   place: 250,
   water: 60,
   wood: 20,
@@ -75,12 +79,17 @@ const NOTABLE: Partial<Record<Poi['kind'], number>> = {
   station: 150,
 };
 
+const CELL_LAT = 0.004;
+const CELL_LON = 0.007;
+const cellOf = (lat: number, lon: number) => Math.floor(lat / CELL_LAT) * 100000 + Math.floor((lon + 180) / CELL_LON);
+
 /** POIs passed by a route (within a kind-specific distance), in order along it. */
 export function findHighlights(pois: Poi[], coords: number[]): Highlight[] {
   if (!pois.length || coords.length < 4) return [];
-  // Cumulative distance along the line.
+  // Cumulative distance along the line, and its vertices bucketed into ~450 m cells.
   const n = coords.length / 2;
   const along = new Float64Array(n);
+  const cells = new Map<number, number[]>();
   let south = 90, north = -90, west = 180, east = -180;
   for (let i = 0; i < n; i++) {
     const lat = coords[2 * i];
@@ -90,6 +99,10 @@ export function findHighlights(pois: Poi[], coords: number[]): Highlight[] {
     if (lat > north) north = lat;
     if (lon < west) west = lon;
     if (lon > east) east = lon;
+    const c = cellOf(lat, lon);
+    const list = cells.get(c);
+    if (list) list.push(i);
+    else cells.set(c, [i]);
   }
   const out: Highlight[] = [];
   for (const p of pois) {
@@ -114,17 +127,24 @@ export function findHighlights(pois: Poi[], coords: number[]): Highlight[] {
       continue;
     }
     if (p.lat < south - dLat || p.lat > north + dLat || p.lon < west - dLon || p.lon > east + dLon) continue;
+    // The reach is always less than a cell, so the 3×3 block around the place covers it.
+    const near: number[] = [];
     let best = Infinity;
-    let bi = 0;
-    for (let i = 0; i < n; i++) {
-      const dl = Math.abs(coords[2 * i] - p.lat);
-      if (dl > dLat * 3) continue;
-      const d = fastDist(p.lat, p.lon, coords[2 * i], coords[2 * i + 1]);
-      if (d < best) {
-        best = d;
-        bi = i;
+    for (let a = -1; a <= 1; a++) {
+      for (let b = -1; b <= 1; b++) {
+        const list = cells.get(cellOf(p.lat + a * CELL_LAT, p.lon + b * CELL_LON));
+        if (!list) continue;
+        for (const i of list) {
+          const d = fastDist(p.lat, p.lon, coords[2 * i], coords[2 * i + 1]);
+          if (d > reach * 1.25) continue;
+          near.push(i, d);
+          if (d < best) best = d;
+        }
       }
     }
+    // Where a route goes by twice, count the first pass.
+    let bi = Infinity;
+    for (let k = 0; k < near.length; k += 2) if (near[k + 1] <= best + 15 && near[k] < bi) bi = near[k];
     // Vertices can be sparse on straight paths, so allow a little slack.
     if (best <= reach * 1.25) out.push({ ...p, at: along[bi] });
   }
@@ -141,7 +161,7 @@ function scoreCandidate(c: Omit<Candidate, 'score'>, target: number): number {
   const notable = c.highlights.filter(
     (h) => h.kind === 'peak' || h.kind === 'viewpoint' || h.kind === 'waterfall' || h.kind === 'historic' || h.kind === 'water',
   ).length;
-  const refresh = c.highlights.some((h) => h.kind === 'pub' || h.kind === 'cafe') ? 1 : 0;
+  const refresh = c.highlights.some((h) => isRefreshment(h.kind)) ? 1 : 0;
   let score =
     0.3 * distFit +
     0.26 * natural +
@@ -219,6 +239,36 @@ const approach = (t: SearchTree, v: number) => t.cost[v] / Math.max(1, t.len[v])
 export interface LoopOptions {
   /** Called now and then so long searches can report progress. */
   tick?: () => void;
+  /** Places the walker would like to pass (a pub, say): walks are also built to turn at these. */
+  via?: LatLon[];
+}
+
+/** At most `max` of `verts`, one per compass sector from `origin` where possible, lowest `quality` first. */
+function spread(g: Graph, origin: number, verts: Iterable<number>, quality: (v: number) => number, max: number): number[] {
+  const best = new Map<number, Pick>();
+  const oLat = g.vlat[origin];
+  const oLon = g.vlon[origin];
+  for (const v of verts) {
+    const k = Math.floor(bearing(oLat, oLon, g.vlat[v], g.vlon[v]) / (360 / SECTORS)) % SECTORS;
+    const q = quality(v);
+    const cur = best.get(k);
+    if (!cur || q < cur.q) best.set(k, { v, q });
+  }
+  return [...best.values()]
+    .sort((a, b) => a.q - b.q)
+    .slice(0, max)
+    .map((p) => p.v);
+}
+
+/** Snap wished-for places to the path network (which adds vertices, so do it before searching). */
+function snapVia(g: Graph, via: LatLon[] | undefined, keep: (p: LatLon) => boolean): Set<number> {
+  const out = new Set<number>();
+  for (const p of via ?? []) {
+    if (!keep(p)) continue;
+    const sn = g.snap(p, 150);
+    if (sn) out.add(sn.vertex);
+  }
+  return out;
 }
 
 /** Circular walk candidates of about `target` metres from vertex `s`. */
@@ -238,8 +288,10 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
     const sn = g.snap(p, 80);
     if (sn) poiVertex.add(sn.vertex);
   }
+  const viaVertex = snapVia(g, opts.via, (p) => fastDist(sLat, sLon, p.lat, p.lon) <= 0.5 * D);
   const tree0 = search(g, s, { maxLen: 0.66 * D });
-  const bonus = (v: number) => (poiVertex.has(v) ? 0.75 : 1);
+  const bonus = (v: number) => (viaVertex.has(v) ? 0.6 : poiVertex.has(v) ? 0.75 : 1);
+  const reachable = (v: number) => isFinite(tree0.cost[v]);
 
   /* --- three-leg loops: start → a → b → start --- */
   const farPoints = pickBySector(
@@ -253,6 +305,8 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
     if (isFinite(tree0.cost[p]) && tree0.len[p] >= 0.2 * D && tree0.len[p] <= 0.42 * D && !farPoints.includes(p))
       farPoints.push(p);
   }
+  const viaFar = [...viaVertex].filter((v) => reachable(v) && tree0.len[v] >= 0.2 * D && tree0.len[v] <= 0.42 * D);
+  for (const v of spread(g, s, viaFar, (v) => Math.abs(tree0.len[v] - 0.32 * D), 8)) if (!farPoints.includes(v)) farPoints.push(v);
 
   for (const a of farPoints) {
     opts.tick?.();
@@ -266,7 +320,7 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
     // Best second turning point on each side of the outward leg.
     const side: (Pick | null)[] = [null, null];
     for (let x = 0; x < g.vertexCount; x++) {
-      if (g.adj[x].length < 3) continue;
+      if (g.adj[x].length < 3 && !viaVertex.has(x)) continue;
       const l1 = tree1.len[x];
       const l0 = tree0.len[x];
       if (!isFinite(tree1.cost[x]) || !isFinite(tree0.cost[x])) continue;
@@ -304,6 +358,8 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
     if (isFinite(tree0.cost[p]) && tree0.len[p] >= 0.36 * D && tree0.len[p] <= 0.56 * D && !turnPoints.includes(p))
       turnPoints.push(p);
   }
+  const viaTurn = [...viaVertex].filter((v) => reachable(v) && tree0.len[v] >= 0.33 * D && tree0.len[v] <= 0.56 * D);
+  for (const v of spread(g, s, viaTurn, (v) => Math.abs(tree0.len[v] - 0.47 * D), 8)) if (!turnPoints.includes(v)) turnPoints.push(v);
   for (const a of turnPoints) {
     opts.tick?.();
     const p1 = tracePath(g, tree0, a);
@@ -330,9 +386,10 @@ export interface StopPoint extends LatLon {
 
 /**
  * One-way walk candidates from `s` to each stop that lies about `target`
- * metres away on foot.
+ * metres away on foot. With `via`, also walks that go by one of those places
+ * on the way to a stop.
  */
-export function generateLinear(g: Graph, s: number, target: number, stops: StopPoint[]): Candidate[] {
+export function generateLinear(g: Graph, s: number, target: number, stops: StopPoint[], opts: { via?: LatLon[] } = {}): Candidate[] {
   const out: Candidate[] = [];
   const sLat = g.vlat[s];
   const sLon = g.vlon[s];
@@ -342,12 +399,18 @@ export function generateLinear(g: Graph, s: number, target: number, stops: StopP
     if (crow > 1.05 * target || crow < 0.35 * target) return null;
     return g.snap(st, 120);
   });
+  const viaVertex = snapVia(g, opts.via, (p) => {
+    const crow = fastDist(sLat, sLon, p.lat, p.lon);
+    return crow >= 0.15 * target && crow <= 0.8 * target;
+  });
   const tree = search(g, s, { maxLen: 1.22 * target });
   // Stops come in clusters (both sides of a road, neighbouring stops): one walk per end point.
   const seen = new Set<number>();
+  const ends: { vertex: number; stop: number }[] = [];
   snapped.forEach((sn, i) => {
     if (!sn || !isFinite(tree.cost[sn.vertex]) || seen.has(sn.vertex)) return;
     seen.add(sn.vertex);
+    ends.push({ vertex: sn.vertex, stop: i });
     const l = tree.len[sn.vertex];
     if (l < 0.8 * target || l > 1.2 * target) return;
     const walk = tracePath(g, tree, sn.vertex);
@@ -355,6 +418,28 @@ export function generateLinear(g: Graph, s: number, target: number, stops: StopP
     const c = finish(g, walk, target, 'linear', i);
     if (c) out.push(c);
   });
+
+  // Walks that call at a wished-for place between 30% and 80% of the way.
+  const mid = [...viaVertex].filter((v) => isFinite(tree.cost[v]) && tree.len[v] >= 0.3 * target && tree.len[v] <= 0.8 * target);
+  for (const p of spread(g, s, mid, (v) => Math.abs(tree.len[v] - 0.55 * target), 6)) {
+    const p1 = tracePath(g, tree, p);
+    if (!p1) continue;
+    const pen = new Map<number, number>();
+    penalise(g, pen, p1);
+    const onward = search(g, p, { maxLen: 1.2 * target - tree.len[p], penalty: pen });
+    const fits = ends
+      .map((e) => ({ ...e, total: tree.len[p] + onward.len[e.vertex] }))
+      .filter((e) => isFinite(onward.cost[e.vertex]) && e.total >= 0.82 * target && e.total <= 1.18 * target)
+      .sort((a, b) => Math.abs(a.total - target) - Math.abs(b.total - target))
+      .slice(0, 3);
+    for (const e of fits) {
+      const p2 = tracePath(g, onward, e.vertex);
+      if (!p2) continue;
+      const c = finish(g, joinWalks(p1, p2), target, 'linear', e.stop);
+      // Doubling back to reach the stop is not much of a one-way walk.
+      if (c && c.stats.repeated <= 0.15 * c.stats.length) out.push(c);
+    }
+  }
   return out;
 }
 

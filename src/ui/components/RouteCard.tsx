@@ -1,5 +1,8 @@
 import type { RouteResult } from '../../engine/planner';
-import { fmtClimb, fmtDist, fmtDuration, fmtHeadway, type Units } from '../format';
+import { gradeOf } from '../../engine/elevation';
+import { daylight } from '../daylight';
+import { GRADE_LABEL, fmtClimb, fmtClock, fmtDist, fmtDuration, fmtHeadway, type Units } from '../format';
+import { POI_ICON } from '../icons';
 
 export const SHAPE_LABEL: Record<RouteResult['shape'], string> = {
   loop: 'Circular',
@@ -33,18 +36,28 @@ interface Props {
   colour: string;
   units: Units;
   selected: boolean;
+  /** ISO time the walker sets off, for daylight. */
+  depart?: string;
   onSelect: () => void;
   onOpen: () => void;
 }
 
-export function RouteCard({ route, colour, units, selected, onSelect, onOpen }: Props) {
+export function GradeBadge({ route }: { route: RouteResult }) {
+  const grade = gradeOf(route.length, route.ascent, route.demanding);
+  return <span class={`badge badge-grade-${grade}`}>{GRADE_LABEL[grade]}</span>;
+}
+
+export function RouteCard({ route, colour, units, selected, depart, onSelect, onOpen }: Props) {
   const svc = route.transit?.services[0];
+  const stop = route.refreshment;
+  const light = depart ? daylight(route.start, depart, route.minutes) : null;
   return (
     <li class={`card ${selected ? 'card-selected' : ''}`} style={{ '--route': colour }}>
       <button class="card-main" onClick={selected ? onOpen : onSelect} aria-pressed={selected}>
         <div class="card-top">
           <span class="swatch" aria-hidden="true" />
           <span class={`badge badge-${route.shape}`}>{SHAPE_LABEL[route.shape]}</span>
+          <GradeBadge route={route} />
           {route.demanding > 200 && <span class="badge badge-hard">Rough ground</span>}
         </div>
         <div class="card-title">{route.title}</div>
@@ -55,6 +68,16 @@ export function RouteCard({ route, colour, units, selected, onSelect, onOpen }: 
           <span>{offRoadPct(route)}% off-road</span>
         </div>
         <KindBar route={route} />
+        {stop && (
+          <div class="card-transit">
+            <span aria-hidden="true">{POI_ICON[stop.kind]}</span> {stop.name} at {fmtDist(stop.at, units, 1)}
+          </div>
+        )}
+        {light?.afterDark && (
+          <div class="card-transit card-dark">
+            <span aria-hidden="true">🌙</span> Finishes after dark (sunset {fmtClock(light.sunset)})
+          </div>
+        )}
         {svc && (
           <div class="card-transit">
             <span aria-hidden="true">🚌</span> {svc.label} back from {svc.boardAt}

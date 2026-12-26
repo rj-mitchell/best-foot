@@ -4,6 +4,7 @@
  */
 import { bboxAround, bboxOfPoints, bboxUnion, bearing, fastDist, tileKey, tilesForBBox, type BBox, type LatLon } from './geo';
 import { Elevation, profileOf, walkingMinutes } from './elevation';
+import { openAt } from './hours';
 import { Graph } from './graph';
 import { TILE_ZOOM, TileStore, type FetchLike } from './osm';
 import { joinWalks, shortestPath, walkCoords, walkStats, type Walk } from './route';
@@ -18,7 +19,7 @@ import {
   type Shape,
 } from './suggest';
 import { dayTimetable, reachableStops, ukDayOf, type ReachableStop, type ServiceSummary, type TransitInfo } from './transit';
-import type { Kind, Poi, Progress, TileData } from './types';
+import { isRefreshment, type Kind, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
 export interface SuggestRequest {
   start: LatLon;
@@ -31,6 +32,19 @@ export interface SuggestRequest {
   paceKmh: number;
   /** When the walk starts (ISO). Used to read the right day's timetable. */
   depart: string;
+  /** Build walks around a stop for a drink or a bite partway round. */
+  stop?: StopWish;
+  /** Prefer flatter or hillier walks among those found. */
+  hills?: HillWish;
+}
+
+export type StopWish = 'none' | 'pub' | 'cafe' | 'either';
+export type HillWish = 'any' | 'gentle' | 'hilly';
+
+/** Somewhere to eat or drink close to where a walk ends. */
+export interface NearbyPlace extends Poi {
+  /** Metres from the end of the walk, in a straight line. */
+  dist: number;
 }
 
 export interface RouteResult {
@@ -53,6 +67,10 @@ export interface RouteResult {
   highlights: Highlight[];
   start: LatLon;
   end: LatLon;
+  /** The best place on the way for a break: a pub, café or restaurant partway round that should be open. */
+  refreshment?: Highlight;
+  /** Places to eat or drink within a few minutes of the end of the walk. */
+  atFinish?: NearbyPlace[];
   /** For one-way walks: where the walk ends and how to get back. */
   endStop?: { name: string; lat: number; lon: number };
   transit?: TransitInfo | null;
@@ -86,6 +104,55 @@ function nearestPlace(pois: Poi[], p: LatLon, maxM: number): Poi | null {
     }
   }
   return best;
+}
+
+const wants = (wish: StopWish, kind: PoiKind): boolean =>
+  wish === 'pub' ? kind === 'pub' : wish === 'cafe' ? kind === 'cafe' : isRefreshment(kind);
+
+const STOP_NAME: Record<StopWish, string> = { none: 'a pub or café', pub: 'a pub', cafe: 'a café', either: 'a pub or café' };
+
+/**
+ * The best place for a break on a walk: partway round (not in the first 30%,
+ * nor right at the end of a circuit), and not known to be closed when the
+ * walker would get there. Places with no hours on the map are assumed open.
+ */
+export function pickRefreshment(
+  highlights: Highlight[],
+  length: number,
+  minutes: number,
+  depart: Date,
+  oneWay: boolean,
+  wish: StopWish = 'none',
+): Highlight | null {
+  const hi = oneWay ? 1 : 0.8;
+  const ideal = oneWay ? 0.62 : 0.55;
+  let best: Highlight | null = null;
+  let bq = Infinity;
+  for (const h of highlights) {
+    if (!h.name || !wants(wish, h.kind)) continue;
+    const f = h.at / length;
+    if (f < 0.3 || f > hi) continue;
+    const open = openAt(h.hours, new Date(depart.getTime() + minutes * f * 60000));
+    if (open && !open.open) continue;
+    // Nearest the middle wins; known-open beats unknown, and a pub or café beats a restaurant.
+    const q = Math.abs(f - ideal) + (open ? 0 : 0.08) + (h.kind === 'restaurant' && wish !== 'either' ? 0.15 : 0);
+    if (q < bq) {
+      bq = q;
+      best = h;
+    }
+  }
+  return best;
+}
+
+/** Named places to eat or drink within `maxM` of a point, nearest first. */
+function placesNear(pois: Poi[], p: LatLon, maxM: number, max: number): NearbyPlace[] {
+  const out: NearbyPlace[] = [];
+  for (const poi of pois) {
+    if (!isRefreshment(poi.kind) || !poi.name) continue;
+    const dist = fastDist(p.lat, p.lon, poi.lat, poi.lon);
+    if (dist <= maxM) out.push({ ...poi, dist });
+  }
+  return out.sort((a, b) => a.dist - b.dist).slice(0, max);
 }
 
 /** How well a feature names a walk; 0 means never use it. */
@@ -130,22 +197,30 @@ function namedFeatures(c: { highlights: Highlight[]; length: number }, avoid: Se
 }
 
 /** Trim the highlight list for display: no clutter from the town you start in. */
-function tidyHighlights(list: Highlight[], length: number, oneWay: boolean): Highlight[] {
+function tidyHighlights(list: Highlight[], length: number, oneWay: boolean, keep?: Highlight): Highlight[] {
   const edge = Math.min(700, 0.12 * length);
   const mid = (h: Highlight) => h.at > edge && (oneWay || h.at < length - edge);
   const seen = new Set<string>();
   const out: Highlight[] = [];
   let refreshments = 0;
+  let shops = 0;
   for (const h of list) {
     const key = `${h.kind}:${h.name ?? h.id}`;
     if (seen.has(key)) continue;
-    if (h.kind === 'pub' || h.kind === 'cafe') {
-      if (!h.name || !mid(h) || refreshments >= 6) continue;
+    if (keep && h.id === keep.id) {
+      // The chosen stop always stays.
+    } else if (isRefreshment(h.kind)) {
+      if (!h.name || !mid(h) || refreshments >= 8) continue;
       refreshments++;
-    } else if (h.kind === 'toilets' || h.kind === 'parking') {
+    } else if (h.kind === 'shop') {
+      if (!mid(h) || shops >= 3) continue;
+      shops++;
+    } else if (h.kind === 'toilets' || h.kind === 'parking' || h.kind === 'tap' || h.kind === 'picnic') {
       if (out.some((o) => o.kind === h.kind && Math.abs(o.at - h.at) < 1500)) continue;
     } else if (!h.name) continue;
     else if (h.kind === 'water' && nameRank(h) === 0) continue;
+    // Villages and hamlets on the way are worth listing; field names and the town you start in are not.
+    else if (h.kind === 'place' && (h.place === 'locality' || h.place === 'suburb' || !mid(h))) continue;
     seen.add(key);
     out.push(h);
   }
@@ -270,6 +345,7 @@ export class Planner {
       highlights,
       start: { lat: coords[0], lon: coords[1] },
       end: { lat: coords[n - 2], lon: coords[n - 1] },
+      atFinish: placesNear(g.pois, { lat: coords[n - 2], lon: coords[n - 1] }, 300, 4),
     };
   }
 
@@ -282,6 +358,31 @@ export class Planner {
     // For a time target, start from a flat-ground guess and correct for hills below.
     let D = req.target.kind === 'distance' ? req.target.meters : (targetMin / 60) * pace * 1000 * 0.9;
     const depart = new Date(req.depart);
+    const wish: StopWish = req.stop ?? 'none';
+    const hills: HillWish = req.hills ?? 'any';
+    const choosy = wish !== 'none' || hills !== 'any';
+    const flatMinutes = (len: number) => walkingMinutes(len, len * 0.02, pace);
+    /** Places of the wished-for kind that walks could be built around. */
+    const viaFor = (gr: Graph): Poi[] | undefined =>
+      wish === 'none'
+        ? undefined
+        : gr.pois.filter((p) => {
+            if (!p.name || !wants(wish, p.kind)) return false;
+            const open = openAt(p.hours, new Date(depart.getTime() + flatMinutes(D) * 0.55 * 60000));
+            return !open || open.open;
+          });
+    /** Lift walks that pass a suitable stop, when one was asked for. */
+    const favourStops = (cands: Candidate[]): Candidate[] => {
+      if (wish === 'none') return cands;
+      for (const c of cands) {
+        const L = c.stats.length;
+        const oneWay = c.shape === 'linear';
+        const stop = pickRefreshment(c.highlights, L, flatMinutes(L), depart, oneWay, wish);
+        // Worth most near the middle, less towards either end of the window.
+        if (stop) c.score += 0.3 - 0.4 * Math.min(0.3, Math.abs(stop.at / L - (oneWay ? 0.62 : 0.55)));
+      }
+      return cands;
+    };
 
     const loopBox = (d: number) => bboxAround(req.start, Math.min(0.45 * d + 600, 15000));
     let bbox = loopBox(D);
@@ -305,7 +406,8 @@ export class Planner {
     let loops: Scored[] = [];
     if (req.loops) {
       progress('Looking for circular walks…');
-      let cands = pickDiverse(g, generateLoops(g, snap.vertex, D), 10, 0.75);
+      const pool = choosy ? 16 : 10;
+      let cands = pickDiverse(g, favourStops(generateLoops(g, snap.vertex, D, { via: viaFor(g) })), pool, 0.75);
       loops = await measure(cands, g);
       if (byTime && loops.length) {
         // Hills change how far you get in the time: rescale the distance once and retry.
@@ -316,7 +418,7 @@ export class Planner {
           bbox = loopBox(D);
           g = await this.graphFor(bbox, progress);
           snap = g.snap(req.start, 600)!;
-          cands = pickDiverse(g, generateLoops(g, snap.vertex, D), 10, 0.75);
+          cands = pickDiverse(g, favourStops(generateLoops(g, snap.vertex, D, { via: viaFor(g) })), pool, 0.75);
           loops = await measure(cands, g);
         }
       }
@@ -368,13 +470,13 @@ export class Planner {
           linGraph = await this.graphFor(box, progress);
           const ls = linGraph.snap(req.start, 600);
           if (ls) {
-            const cands = generateLinear(linGraph, ls.vertex, D, inBand);
+            const cands = favourStops(generateLinear(linGraph, ls.vertex, D, inBand, { via: viaFor(linGraph) }));
             // Prefer direct, quick rides back when routes are otherwise similar.
             for (const c of cands) {
               const s = inBand[c.stop!];
               c.score += s.rides === 1 ? 0.05 : 0;
             }
-            linear = await measure(pickDiverse(linGraph, cands, 6, 0.7), linGraph);
+            linear = await measure(pickDiverse(linGraph, cands, choosy ? 9 : 6, 0.7), linGraph);
             linear = linear.filter((l) => fit(l.r) <= 0.25);
           }
         }
@@ -388,7 +490,12 @@ export class Planner {
 
     /* ---- final ranking, with distance/time fit now exact ---- */
     const rank = (list: Scored[]) => {
-      for (const s of list) s.final = s.c.score - 0.5 * Math.max(0, fit(s.r) - 0.05);
+      for (const s of list) {
+        // Metres climbed per kilometre, where 50 or more counts as properly hilly.
+        const hilly = Math.min(1, ((s.r.ascent / Math.max(1, s.r.length)) * 1000) / 50);
+        const lean = hills === 'hilly' ? 0.35 : hills === 'gentle' ? -0.35 : 0;
+        s.final = s.c.score - 0.5 * Math.max(0, fit(s.r) - 0.05) + lean * hilly;
+      }
       return list.sort((a, b) => b.final - a.final);
     };
     const takeDiverse = (list: Scored[], gr: Graph, max: number, maxOverlap: number) => {
@@ -437,8 +544,24 @@ export class Planner {
       notes.push('One-way walks were found, but nothing runs back from them on that day.');
 
     for (const s of [...pickedLoops, ...usable]) {
-      s.r.highlights = tidyHighlights(s.r.highlights, s.r.length, s.c.shape === 'linear');
+      const oneWay = s.c.shape === 'linear';
+      // The stop asked for if there is one, otherwise any decent place for a break.
+      const stop =
+        pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, wish) ??
+        (wish === 'none' ? null : pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay));
+      s.r.refreshment = stop ?? undefined;
+      // Places right at the end are listed separately as "at the finish".
+      const atEnd = new Set((s.r.atFinish ?? []).map((p) => p.id));
+      s.r.highlights = tidyHighlights(s.r.highlights, s.r.length, oneWay, stop ?? undefined).filter(
+        (h) => h.id === stop?.id || !(atEnd.has(h.id) && h.at > s.r.length - 500),
+      );
       if (s.r.transit) s.r.transit.services = usefulServices(s.r.transit.services);
+    }
+    if (wish !== 'none') {
+      const all = [...pickedLoops, ...usable];
+      const withStop = all.filter((s) => s.r.refreshment && wants(wish, s.r.refreshment.kind)).length;
+      if (all.length && !withStop)
+        notes.push(`No walk of this length passes ${STOP_NAME[wish]} partway round — these are the best walks without one.`);
     }
 
     // Interleave so both kinds are visible near the top.
@@ -465,10 +588,11 @@ export class Planner {
       legs.push(leg);
     }
     const r = await this.toResult(g, 'custom', joinWalks(...legs), paceKmh);
-    r.highlights = tidyHighlights(r.highlights, r.length, true);
+    const closed = fastDist(r.start.lat, r.start.lon, r.end.lat, r.end.lon) < 150;
+    r.refreshment = pickRefreshment(r.highlights, r.length, r.minutes, new Date(), !closed) ?? undefined;
+    r.highlights = tidyHighlights(r.highlights, r.length, true, r.refreshment);
     const startName = nearestPlace(g.pois, r.start, 1200)?.name;
     const endName = nearestPlace(g.pois, r.end, 1200)?.name;
-    const closed = fastDist(r.start.lat, r.start.lon, r.end.lat, r.end.lon) < 150;
     r.title = closed
       ? `Circular route${startName ? ` from ${startName}` : ''}`
       : startName && endName && startName !== endName

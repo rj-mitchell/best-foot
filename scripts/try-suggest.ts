@@ -1,10 +1,12 @@
 /**
  * Run the walk suggester from the command line against live data.
  * Usage: npx tsx scripts/try-suggest.ts <lat> <lon> <km | NNmin> [loops|linear|both] [ISO depart]
+ * Environment: STOP=pub|cafe|either to build walks around a stop, HILLS=gentle|hilly to lean flatter or hillier.
  */
 import { Elevation } from '../src/engine/elevation';
 import { OVERPASS_ENDPOINTS, TileStore } from '../src/engine/osm';
-import { Planner } from '../src/engine/planner';
+import { openAt } from '../src/engine/hours';
+import { Planner, type HillWish, type StopWish } from '../src/engine/planner';
 import { FileKV, nodeFetch, pngLoader } from '../test/helpers';
 
 const [lat, lon] = process.argv.slice(2, 4).map(Number);
@@ -22,7 +24,16 @@ const planner = new Planner({
 });
 const t0 = Date.now();
 const res = await planner.suggest(
-  { start: { lat, lon }, target, loops: mode !== 'linear', linear: mode !== 'loops', paceKmh: 4.5, depart },
+  {
+    start: { lat, lon },
+    target,
+    loops: mode !== 'linear',
+    linear: mode !== 'loops',
+    paceKmh: 4.5,
+    depart,
+    stop: (process.env.STOP as StopWish) ?? 'none',
+    hills: (process.env.HILLS as HillWish) ?? 'any',
+  },
   (m) => console.log(`  [${((Date.now() - t0) / 1000).toFixed(1)}s] ${m}`),
 );
 console.log(`done in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
@@ -36,6 +47,12 @@ for (const r of res.routes) {
   if (r.trails.length) console.log('  trails: ' + r.trails.map((t) => `${t.name} ${(t.length / 1000).toFixed(1)}km`).join('; '));
   const hl = r.highlights.filter((h) => h.name && h.kind !== 'parking' && h.kind !== 'toilets');
   if (hl.length) console.log('  passes: ' + hl.map((h) => `${h.name} (${h.kind})`).slice(0, 12).join(', '));
+  if (r.refreshment) {
+    const h = r.refreshment;
+    const open = openAt(h.hours, new Date(Date.parse(depart) + (r.minutes * h.at * 60000) / r.length));
+    console.log(`  stop: ${h.name} (${h.kind}) at ${(h.at / 1000).toFixed(1)} km — ${open ? (open.open ? `open, until ${open.until ?? 'late'}` : 'closed') : 'hours not on the map'}`);
+  }
+  if (r.atFinish?.length) console.log('  at the finish: ' + r.atFinish.map((p) => `${p.name} (${p.kind}, ${Math.round(p.dist)} m)`).join(', '));
   if (r.endStop) console.log(`  ends at stop: ${r.endStop.name}`);
   for (const s of r.transit?.services.slice(0, 3) ?? []) {
     const j = s.journeys;

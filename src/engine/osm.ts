@@ -3,10 +3,10 @@
  * OpenStreetMap through the Overpass API, and caches them per map tile.
  */
 import { haversine, tileBBox, tileKey, tilesForBBox, type BBox, type Tile } from './geo';
-import type { KV, OsmRoute, OsmWay, Poi, PoiKind, Progress, TileData } from './types';
+import { isRefreshment, type KV, type OsmRoute, type OsmWay, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
 export const TILE_ZOOM = 12;
-const TILE_VERSION = 3;
+const TILE_VERSION = 4;
 const TILE_MAX_AGE_MS = 45 * 24 * 3600 * 1000;
 /** Largest block of tiles requested from Overpass in one query (per side). */
 const CHUNK = 3;
@@ -63,7 +63,9 @@ foreach.r->.x(.x out tags; way(r.x)(${box}); out ids;);
   node[natural~"^(peak|saddle)$"][name];
   node[place~"^(city|town|village|hamlet|suburb|locality)$"][name];
   nwr[tourism~"^(viewpoint|attraction)$"][name];
-  nwr[amenity~"^(pub|cafe|parking|toilets)$"];
+  nwr[amenity~"^(pub|cafe|restaurant|biergarten|ice_cream|parking|toilets|drinking_water)$"];
+  nwr[shop~"^(convenience|supermarket|bakery|farm|general|deli)$"][name];
+  nwr[tourism=picnic_site];
   nwr[waterway=waterfall][name];
   nwr[historic~"^(castle|ruins|monument|archaeological_site|fort)$"][name];
   wr[natural~"^(water|wood)$"][name];
@@ -92,8 +94,12 @@ export interface ParsedArea {
 function poiKind(t: Record<string, string>): PoiKind | null {
   if (t.natural === 'peak' || t.natural === 'saddle') return 'peak';
   if (t.place) return 'place';
-  if (t.amenity === 'pub') return 'pub';
-  if (t.amenity === 'cafe') return 'cafe';
+  if (t.amenity === 'pub' || t.amenity === 'biergarten') return 'pub';
+  if (t.amenity === 'cafe' || t.amenity === 'ice_cream') return 'cafe';
+  if (t.amenity === 'restaurant') return 'restaurant';
+  if (t.amenity === 'drinking_water') return 'tap';
+  if (t.shop) return 'shop';
+  if (t.tourism === 'picnic_site') return 'picnic';
   if (t.amenity === 'parking') return 'parking';
   if (t.amenity === 'toilets') return 'toilets';
   if (t.tourism === 'viewpoint') return 'viewpoint';
@@ -152,6 +158,18 @@ export function parseOverpass(json: { elements: OverpassElement[] }): ParsedArea
       continue;
     const poi: Poi = { id: `${el.type[0]}${el.id}`, kind, lat, lon };
     if (t.name) poi.name = t.name;
+    if (isRefreshment(kind) || kind === 'shop') {
+      // Nameless ones can't be told apart on the ground, and private ones aren't for passers-by.
+      if (!t.name || t.access === 'private' || t.access === 'no' || t.disused === 'yes') continue;
+      const hours = t.opening_hours?.trim();
+      if (hours && hours.length <= 160) poi.hours = hours;
+      if (t.food === 'yes' || t.food === 'no') poi.food = t.food === 'yes';
+      if (t.dog === 'yes' || t.dog === 'leashed' || t.dog === 'no') poi.dogs = t.dog !== 'no';
+      if ((t.outdoor_seating && t.outdoor_seating !== 'no') || (t.beer_garden && t.beer_garden !== 'no')) poi.outdoor = true;
+      const web = (t.website ?? t['contact:website'] ?? '').trim();
+      if (/^https?:\/\/\S+$/.test(web) && web.length <= 120) poi.web = web;
+    }
+    if (kind === 'tap' && (t.access === 'private' || t.access === 'no' || t.drinking_water === 'no')) continue;
     if (kind === 'peak' && t.ele && isFinite(parseFloat(t.ele))) poi.ele = parseFloat(t.ele);
     if (kind === 'place') poi.place = t.place;
     if (kind === 'water' || kind === 'wood') {

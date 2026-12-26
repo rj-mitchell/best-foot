@@ -28,6 +28,10 @@ export type PoiKind =
   | 'attraction'
   | 'pub'
   | 'cafe'
+  | 'restaurant'
+  | 'shop'
+  | 'tap'
+  | 'picnic'
   | 'parking'
   | 'toilets'
   | 'water'
@@ -46,7 +50,21 @@ export interface Poi extends LatLon {
   place?: string;
   /** Extent of area features (lakes, woods): [south, west, north, east]. */
   box?: [number, number, number, number];
+  /** Opening hours as mapped (OpenStreetMap `opening_hours` syntax), for places to eat, drink or shop. */
+  hours?: string;
+  /** Whether food is served (pubs), when the map says either way. */
+  food?: boolean;
+  /** Whether dogs are welcome, when the map says either way. */
+  dogs?: boolean;
+  /** Has outdoor seating or a beer garden. */
+  outdoor?: boolean;
+  /** Web address, for checking details before setting off. */
+  web?: string;
 }
+
+/** Kinds of place where you can stop for something to eat or drink. */
+export const REFRESHMENT_KINDS: readonly PoiKind[] = ['pub', 'cafe', 'restaurant'];
+export const isRefreshment = (kind: PoiKind): boolean => kind === 'pub' || kind === 'cafe' || kind === 'restaurant';
 
 export interface TileData {
   key: string;

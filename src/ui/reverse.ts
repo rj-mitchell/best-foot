@@ -20,5 +20,8 @@ export function reverseRoute(r: RouteResult, paceKmh: number): RouteResult {
       ? { dist: r.profile.dist.map((d) => total - d).reverse(), ele: [...r.profile.ele].reverse() }
       : null,
     highlights: r.highlights.map((h) => ({ ...h, at: r.length - h.at })).reverse(),
+    refreshment: r.refreshment ? { ...r.refreshment, at: r.length - r.refreshment.at } : undefined,
+    // The walk now ends where it began, and what is near there was not looked up.
+    atFinish: undefined,
   };
 }

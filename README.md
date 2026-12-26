@@ -8,9 +8,10 @@ It is a web app that installs to a phone's home screen. There is no server:
 everything runs in the browser, on open data.
 
 <p>
-  <img src="docs/screenshot-home.png" width="250" alt="Home screen: map with a start picker and distance slider">
-  <img src="docs/screenshot-results.png" width="250" alt="Suggested walks from Keswick drawn on the map">
-  <img src="docs/screenshot-detail.png" width="250" alt="A one-way walk with the bus back: service, frequency and next departures">
+  <img src="docs/screenshot-home.png" width="200" alt="Home screen: map with a start picker and distance slider">
+  <img src="docs/screenshot-results.png" width="200" alt="A suggested one-way walk from Keswick with a pub stop and the bus back">
+  <img src="docs/screenshot-detail.png" width="200" alt="The bus back: service, frequency and next departures">
+  <img src="docs/screenshot-places.png" width="200" alt="Places along the way, with the suggested stop shown on the map">
 </p>
 
 ## What it does
@@ -21,10 +22,21 @@ everything runs in the browser, on open data.
   OpenStreetMap.
 - **Find a walk.** Give a start (search for a place, use your location, or tap
   the map) and either a distance or a time. You get up to four circular walks
-  and up to three one-way walks, each with distance, estimated time, climb,
-  an elevation profile, what is underfoot (paths / tracks / lanes / roads),
-  the named trails it follows and what you pass on the way (summits, water,
-  pubs, cafés, viewpoints, toilets).
+  and up to three one-way walks, each with distance, estimated time, climb and
+  descent, a difficulty grade, an elevation profile, what is underfoot (paths /
+  tracks / lanes / roads), the named trails it follows and what you pass on the
+  way.
+- **Stop on the way.** Ask for a pub, a café or either, and walks are built to
+  call at one partway round. Every walk shows its best place for a break.
+- **Flatter or hillier.** Lean the suggestions towards gentle or hilly walks.
+- **Places along the way.** Summits, lakes, waterfalls, viewpoints, historic
+  sites, villages, pubs, cafés, restaurants, village shops, drinking water,
+  picnic sites, toilets and car parks, each with how far into the walk it
+  comes. Tap one to see it on the map. Places to eat and drink show whether
+  they should be open when you get there (where the map records opening
+  hours), whether food is served, whether dogs are welcome, and a link to
+  their website. Pubs and cafés near the end of the walk are listed too.
+- **Daylight.** Warns if you would finish after sunset.
 - **Ride back.** One-way walks end at a stop with a service back to the start.
   The app reads that day's timetable and shows which service, where to board,
   how often it runs ("every 30–60 min"), the next departures after you expect
@@ -34,10 +46,14 @@ everything runs in the browser, on open data.
   preferring footpaths and quiet ways to roads.
 - **Follow a walk.** Shows your position, distance left and time left, warns
   when you stray from the route, and keeps the screen awake.
+- **Save walks** on the device, and pick up a walk you were following if the
+  app is closed part-way.
 - **Export GPX** for use in other apps or on a GPS.
 
 Time estimates use your chosen pace plus Naismith's rule (an extra minute for
-every 10 m of climb), so a time target gives shorter routes in the hills.
+every 10 m of climb), so a time target gives shorter routes in the hills. The
+grade (easy, moderate, challenging, strenuous) treats each 100 m of climb as an
+extra kilometre, and goes up one for rough mountain ground.
 
 ## Running it
 
@@ -60,6 +76,7 @@ Try the engine without the UI:
 ```
 npx tsx scripts/try-suggest.ts 54.6013 -3.1347 10            # 10 km from Keswick
 npx tsx scripts/try-suggest.ts 53.3649 -1.8160 180min linear # 3 hours from Edale, one-way only
+STOP=pub HILLS=gentle npx tsx scripts/try-suggest.ts 54.6006 -3.1347 10   # with a pub stop, flatter
 ```
 
 ## How it works
@@ -71,7 +88,9 @@ src/engine/    route finding and data handling; no browser APIs, runs in Node to
   graph.ts       the path network as a graph; snapping points to it
   route.ts       shortest-path search, statistics for a walk
   suggest.ts     generating and ranking circular and one-way walks
-  elevation.ts   height profiles, ascent, time estimates
+  elevation.ts   height profiles, ascent, time estimates, difficulty grade
+  hours.ts       reads opening hours as recorded on OpenStreetMap
+  sun.ts         sunrise and sunset
   transit.ts     stops reachable by public transport, timetables, frequencies
   planner.ts     ties the above together; naming walks
 src/worker/    runs the engine in a Web Worker so the map stays smooth
@@ -87,6 +106,11 @@ dead-end spurs. Candidates are scored on how close they are to the target, how
 much is off-road, how little is repeated, how round the shape is, and how much
 follows waymarked trails or passes notable features; the final list favours
 walks that differ from each other.
+
+**A stop on the way** makes suitable pubs or cafés into turning points, so
+loops go out to one and come back another way, and one-way walks go via one
+before heading for the bus. A place counts only if it comes after the first
+third of the walk and is not known to be closed at the time you would arrive.
 
 **One-way walks** start from the transport side: the app first asks which stops
 have a ride back to the start, keeps those the right distance away, routes to
@@ -122,6 +146,10 @@ Attribution for whichever layers are showing is displayed on the map.
   patchy. Where a walk uses tracks with no recorded right of way, the app says
   how much and warns they may be private. Scotland's access rights differ and are treated the same
   way for now. Always follow signs on the ground.
+- **Opening hours are patchy.** They come from OpenStreetMap, where only some
+  pubs and cafés have them recorded (around one in five near Keswick). Where they are missing the app says so and assumes the place may be
+  open; where they are written in a form it cannot read, it shows them as
+  written. Bank holidays are not allowed for. Check before relying on a stop.
 - **Timetables** are scheduled times, not live running, and come from open
   feeds that can lag behind operators' changes. On very busy city routes the
   app may not read the whole evening, in which case it leaves out the "last
@@ -135,7 +163,7 @@ Attribution for whichever layers are showing is displayed on the map.
 ## Ideas for later
 
 - Offline maps for a chosen area.
-- Saved and shared walks.
+- Sharing a walk with someone else by link.
 - Live departures where operators publish them.
 - A pre-built path network for Great Britain to remove the dependency on
   public Overpass servers and make searches instant.

@@ -1,4 +1,5 @@
 /** Display formatting for distances, times and timetables. */
+import type { Grade } from '../engine/elevation';
 
 export type Units = 'km' | 'mi';
 
@@ -57,3 +58,10 @@ export function toLocalInput(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+
+export const GRADE_LABEL: Record<Grade, string> = {
+  easy: 'Easy',
+  moderate: 'Moderate',
+  challenging: 'Challenging',
+  strenuous: 'Strenuous',
+};

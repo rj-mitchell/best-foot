@@ -1,5 +1,6 @@
 /** Settings kept between visits. */
 import type { LatLon } from '../engine/geo';
+import type { HillWish, StopWish } from '../engine/planner';
 import type { BaseMap } from './map';
 import type { Units } from './format';
 
@@ -14,6 +15,10 @@ export interface Settings {
   hours: number;
   loops: boolean;
   linear: boolean;
+  /** Build walks around a stop for a drink or a bite. */
+  stop: StopWish;
+  /** Lean towards flatter or hillier walks. */
+  hills: HillWish;
   start: (LatLon & { label: string }) | null;
 }
 
@@ -28,6 +33,8 @@ const DEFAULTS: Settings = {
   hours: 2,
   loops: true,
   linear: true,
+  stop: 'none',
+  hills: 'any',
   start: null,
 };
 

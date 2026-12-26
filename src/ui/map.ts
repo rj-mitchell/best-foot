@@ -15,6 +15,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import type { BBox, LatLon } from '../engine/geo';
 import type { RouteResult } from '../engine/planner';
 import type { TrailsGeoJSON } from '../worker/protocol';
+import { POI_ICON } from './icons';
 
 setWorkerUrl(workerUrl);
 
@@ -84,6 +85,7 @@ export class MapView {
   private startMarker: Marker | null = null;
   private meMarker: Marker | null = null;
   private probeMarker: Marker | null = null;
+  private focusMarker: Marker | null = null;
   private ready = false;
 
   constructor(container: HTMLElement, base: BaseMap, view: { center: LatLon; zoom: number }, private events: MapEvents) {
@@ -308,12 +310,12 @@ export class MapView {
       // Draw the selected route last so it sits on top.
       features.sort((a, b) => Number(a.properties.sel) - Number(b.properties.sel));
       (this.map.getSource('routes') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features } as never);
-      const ICON: Record<string, string> = { peak: '▲', viewpoint: '◉', waterfall: '≋', pub: '🍺', cafe: '☕', historic: '♜', station: '🚆', water: '', wood: '', place: '' };
+      // Area features and villages are already named on the base map.
       const hl = (sel?.highlights ?? [])
-        .filter((h) => h.name && h.kind in ICON && h.kind !== 'water' && h.kind !== 'wood' && h.kind !== 'place')
+        .filter((h) => h.name && h.kind !== 'water' && h.kind !== 'wood' && h.kind !== 'place' && h.kind !== 'parking' && h.kind !== 'toilets')
         .map((h, i) => ({
           type: 'Feature' as const,
-          properties: { name: h.name, icon: ICON[h.kind], order: h.kind === 'peak' ? 0 : i + 1 },
+          properties: { name: h.name, icon: POI_ICON[h.kind], order: h.id === sel?.refreshment?.id ? -1 : h.kind === 'peak' ? 0 : i + 1 },
           geometry: { type: 'Point' as const, coordinates: [h.lon, h.lat] },
         }));
       (this.map.getSource('highlights') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: hl } as never);
@@ -374,8 +376,23 @@ export class MapView {
     else this.probeMarker.setLngLat([p.lon, p.lat]);
   }
 
+  /** Point out one place (from the "along the way" list) with a labelled marker, and go to it. */
+  setFocus(p: LatLon | null, label = ''): void {
+    this.focusMarker?.remove();
+    this.focusMarker = null;
+    if (!p) return;
+    const el = document.createElement('div');
+    el.className = 'pin-focus';
+    el.textContent = label;
+    this.focusMarker = new Marker({ element: el, anchor: 'bottom', offset: [0, -6] }).setLngLat([p.lon, p.lat]).addTo(this.map);
+    this.flyTo(p, Math.max(this.map.getZoom(), 15.5));
+  }
+
   /** Space taken by the panel, so routes are framed in the visible part of the map. */
-  padding = { top: 60, bottom: 60, left: 40, right: 40 };
+  set padding(p: { top: number; bottom: number; left: number; right: number }) {
+    // Kept on the map itself, so every later move is centred in the part the panel leaves visible.
+    this.map.setPadding(p);
+  }
 
   fitRoutes(routes: RouteResult[]): void {
     if (!routes.length) return;
@@ -391,11 +408,11 @@ export class MapView {
       }
     }
     const bounds: LngLatBoundsLike = [w, s, e, n];
-    this.map.fitBounds(bounds, { padding: this.padding, maxZoom: 16, duration: 600 });
+    this.map.fitBounds(bounds, { padding: 28, maxZoom: 16, duration: 600 });
   }
 
   flyTo(p: LatLon, zoom?: number): void {
-    this.map.easeTo({ center: [p.lon, p.lat], zoom: zoom ?? Math.max(this.map.getZoom(), 13), duration: 600, padding: this.padding });
+    this.map.easeTo({ center: [p.lon, p.lat], zoom: zoom ?? Math.max(this.map.getZoom(), 13), duration: 600 });
   }
 
   center(): LatLon {

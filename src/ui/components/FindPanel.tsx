@@ -1,9 +1,10 @@
 import { useState } from 'preact/hooks';
 import type { LatLon } from '../../engine/geo';
-import type { RouteResult } from '../../engine/planner';
-import { fmtDist, fmtDuration, type Units } from '../format';
+import type { HillWish, RouteResult, StopWish } from '../../engine/planner';
+import { fmtClimb, fmtDist, fmtDuration, type Units } from '../format';
 import { ROUTE_COLOURS } from '../map';
 import { PACES, type Settings } from '../state';
+import type { SavedWalk } from '../saved';
 import { RouteCard } from './RouteCard';
 import { StartPicker } from './StartPicker';
 
@@ -23,13 +24,26 @@ interface Props {
   find: FindState;
   selected: string | null;
   near: () => LatLon | null;
+  /** ISO time used for the search on show. */
+  searchDepart: string;
+  saved: SavedWalk[];
+  /** A walk being followed when the app was last closed, if recent. */
+  last: RouteResult | null;
+  onOpenSaved: (route: RouteResult) => void;
   onSearch: () => void;
   onEdit: () => void;
   onSelect: (id: string) => void;
   onOpen: (id: string) => void;
 }
 
-export function FindPanel({ settings: s, update, depart, setDepart, find, selected, near, onSearch, onEdit, onSelect, onOpen }: Props) {
+const STOPS: [StopWish, string][] = [
+  ['none', 'Any'],
+  ['pub', 'Pub'],
+  ['cafe', 'Café'],
+  ['either', 'Either'],
+];
+
+export function FindPanel({ settings: s, update, depart, setDepart, find, selected, near, searchDepart, saved, last, onOpenSaved, onSearch, onEdit, onSelect, onOpen }: Props) {
   const units: Units = s.units;
   const [optionsOpen, setOptionsOpen] = useState(false);
   const byTime = s.targetKind === 'time';
@@ -65,6 +79,7 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
                   colour={ROUTE_COLOURS[i % ROUTE_COLOURS.length]}
                   units={units}
                   selected={r.id === selected}
+                  depart={searchDepart}
                   onSelect={() => onSelect(r.id)}
                   onOpen={() => onOpen(r.id)}
                 />
@@ -133,8 +148,28 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
         </label>
       </div>
 
+      <h2 class="panel-title">Stop on the way?</h2>
+      <div class="segmented" role="group" aria-label="Stop for a drink or a bite on the way">
+        {STOPS.map(([id, label]) => (
+          <button key={id} class={s.stop === id ? 'on' : ''} onClick={() => update({ stop: id })} aria-pressed={s.stop === id}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {s.stop !== 'none' && (
+        <div class="muted small seg-note">Walks will be planned to pass {s.stop === 'pub' ? 'a pub' : s.stop === 'cafe' ? 'a café' : 'a pub, café or restaurant'} partway round.</div>
+      )}
+
       <details class="options" open={optionsOpen} onToggle={(e) => setOptionsOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary>Setting off, pace and units</summary>
+        <summary>Hills, setting off, pace and units</summary>
+        <label class="field">
+          <span>Hills</span>
+          <select class="input" value={s.hills} onChange={(e) => update({ hills: (e.target as HTMLSelectElement).value as HillWish })}>
+            <option value="any">Don't mind</option>
+            <option value="gentle">Flatter walks</option>
+            <option value="hilly">Hillier walks</option>
+          </select>
+        </label>
         <label class="field">
           <span>Setting off</span>
           <input type="datetime-local" class="input" value={depart} onInput={(e) => setDepart((e.target as HTMLInputElement).value)} />
@@ -164,6 +199,31 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
         Find walks
       </button>
       {!s.start && <div class="hint center">Choose a starting point first.</div>}
+
+      {(last || saved.length > 0) && (
+        <section class="saved">
+          {last && (
+            <>
+              <h2 class="panel-title">Carry on</h2>
+              <button class="saved-row" onClick={() => onOpenSaved(last)}>
+                <b>{last.title}</b>
+                <span class="muted small">
+                  {fmtDist(last.length, units)} · the walk you were last following
+                </span>
+              </button>
+            </>
+          )}
+          {saved.length > 0 && <h2 class="panel-title">Saved walks</h2>}
+          {saved.map((w) => (
+            <button key={w.key} class="saved-row" onClick={() => onOpenSaved(w.route)}>
+              <b>{w.route.title}</b>
+              <span class="muted small">
+                {fmtDist(w.route.length, units)} · {fmtDuration(w.route.minutes)} · ↑ {fmtClimb(w.route.ascent, units)}
+              </span>
+            </button>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

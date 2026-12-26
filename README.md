@@ -71,6 +71,29 @@ The build in `dist/` is plain static files with relative paths, so it can be
 hosted anywhere that serves over HTTPS (location access and installing to the
 home screen both need HTTPS).
 
+### Deploying
+
+The app is hosted on Cloudflare Pages as the project `trails`. From a machine
+logged in to Cloudflare:
+
+```
+npm run build
+npx wrangler pages deploy dist --project-name trails --branch main
+```
+
+Where that upload step is not available (it needs a second, short-lived
+credential that some locked-down environments cannot pass on), the app can be
+deployed as a Pages worker that serves its own files, using only an API token
+with the Cloudflare Pages edit permission:
+
+```
+node scripts/pages-worker.mjs dist /tmp/pagesite
+npx wrangler pages functions build --build-output-directory /tmp/pagesite --outfile /tmp/_worker.bundle
+curl -X POST "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/pages/projects/trails/deployments" \
+  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+  --form-string 'manifest={}' --form-string 'branch=main' -F '_worker.bundle=@/tmp/_worker.bundle'
+```
+
 Try the engine without the UI:
 
 ```

@@ -2,7 +2,6 @@ import { useState } from 'preact/hooks';
 import type { LatLon } from '../../engine/geo';
 import type { HillWish, RouteResult, StopWish } from '../../engine/planner';
 import { fmtClimb, fmtDist, fmtDuration, type Units } from '../format';
-import { ROUTE_COLOURS } from '../map';
 import { PACES, type Settings } from '../state';
 import type { SavedWalk } from '../saved';
 import { RouteCard } from './RouteCard';
@@ -13,6 +12,8 @@ export interface FindState {
   message: string;
   routes: RouteResult[];
   notes: string[];
+  /** Some walks are showing and more are still being worked out. */
+  more?: boolean;
 }
 
 interface Props {
@@ -23,6 +24,7 @@ interface Props {
   setDepart: (v: string) => void;
   find: FindState;
   selected: string | null;
+  colourOf: (id: string) => string;
   near: () => LatLon | null;
   /** ISO time used for the search on show. */
   searchDepart: string;
@@ -43,7 +45,7 @@ const STOPS: [StopWish, string][] = [
   ['either', 'Either'],
 ];
 
-export function FindPanel({ settings: s, update, depart, setDepart, find, selected, near, searchDepart, saved, last, onOpenSaved, onSearch, onEdit, onSelect, onOpen }: Props) {
+export function FindPanel({ settings: s, update, depart, setDepart, find, selected, colourOf, near, searchDepart, saved, last, onOpenSaved, onSearch, onEdit, onSelect, onOpen }: Props) {
   const units: Units = s.units;
   const [optionsOpen, setOptionsOpen] = useState(false);
   const byTime = s.targetKind === 'time';
@@ -70,13 +72,19 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
           </div>
         ) : (
           <>
-            {find.routes.length === 0 && <div class="empty">No walks found. Try a different distance, or a start nearer to paths.</div>}
+            {find.routes.length === 0 && !find.more && <div class="empty">No walks found. Try a different distance, or a start nearer to paths.</div>}
+            {find.more && (
+              <div class="more" role="status">
+                <span class="spinner" aria-hidden="true" />
+                <span>{find.message || 'Looking for one-way walks…'}</span>
+              </div>
+            )}
             <ul class="cards">
-              {find.routes.map((r, i) => (
+              {find.routes.map((r) => (
                 <RouteCard
                   key={r.id}
                   route={r}
-                  colour={ROUTE_COLOURS[i % ROUTE_COLOURS.length]}
+                  colour={colourOf(r.id)}
                   units={units}
                   selected={r.id === selected}
                   depart={searchDepart}

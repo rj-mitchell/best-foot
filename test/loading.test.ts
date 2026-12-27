@@ -1,0 +1,222 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Elevation } from '../src/engine/elevation';
+import { tileKey, tilesForBBox, type Tile } from '../src/engine/geo';
+import { blocksOf, OverpassClient, splitIntoTiles, TILE_ZOOM, TileStore, type FetchLike } from '../src/engine/osm';
+import { loopBox, Planner } from '../src/engine/planner';
+import type { KV } from '../src/engine/types';
+import { loadArea } from './helpers';
+
+const A = 'https://a.example/api';
+const B = 'https://b.example/api';
+const ok = () => new Response(JSON.stringify({ elements: [] }), { status: 200 });
+const busy = () => new Response('busy', { status: 429 });
+
+function memoryKV(): KV & { data: Map<string, unknown> } {
+  const data = new Map<string, unknown>();
+  return {
+    data,
+    get: async <T>(k: string) => data.get(k) as T | undefined,
+    set: async <T>(k: string, v: T) => void data.set(k, v),
+  };
+}
+
+const grid = (x0: number, y0: number, w: number, h: number): Tile[] => {
+  const out: Tile[] = [];
+  for (let x = x0; x < x0 + w; x++) for (let y = y0; y < y0 + h; y++) out.push({ z: TILE_ZOOM, x, y });
+  return out;
+};
+
+describe('choosing a map server', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('moves straight on when a server is busy, and goes back to the one that answered', async () => {
+    const asked: string[] = [];
+    const fetchFn: FetchLike = async (url) => {
+      asked.push(url);
+      return url === A ? busy() : ok();
+    };
+    const client = new OverpassClient(fetchFn, [A, B]);
+    const t0 = Date.now();
+    await client.query('q');
+    expect(asked).toEqual([A, B]);
+    expect(Date.now() - t0).toBeLessThan(500);
+    await client.query('q');
+    expect(asked).toEqual([A, B, B]);
+  });
+
+  it('waits a few seconds, not longer, when every server is busy', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const fetchFn: FetchLike = async () => (++calls <= 2 ? busy() : ok());
+    const client = new OverpassClient(fetchFn, [A, B]);
+    let told = 0;
+    client.onBusy = () => told++;
+    let done = false;
+    const q = client.query('q').then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(done).toBe(false);
+    expect(told).toBe(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    await q;
+    expect(done).toBe(true);
+    expect(calls).toBe(3);
+  });
+
+  it('asks a second server when the first is slow, and calls the first off', async () => {
+    vi.useFakeTimers();
+    const asked: string[] = [];
+    let calledOff = false;
+    const fetchFn: FetchLike = (url, init) => {
+      asked.push(url);
+      if (url === B) return Promise.resolve(ok());
+      return new Promise((_, reject) => {
+        init!.signal!.addEventListener('abort', () => {
+          calledOff = true;
+          reject(new Error('aborted'));
+        });
+      });
+    };
+    const client = new OverpassClient(fetchFn, [A, B]);
+    const q = client.query('q');
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(asked).toEqual([A]);
+    await vi.advanceTimersByTimeAsync(1500);
+    await q;
+    expect(asked).toEqual([A, B]);
+    expect(calledOff).toBe(true);
+  });
+
+  it('gives up promptly when every server rejects the query outright', async () => {
+    const fetchFn: FetchLike = async () => new Response('bad', { status: 400 });
+    const client = new OverpassClient(fetchFn, [A, B]);
+    const t0 = Date.now();
+    await expect(client.query('q')).rejects.toThrow(/Could not download/);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+});
+
+describe('splitting a download into queries', () => {
+  it('fetches a 3×3 area in one query wherever it falls', () => {
+    expect(blocksOf(grid(2011, 1305, 3, 3))).toHaveLength(1);
+    expect(blocksOf(grid(2012, 1306, 3, 3))).toHaveLength(1);
+  });
+
+  it('splits larger areas into as few, evenly sized blocks as will do', () => {
+    const four = blocksOf(grid(100, 100, 4, 4));
+    expect(four).toHaveLength(4);
+    expect(four.every((b) => b.length === 4)).toBe(true);
+    expect(blocksOf(grid(100, 100, 7, 2))).toHaveLength(3);
+    expect(blocksOf([])).toEqual([]);
+  });
+});
+
+describe('the tile store', () => {
+  it('downloads each tile once when two searches want it, two queries at a time', async () => {
+    let running = 0;
+    let most = 0;
+    let queries = 0;
+    const fetchFn: FetchLike = async () => {
+      queries++;
+      most = Math.max(most, ++running);
+      await new Promise((r) => setTimeout(r, 20));
+      running--;
+      return ok();
+    };
+    const kv = memoryKV();
+    const store = new TileStore(kv, fetchFn, [A]);
+    const tiles = grid(2000, 1300, 6, 6);
+    const [first, second] = await Promise.all([store.ensureTiles(tiles), store.ensureTiles(tiles.slice(0, 20))]);
+    expect(first).toHaveLength(36);
+    expect(second).toHaveLength(20);
+    expect(queries).toBe(4);
+    expect(most).toBe(2);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(kv.data.size).toBe(36);
+    // Everything is now to hand: nothing more is asked for.
+    await store.ensureTiles(tiles);
+    expect(queries).toBe(4);
+  });
+
+  it('reports a failed download instead of hanging', async () => {
+    const fetchFn: FetchLike = async () => new Response('bad', { status: 400 });
+    const store = new TileStore(memoryKV(), fetchFn, [A]);
+    await expect(store.ensureTiles(grid(2000, 1300, 4, 1))).rejects.toThrow(/Could not download/);
+  });
+});
+
+describe('a search', () => {
+  const start = { lat: 54.6006, lon: -3.1347 };
+
+  /** A planner whose map data is already cached, with flat ground and no timetable service. */
+  function offlinePlanner(onMapRequest: () => void) {
+    const area = loadArea('keswick');
+    const kv = memoryKV();
+    const tiles = tilesForBBox(loopBox(start, 8000), TILE_ZOOM);
+    for (const td of splitIntoTiles(area, tiles, Date.now())) kv.data.set('tile:' + td.key, td);
+    const flat = new Uint8ClampedArray(256 * 256 * 4);
+    for (let i = 0; i < flat.length; i += 4) {
+      flat[i] = 128;
+      flat[i + 1] = 100;
+      flat[i + 3] = 255;
+    }
+    const mapFetch: FetchLike = async () => {
+      onMapRequest();
+      return ok();
+    };
+    return new Planner({
+      tiles: new TileStore(kv, mapFetch, [A]),
+      elevation: new Elevation(async () => ({ width: 256, height: 256, data: flat })),
+      fetchFn: async () => {
+        throw new Error('offline');
+      },
+    });
+  }
+
+  it('hands over circular walks before the one-way ones are settled', async () => {
+    let mapRequests = 0;
+    const planner = offlinePlanner(() => mapRequests++);
+    const order: string[] = [];
+    let early: string[] = [];
+    const res = await planner.suggest(
+      { start, target: { kind: 'distance', meters: 8000 }, loops: true, linear: true, paceKmh: 4.5, depart: '2027-06-05T09:00:00Z' },
+      (m) => order.push(m),
+      (soFar) => {
+        order.push('FIRST');
+        early = soFar.routes.map((r) => r.id);
+        expect(soFar.routes.every((r) => r.shape !== 'linear' && r.title)).toBe(true);
+      },
+    );
+    expect(early.length).toBeGreaterThan(1);
+    expect(order.indexOf('FIRST')).toBeLessThan(order.indexOf('Checking buses and trains…'));
+    expect(res.routes.map((r) => r.id)).toEqual(early);
+    expect(res.notes.join(' ')).toMatch(/Public transport information is unavailable/);
+    expect(mapRequests).toBe(0);
+  });
+
+  it('has nothing to hand over early when only circular walks are wanted', async () => {
+    const planner = offlinePlanner(() => undefined);
+    let early = 0;
+    const res = await planner.suggest(
+      { start, target: { kind: 'distance', meters: 8000 }, loops: true, linear: false, paceKmh: 4.5, depart: '2027-06-05T09:00:00Z' },
+      undefined,
+      () => early++,
+    );
+    expect(early).toBe(0);
+    expect(res.routes.length).toBeGreaterThan(1);
+  });
+
+  it('warming up fetches exactly the tiles the search then uses', async () => {
+    let queries = 0;
+    const fetchFn: FetchLike = async () => {
+      queries++;
+      return ok();
+    };
+    const kv = memoryKV();
+    const store = new TileStore(kv, fetchFn, [A]);
+    const planner = new Planner({ tiles: store, elevation: new Elevation(async () => ({ width: 1, height: 1, data: new Uint8ClampedArray(4) })) });
+    await planner.warm(start, 8000);
+    const wanted = tilesForBBox(loopBox(start, 8000), TILE_ZOOM);
+    expect(store.loaded().map((t) => t.key).sort()).toEqual(wanted.map(tileKey).sort());
+    expect(queries).toBe(blocksOf(wanted).length);
+  });
+});

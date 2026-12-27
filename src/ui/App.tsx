@@ -54,6 +54,7 @@ export function App() {
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapView | null>(null);
   const searchSeq = useRef(0);
+  const colours = useRef(new Map<string, number>());
   const planSeq = useRef(0);
   const trailSeq = useRef(0);
   const trailTimer = useRef<number | undefined>(undefined);
@@ -66,8 +67,8 @@ export function App() {
     });
 
   // Handlers registered once with the map read the latest state through this ref.
-  const live = useRef({ tab, find, settings, following, detail });
-  live.current = { tab, find, settings, following, detail };
+  const live = useRef({ tab, find, settings, following, detail, selected });
+  live.current = { tab, find, settings, following, detail, selected };
 
   /* ---------- map setup ---------- */
   useEffect(() => {
@@ -149,9 +150,11 @@ export function App() {
     mapRef.current?.setWaymarkedVisible(settings.showWaymarked);
   }, [settings.showTrails, settings.showWaymarked]);
 
+  // Each walk keeps the colour it was first shown in, even when more walks arrive and the list reorders.
+  for (const r of find.routes) if (!colours.current.has(r.id)) colours.current.set(r.id, colours.current.size);
   const colourOf = (id: string) => {
-    const i = find.routes.findIndex((r) => r.id === id);
-    return i >= 0 ? ROUTE_COLOURS[i % ROUTE_COLOURS.length] : PLAN_COLOUR;
+    const i = colours.current.get(id);
+    return i !== undefined && find.routes.some((r) => r.id === id) ? ROUTE_COLOURS[i % ROUTE_COLOURS.length] : PLAN_COLOUR;
   };
 
   const detailRoute = useMemo(() => {
@@ -174,7 +177,7 @@ export function App() {
       mv.setRoutes(plan.route ? [{ route: plan.route, colour: PLAN_COLOUR }] : [], plan.route?.id ?? null);
     } else {
       mv.setRoutes(
-        find.status === 'done' ? find.routes.map((r, i) => ({ route: r, colour: ROUTE_COLOURS[i % ROUTE_COLOURS.length] })) : [],
+        find.status === 'done' ? find.routes.map((r) => ({ route: r, colour: colourOf(r.id) })) : [],
         selected,
       );
     }
@@ -187,6 +190,18 @@ export function App() {
     if (mapRef.current) mapRef.current.padding = panelPadding(sheet, !!following);
   }, [sheet, following]);
 
+  // Start fetching the paths around the chosen start while the rest of the search is being set up.
+  const warmLat = settings.start?.lat;
+  const warmLon = settings.start?.lon;
+  const warmMeters = settings.targetKind === 'time' ? settings.hours * settings.paceKmh * 900 : settings.km * 1000;
+  useEffect(() => {
+    if (warmLat == null || warmLon == null || !inUK({ lat: warmLat, lon: warmLon })) return;
+    // Not on a connection the person has asked to go easy on.
+    if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const t = setTimeout(() => void call('warm', { start: { lat: warmLat, lon: warmLon }, meters: warmMeters }).catch(() => undefined), 700);
+    return () => clearTimeout(t);
+  }, [warmLat, warmLon, warmMeters]);
+
   /* ---------- finding walks ---------- */
   const search = async () => {
     if (!settings.start) return;
@@ -196,7 +211,10 @@ export function App() {
     setSearchDepart(departIso);
     setSelected(null);
     setDetail(null);
+    colours.current = new Map();
     setFind({ status: 'loading', message: 'Getting started…', routes: [], notes: [] });
+    // Circular walks are ready before one-way ones: show them as soon as they are.
+    const early: { routes: RouteResult[] | null } = { routes: null };
     try {
       const res = await call(
         'suggest',
@@ -216,11 +234,23 @@ export function App() {
         (message) => {
           if (seq === searchSeq.current) setFind((f) => ({ ...f, message }));
         },
+        (soFar) => {
+          if (seq !== searchSeq.current || !soFar.routes.length) return;
+          early.routes = soFar.routes;
+          setFind({ status: 'done', message: 'Looking for one-way walks…', routes: soFar.routes, notes: [], more: true });
+          setSelected(soFar.routes[0].id);
+          mapRef.current?.fitRoutes(soFar.routes);
+        },
       );
       if (seq !== searchSeq.current) return;
+      const shown = early.routes;
+      const now = live.current;
       setFind({ status: 'done', message: '', routes: res.routes, notes: res.notes });
-      setSelected(res.routes[0]?.id ?? null);
-      if (res.routes.length) mapRef.current?.fitRoutes(res.routes);
+      const kept = now.selected && res.routes.some((r) => r.id === now.selected) ? now.selected : null;
+      setSelected(kept ?? res.routes[0]?.id ?? null);
+      // Re-frame the map for late arrivals only if the first walks haven't been touched meanwhile.
+      const untouched = !shown || (!now.detail && now.selected === shown[0].id && res.routes.length > shown.length);
+      if (res.routes.length && untouched) mapRef.current?.fitRoutes(res.routes);
     } catch (e) {
       if (seq !== searchSeq.current) return;
       setFind({ status: 'error', message: e instanceof Error ? e.message : 'Something went wrong.', routes: [], notes: [] });
@@ -449,6 +479,7 @@ export function App() {
                 setDepart={setDepart}
                 find={find}
                 selected={selected}
+                colourOf={colourOf}
                 near={() => (mapRef.current && mapRef.current.map.getZoom() > 8 ? mapRef.current.center() : null)}
                 searchDepart={searchDepart}
                 saved={saved}

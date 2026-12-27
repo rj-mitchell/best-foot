@@ -56,19 +56,30 @@ function trailsGeoJSON(tiles: TileData[]): TrailsGeoJSON {
   return { type: 'FeatureCollection', features };
 }
 
-const handlers: { [M in keyof Methods]: (args: Methods[M]['args'], progress: (m: string) => void) => Promise<Methods[M]['result']> } = {
-  suggest: (args, progress) => planner.suggest(args, progress),
+const handlers: {
+  [M in keyof Methods]: (
+    args: Methods[M]['args'],
+    progress: (m: string) => void,
+    first: (r: Methods[M]['result']) => void,
+  ) => Promise<Methods[M]['result']>;
+} = {
+  suggest: (args, progress, first) => planner.suggest(args, progress, first),
   route: (args, progress) => planner.route(args.waypoints, args.paceKmh, progress),
   transit: (args) => planner.transit(args.from, args.to, args.when),
   trails: async (args) => trailsGeoJSON(await planner.loadTiles(args.bbox)),
+  warm: (args) => planner.warm(args.start, args.meters),
 };
 
 self.onmessage = async (ev: MessageEvent<Request>) => {
   const { id, method, args } = ev.data;
   const post = (r: Reply) => (self as unknown as Worker).postMessage(r);
   try {
-    const fn = handlers[method] as (a: unknown, p: (m: string) => void) => Promise<unknown>;
-    const result = await fn(args, (message) => post({ id, kind: 'progress', message }));
+    const fn = handlers[method] as (a: unknown, p: (m: string) => void, f: (r: unknown) => void) => Promise<unknown>;
+    const result = await fn(
+      args,
+      (message) => post({ id, kind: 'progress', message }),
+      (part) => post({ id, kind: 'first', result: part }),
+    );
     post({ id, kind: 'done', result });
   } catch (e) {
     post({ id, kind: 'error', message: e instanceof Error ? e.message : String(e) });

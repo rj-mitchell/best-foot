@@ -11,10 +11,11 @@ const TILE_MAX_AGE_MS = 45 * 24 * 3600 * 1000;
 /** Largest block of tiles requested from Overpass in one query (per side). */
 const CHUNK = 3;
 
-/** Public Overpass instances, tried in turn. */
+/** Public Overpass instances. Whichever answered last is asked first. */
 export const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.openstreetmap.fr/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
 ];
 
@@ -187,53 +188,179 @@ export function parseOverpass(json: { elements: OverpassElement[] }): ParsedArea
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+type OverpassJson = { elements: OverpassElement[]; remark?: string };
 
-/** Run one Overpass query, rotating through mirrors and backing off when they are busy. */
-export async function overpass(
+/** A wait that can be called off, so no timer outlives the query that set it. */
+function timer(ms: number): { done: Promise<void>; cancel: () => void } {
+  let id: ReturnType<typeof setTimeout>;
+  const done = new Promise<void>((r) => (id = setTimeout(r, Math.max(0, ms))));
+  return { done, cancel: () => clearTimeout(id) };
+}
+
+/** How one server has been behaving lately. */
+interface Server {
+  url: string;
+  /** Not asked again before this time. */
+  restUntil: number;
+  /** Refusals or failures in a row. */
+  strikes: number;
+  lastOk: number;
+}
+
+type Outcome = { server: Server; json?: OverpassJson; error?: unknown };
+
+/** Total time one query may take, across all servers. */
+const QUERY_DEADLINE_MS = 150_000;
+/** Longest one server gets to answer. */
+const REQUEST_TIMEOUT_MS = 75_000;
+/** A second server is asked as well when the first has been silent this long. */
+const HEDGE_MS = 9_000;
+/** A server that rejects the query outright is left alone this long. */
+const REJECTED_MS = 5 * 60_000;
+/** A server that could not be reached twice running is left alone this long. */
+const UNREACHABLE_MS = 45_000;
+
+/**
+ * Runs Overpass queries against several public servers. The servers are shared
+ * and often full, so the client remembers which one answered last, moves on at
+ * once when one says it is busy, and asks a second when the first is slow.
+ */
+export class OverpassClient {
+  private servers: Server[];
+  /** Called when every server is busy and the query has to wait. */
+  onBusy?: () => void;
+
+  private fetchFn: FetchLike;
+
+  constructor(fetchFn: FetchLike = fetch, endpoints: string[] = OVERPASS_ENDPOINTS) {
+    // Wrapped because a browser's own fetch refuses to be called as a method of another object.
+    this.fetchFn = (url, init) => fetchFn(url, init);
+    this.servers = endpoints.map((url) => ({ url, restUntil: 0, strikes: 0, lastOk: 0 }));
+  }
+
+  private async ask(server: Server, query: string, signal: AbortSignal): Promise<Outcome> {
+    /** Rest the server: a little longer each time it lets us down in a row, unless told how long. */
+    const fail = (error: unknown, restMs = 0): Outcome => {
+      server.strikes++;
+      server.restUntil = Date.now() + (restMs || Math.min(20_000, 3000 * server.strikes));
+      return { server, error };
+    };
+    const host = new URL(server.url).host;
+    const limit = timer(REQUEST_TIMEOUT_MS);
+    let timedOut = false;
+    const ctl = new AbortController();
+    const stop = () => ctl.abort();
+    signal.addEventListener('abort', stop);
+    void limit.done.then(() => {
+      timedOut = true;
+      ctl.abort();
+    });
+    try {
+      const res = await this.fetchFn(server.url, {
+        method: 'POST',
+        body: 'data=' + encodeURIComponent(query),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        signal: ctl.signal,
+      });
+      if (!res.ok) {
+        // 429 = our turn hasn't come, 503/504 = server full: worth another go shortly. Others aren't.
+        const busy = res.status === 429 || res.status === 503 || res.status === 504;
+        return fail(new Error(`Overpass ${res.status} from ${host}`), busy ? 0 : REJECTED_MS);
+      }
+      const json = (await res.json()) as OverpassJson;
+      if (json.remark && /runtime error/i.test(json.remark)) return fail(new Error(json.remark));
+      server.strikes = 0;
+      server.lastOk = Date.now();
+      return { server, json };
+    } catch (error) {
+      // Called off because another server answered first: nothing to hold against this one.
+      if (signal.aborted) return { server, error };
+      // No answer at all. It may be the server or a patch of poor signal, so the rest stays short.
+      return fail(timedOut ? new Error(`Overpass timed out at ${host}`) : error, server.strikes >= 1 ? UNREACHABLE_MS : 0);
+    } finally {
+      limit.cancel();
+      signal.removeEventListener('abort', stop);
+    }
+  }
+
+  async query(query: string): Promise<OverpassJson> {
+    const deadline = Date.now() + QUERY_DEADLINE_MS;
+    let lastError: unknown = new Error('No Overpass endpoint available');
+    const running = new Map<Server, { ctl: AbortController; done: Promise<Outcome> }>();
+    let hedgeAt = 0;
+    try {
+      for (;;) {
+        const now = Date.now();
+        if (now >= deadline) break;
+        const waiting = this.servers.filter((s) => !running.has(s));
+        const ready = waiting.filter((s) => s.restUntil <= now).sort((a, b) => b.lastOk - a.lastOk);
+        if (ready.length && (running.size === 0 || (running.size < 2 && now >= hedgeAt))) {
+          const ctl = new AbortController();
+          running.set(ready[0], { ctl, done: this.ask(ready[0], query, ctl.signal) });
+          hedgeAt = now + HEDGE_MS;
+          continue;
+        }
+        const nextReady = waiting.length ? Math.min(...waiting.map((s) => s.restUntil)) : Infinity;
+        if (running.size === 0) {
+          // Every server is resting. Give up if none comes back in time.
+          if (nextReady >= deadline) break;
+          this.onBusy?.();
+          await timer(Math.max(250, nextReady - now)).done;
+          continue;
+        }
+        // Wait for an answer, or for the moment another server may be asked too.
+        const wake = running.size < 2 && nextReady < deadline ? timer(Math.max(hedgeAt, nextReady) - now) : null;
+        const first = await Promise.race<Outcome | null>([
+          ...[...running.values()].map((r) => r.done),
+          ...(wake ? [wake.done.then(() => null)] : []),
+        ]);
+        wake?.cancel();
+        if (!first) continue;
+        running.delete(first.server);
+        if (first.json) return first.json;
+        lastError = first.error;
+      }
+    } finally {
+      for (const r of running.values()) r.ctl.abort();
+    }
+    throw new Error(
+      'Could not download path data from OpenStreetMap (the map servers are busy). Please try again in a minute.',
+      { cause: lastError },
+    );
+  }
+}
+
+/** Run one Overpass query against the public servers. */
+export function overpass(
   query: string,
   fetchFn: FetchLike = fetch,
   endpoints: string[] = OVERPASS_ENDPOINTS,
   onBusy?: () => void,
 ): Promise<{ elements: OverpassElement[] }> {
-  let lastError: unknown = new Error('No Overpass endpoint available');
-  // Servers that fail outright (unreachable, blocked) are dropped for this query.
-  let live = [...endpoints];
-  const deadline = Date.now() + 150_000;
-  for (let round = 0; live.length && Date.now() < deadline; round++) {
-    for (const url of [...live]) {
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), 75_000);
-      try {
-        const res = await fetchFn(url, {
-          method: 'POST',
-          body: 'data=' + encodeURIComponent(query),
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          signal: ctl.signal,
-        });
-        if (res.ok) {
-          const json = (await res.json()) as { elements: OverpassElement[]; remark?: string };
-          if (json.remark && /runtime error/i.test(json.remark)) throw new Error(json.remark);
-          return json;
-        }
-        lastError = new Error(`Overpass ${res.status} from ${new URL(url).host}`);
-        // 429 = our turn hasn't come, 504 = server full: both worth retrying. Others aren't.
-        if (res.status !== 429 && res.status !== 504 && res.status !== 503) live = live.filter((u) => u !== url);
-      } catch (e) {
-        lastError = e;
-        if (round >= 1) live = live.filter((u) => u !== url);
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-    if (!live.length) break;
-    onBusy?.();
-    await sleep(Math.min(20_000, 5000 * (round + 1)));
+  const client = new OverpassClient(fetchFn, endpoints);
+  client.onBusy = onBusy;
+  return client.query(query);
+}
+
+/**
+ * Split the tiles to download into blocks of at most `max` tiles a side, as few
+ * and as evenly sized as possible, so a search needs the fewest queries.
+ */
+export function blocksOf(tiles: Tile[], max = CHUNK): Tile[][] {
+  if (!tiles.length) return [];
+  const x0 = Math.min(...tiles.map((t) => t.x));
+  const y0 = Math.min(...tiles.map((t) => t.y));
+  const w = Math.max(...tiles.map((t) => t.x)) - x0 + 1;
+  const h = Math.max(...tiles.map((t) => t.y)) - y0 + 1;
+  const bw = Math.ceil(w / Math.ceil(w / max));
+  const bh = Math.ceil(h / Math.ceil(h / max));
+  const groups = new Map<string, Tile[]>();
+  for (const t of tiles) {
+    const g = `${Math.floor((t.x - x0) / bw)}/${Math.floor((t.y - y0) / bh)}`;
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g)!.push(t);
   }
-  throw new Error(
-    'Could not download path data from OpenStreetMap (the map servers are busy). Please try again in a minute.',
-    { cause: lastError },
-  );
+  return [...groups.values()];
 }
 
 function wayBBox(w: OsmWay): BBox {
@@ -278,14 +405,23 @@ export function splitIntoTiles(area: ParsedArea, tiles: Tile[], now: number): Ti
 export class TileStore {
   private mem = new Map<string, TileData>();
   private inflight = new Map<string, Promise<void>>();
-  /** Called when the map servers ask us to wait; lets the UI explain the delay. */
-  onBusy?: () => void;
+  private client: OverpassClient;
+  /** Queries allowed at once: two is the most the public servers give one client. */
+  private slots = 2;
+  private queue: (() => void)[] = [];
+  /** Downloads in progress that someone is waiting to see the result of. */
+  private watchers = new Set<Progress>();
 
   constructor(
     private kv: KV,
-    private fetchFn: FetchLike = fetch,
-    private endpoints: string[] = OVERPASS_ENDPOINTS,
-  ) {}
+    fetchFn: FetchLike = fetch,
+    endpoints: string[] = OVERPASS_ENDPOINTS,
+  ) {
+    this.client = new OverpassClient(fetchFn, endpoints);
+    this.client.onBusy = () => {
+      for (const tell of this.watchers) tell('The map servers are busy — still trying…');
+    };
+  }
 
   /** Tiles already in memory (no network). */
   loaded(): TileData[] {
@@ -309,8 +445,12 @@ export class TileStore {
   }
 
   /** Make sure every tile touching `bbox` is loaded; returns them. */
-  async ensure(bbox: BBox, progress?: Progress): Promise<TileData[]> {
-    const tiles = tilesForBBox(bbox, TILE_ZOOM);
+  ensure(bbox: BBox, progress?: Progress): Promise<TileData[]> {
+    return this.ensureTiles(tilesForBBox(bbox, TILE_ZOOM), progress);
+  }
+
+  /** Make sure the given tiles are loaded; returns them. */
+  async ensureTiles(tiles: Tile[], progress?: Progress): Promise<TileData[]> {
     const cached = await Promise.all(tiles.map((t) => this.fromCache(tileKey(t))));
     const now = Date.now();
     const missing = tiles.filter((_, i) => !cached[i]);
@@ -318,12 +458,11 @@ export class TileStore {
 
     if (missing.length) {
       progress?.('Downloading paths and trails…');
-      const prevBusy = this.onBusy;
-      this.onBusy = () => progress?.('The map server is busy — still trying…');
+      if (progress) this.watchers.add(progress);
       try {
         await this.fetchTiles(missing, progress);
       } finally {
-        this.onBusy = prevBusy;
+        if (progress) this.watchers.delete(progress);
       }
     }
     // Refresh old tiles in the background; a failure just keeps the old copy.
@@ -332,38 +471,42 @@ export class TileStore {
     return tiles.map((t) => this.mem.get(tileKey(t))!).filter(Boolean);
   }
 
-  private async fetchTiles(tiles: Tile[], progress?: Progress): Promise<void> {
-    // Group into CHUNK×CHUNK blocks so each query stays a reasonable size.
-    const groups = new Map<string, Tile[]>();
-    for (const t of tiles) {
-      const g = `${Math.floor(t.x / CHUNK)}/${Math.floor(t.y / CHUNK)}`;
-      if (!groups.has(g)) groups.set(g, []);
-      groups.get(g)!.push(t);
+  private async withSlot<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.slots > 0) this.slots--;
+    else await new Promise<void>((r) => this.queue.push(r));
+    try {
+      return await fn();
+    } finally {
+      const next = this.queue.shift();
+      if (next) next();
+      else this.slots++;
     }
+  }
+
+  private async fetchTiles(tiles: Tile[], progress?: Progress): Promise<void> {
+    const blocks = blocksOf(tiles);
     let done = 0;
-    const list = [...groups.values()];
-    const runGroup = async (group: Tile[]) => {
-      const need = group.filter((t) => !this.inflight.has(tileKey(t)));
-      const waitFor = group.map((t) => this.inflight.get(tileKey(t))).filter(Boolean);
-      if (need.length) {
-        const p = this.fetchBlock(need);
-        for (const t of need) this.inflight.set(tileKey(t), p);
-        try {
-          await p;
-        } finally {
-          for (const t of need) this.inflight.delete(tileKey(t));
+    const results = await Promise.allSettled(
+      blocks.map(async (block) => {
+        // Tiles another search is already downloading are waited for, not asked for twice.
+        const need = block.filter((t) => !this.inflight.has(tileKey(t)));
+        const others = block.map((t) => this.inflight.get(tileKey(t))).filter(Boolean);
+        if (need.length) {
+          const p = this.withSlot(() => this.fetchBlock(need));
+          for (const t of need) this.inflight.set(tileKey(t), p);
+          try {
+            await p;
+          } finally {
+            for (const t of need) this.inflight.delete(tileKey(t));
+          }
         }
-      }
-      await Promise.all(waitFor);
-      done++;
-      if (list.length > 1) progress?.(`Downloading paths and trails… (${done}/${list.length})`);
-    };
-    // Two queries at a time is the most the public servers allow per client.
-    const queue = [...list];
-    const workers = Array.from({ length: Math.min(2, queue.length) }, async () => {
-      for (let g = queue.shift(); g; g = queue.shift()) await runGroup(g);
-    });
-    await Promise.all(workers);
+        await Promise.all(others);
+        done++;
+        if (blocks.length > 1) progress?.(`Downloading paths and trails… (${done}/${blocks.length})`);
+      }),
+    );
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) throw (failed as PromiseRejectedResult).reason;
   }
 
   private async fetchBlock(tiles: Tile[]): Promise<void> {
@@ -376,16 +519,13 @@ export class TileStore {
     const nw = tileBBox({ z: TILE_ZOOM, x: x0, y: y0 });
     const se = tileBBox({ z: TILE_ZOOM, x: x1, y: y1 });
     const bbox: BBox = { north: nw.north, west: nw.west, south: se.south, east: se.east };
-    const json = await overpass(buildQuery(bbox), this.fetchFn, this.endpoints, this.onBusy);
+    const json = await this.client.query(buildQuery(bbox));
     const all: Tile[] = [];
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) all.push({ z: TILE_ZOOM, x, y });
     for (const td of splitIntoTiles(parseOverpass(json), all, Date.now())) {
       this.mem.set(td.key, td);
-      try {
-        await this.kv.set('tile:' + td.key, td);
-      } catch {
-        /* cache full or unavailable: keep going with the in-memory copy */
-      }
+      // Saved in the background: the search can use the copy in memory straight away.
+      void this.kv.set('tile:' + td.key, td).catch(() => undefined);
     }
   }
 }

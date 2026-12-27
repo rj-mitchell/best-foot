@@ -24,11 +24,15 @@ export interface Methods {
   route: { args: { waypoints: LatLon[]; paceKmh: number }; result: RouteResult };
   transit: { args: { from: LatLon; to: LatLon; when: string }; result: TransitInfo };
   trails: { args: { bbox: BBox }; result: TrailsGeoJSON };
+  /** Start downloading the paths a search from here would need. */
+  warm: { args: { start: LatLon; meters: number }; result: void };
 }
 
 export type Request = { [M in keyof Methods]: { id: number; method: M; args: Methods[M]['args'] } }[keyof Methods];
 
 export type Reply =
   | { id: number; kind: 'progress'; message: string }
+  /** Part of the answer, sent ahead of the rest. */
+  | { id: number; kind: 'first'; result: unknown }
   | { id: number; kind: 'done'; result: unknown }
   | { id: number; kind: 'error'; message: string };

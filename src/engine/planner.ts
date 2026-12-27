@@ -2,7 +2,7 @@
  * Ties the engine together: loads map data, finds and scores walks, measures
  * climb and time, and looks up public transport for one-way routes.
  */
-import { bboxAround, bboxOfPoints, bboxUnion, bearing, fastDist, tileKey, tilesForBBox, type BBox, type LatLon } from './geo';
+import { bboxAround, bboxOfPoints, bearing, fastDist, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
 import { Elevation, profileOf, walkingMinutes } from './elevation';
 import { openAt } from './hours';
 import { Graph } from './graph';
@@ -81,6 +81,9 @@ export interface SuggestResponse {
   /** Things worth telling the user, e.g. why no one-way walks were found. */
   notes: string[];
 }
+
+/** The area circular walks of length `d` from `start` can reach. */
+export const loopBox = (start: LatLon, d: number): BBox => bboxAround(start, Math.min(0.45 * d + 600, 15000));
 
 export interface PlannerDeps {
   tiles: TileStore;
@@ -304,11 +307,23 @@ export class Planner {
     return this.deps.tiles.ensure(bbox, progress);
   }
 
-  private async graphFor(bbox: BBox, progress?: Progress): Promise<Graph> {
-    const key = tilesForBBox(bbox, TILE_ZOOM).map(tileKey).sort().join(',');
+  /**
+   * Start downloading the path data a search from `start` for `meters` would
+   * need, so it is already there (or on its way) when the search is run.
+   */
+  async warm(start: LatLon, meters: number): Promise<void> {
+    await this.deps.tiles.ensure(loopBox(start, meters)).catch(() => undefined);
+  }
+
+  private graphFor(bbox: BBox, progress?: Progress): Promise<Graph> {
+    return this.graphForTiles(tilesForBBox(bbox, TILE_ZOOM), progress);
+  }
+
+  private async graphForTiles(tiles: Tile[], progress?: Progress): Promise<Graph> {
+    const key = tiles.map(tileKey).sort().join(',');
     if (this.graph && this.graphKey === key) return this.graph;
-    const tiles = await this.loadTiles(bbox, progress);
-    this.graph = Graph.fromTiles(tiles);
+    const data = await this.deps.tiles.ensureTiles(tiles, progress);
+    this.graph = Graph.fromTiles(data);
     this.graphKey = key;
     return this.graph;
   }
@@ -349,8 +364,16 @@ export class Planner {
     };
   }
 
-  /** Suggest walks from a start point for a target distance or time. */
-  async suggest(req: SuggestRequest, progress: Progress = () => {}): Promise<SuggestResponse> {
+  /**
+   * Suggest walks from a start point for a target distance or time.
+   * Circular walks are ready first: `onFirst` is handed those while the
+   * one-way walks, which need timetables and more of the map, are worked out.
+   */
+  async suggest(
+    req: SuggestRequest,
+    progress: Progress = () => {},
+    onFirst?: (soFar: SuggestResponse) => void,
+  ): Promise<SuggestResponse> {
     const notes: string[] = [];
     const pace = req.paceKmh;
     const byTime = req.target.kind === 'time';
@@ -384,8 +407,49 @@ export class Planner {
       return cands;
     };
 
-    const loopBox = (d: number) => bboxAround(req.start, Math.min(0.45 * d + 600, 15000));
-    let bbox = loopBox(D);
+    // Buses and trains are asked about straight away: that needs no map data.
+    const walkMs = (byTime ? targetMin : walkingMinutes(D, D * 0.02, pace)) * 60000;
+    const stopsAsked: Promise<ReachableStop[] | null> = req.linear
+      ? reachableStops(req.start, new Date(depart.getTime() + walkMs + 30 * 60000), { fetchFn: this.fetchFn }).catch(
+          () => null,
+        )
+      : Promise.resolve([]);
+    /** Stops a one-way walk of length `dist` could end at, and the map tiles needed to walk to them. */
+    const plotLinear = (all: ReachableStop[], dist: number, base: BBox) => {
+      const inBand = all.filter((s) => {
+        const crow = fastDist(req.start.lat, req.start.lon, s.lat, s.lon);
+        return crow >= 0.45 * dist && crow <= 0.85 * dist;
+      });
+      // One promising stop per compass sector decides which extra map data to fetch.
+      const sectors = new Map<number, ReachableStop>();
+      for (const s of inBand) {
+        const k = Math.floor(bearing(req.start.lat, req.start.lon, s.lat, s.lon) / 60);
+        const cur = sectors.get(k);
+        if (!cur || s.rides < cur.rides || (s.rides === cur.rides && s.minutes < cur.minutes)) sectors.set(k, s);
+      }
+      const tiles = new Map<string, Tile>();
+      for (const t of tilesForBBox(base, TILE_ZOOM)) tiles.set(tileKey(t), t);
+      let budget = 30;
+      for (const s of [...sectors.values()].sort((a, b) => a.rides - b.rides || a.minutes - b.minutes)) {
+        // Only the strip of country between here and the stop, not everything around both.
+        const extra = tilesForBBox(bboxOfPoints([req.start, s], 1800), TILE_ZOOM).filter((t) => !tiles.has(tileKey(t)));
+        if (extra.length > budget) continue;
+        budget -= extra.length;
+        for (const t of extra) tiles.set(tileKey(t), t);
+      }
+      return { inBand, tiles: [...tiles.values()] };
+    };
+
+    let bbox = loopBox(req.start, D);
+    if (req.linear && !byTime) {
+      // Start on the map for one-way walks while the circular ones are being worked out.
+      const base = bbox;
+      void stopsAsked.then((all) => {
+        if (!all?.length) return;
+        const plot = plotLinear(all, D, base);
+        if (plot.inBand.length) void this.deps.tiles.ensureTiles(plot.tiles).catch(() => undefined);
+      });
+    }
     let g = await this.graphFor(bbox, progress);
     let snap = g.snap(req.start, 600);
     if (!snap) throw new Error('No paths or roads found near that starting point.');
@@ -402,6 +466,42 @@ export class Planner {
     const fit = (r: RouteResult) =>
       byTime ? Math.abs(r.minutes - targetMin) / targetMin : Math.abs(r.length - D) / D;
 
+    /* ---- final ranking, once distance/time fit is exact ---- */
+    const rank = (list: Scored[]) => {
+      for (const s of list) {
+        // Metres climbed per kilometre, where 50 or more counts as properly hilly.
+        const hilly = Math.min(1, ((s.r.ascent / Math.max(1, s.r.length)) * 1000) / 50);
+        const lean = hills === 'hilly' ? 0.35 : hills === 'gentle' ? -0.35 : 0;
+        s.final = s.c.score - 0.5 * Math.max(0, fit(s.r) - 0.05) + lean * hilly;
+      }
+      return list.sort((a, b) => b.final - a.final);
+    };
+    const takeDiverse = (list: Scored[], gr: Graph, max: number, maxOverlap: number) => {
+      const out: Scored[] = [];
+      for (const s of rank(list)) {
+        if (out.length >= max) break;
+        if (out.every((o) => overlap(gr, s.c, o.c) <= maxOverlap)) out.push(s);
+      }
+      return out;
+    };
+    /** The last touches before a walk is shown: where to stop, and a tidy list of what it passes. */
+    const finish = (list: Scored[]) => {
+      for (const s of list) {
+        const oneWay = s.c.shape === 'linear';
+        // The stop asked for if there is one, otherwise any decent place for a break.
+        const stop =
+          pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, wish) ??
+          (wish === 'none' ? null : pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay));
+        s.r.refreshment = stop ?? undefined;
+        // Places right at the end are listed separately as "at the finish".
+        const atEnd = new Set((s.r.atFinish ?? []).map((p) => p.id));
+        s.r.highlights = tidyHighlights(s.r.highlights, s.r.length, oneWay, stop ?? undefined).filter(
+          (h) => h.id === stop?.id || !(atEnd.has(h.id) && h.at > s.r.length - 500),
+        );
+        if (s.r.transit) s.r.transit.services = usefulServices(s.r.transit.services);
+      }
+    };
+
     /* ---- circular walks ---- */
     let loops: Scored[] = [];
     if (req.loops) {
@@ -415,7 +515,7 @@ export class Planner {
         const ratio = ratios[ratios.length >> 1];
         if (Math.abs(ratio - 1) > 0.07) {
           D *= Math.max(0.6, Math.min(1.5, ratio));
-          bbox = loopBox(D);
+          bbox = loopBox(req.start, D);
           g = await this.graphFor(bbox, progress);
           snap = g.snap(req.start, 600)!;
           cands = pickDiverse(g, favourStops(generateLoops(g, snap.vertex, D, { via: viaFor(g) })), pool, 0.75);
@@ -426,6 +526,19 @@ export class Planner {
       if (!loops.length) notes.push('No circular walk of that length was found from here — try a different distance.');
     }
     const loopGraph = g;
+    let pickedLoops = takeDiverse(loops, loopGraph, 4, 0.55);
+    // Only show there-and-back walks when there are few real circuits.
+    const circuits = pickedLoops.filter((l) => l.c.shape !== 'out-and-back');
+    if (circuits.length >= 2) pickedLoops = circuits;
+    const usedNames = new Set<string>();
+    const titles = new Set<string>();
+    for (const s of pickedLoops) {
+      s.r.title = titleFor(s.c.shape, s.r.highlights, s.r, s.r.coords, startName, null, usedNames);
+    }
+    // Two walks that still end up with the same name are too alike to offer both.
+    pickedLoops = pickedLoops.filter((s) => (titles.has(s.r.title) ? false : (titles.add(s.r.title), true)));
+    finish(pickedLoops);
+    if (req.linear && pickedLoops.length) onFirst?.({ routes: pickedLoops.map((s) => s.r), notes: [] });
 
     /* ---- one-way walks with a ride back ---- */
     let linear: Scored[] = [];
@@ -434,40 +547,15 @@ export class Planner {
     let inBand: ReachableStop[] = [];
     if (req.linear) {
       progress('Checking buses and trains…');
-      const walkMs = (byTime ? targetMin : walkingMinutes(D, D * 0.02, pace)) * 60000;
-      try {
-        stops = await reachableStops(req.start, new Date(depart.getTime() + walkMs + 30 * 60000), {
-          fetchFn: this.fetchFn,
-        });
-      } catch {
-        notes.push('Public transport information is unavailable right now, so only circular walks are shown.');
-      }
+      const all = await stopsAsked;
+      if (all) stops = all;
+      else notes.push('Public transport information is unavailable right now, so only circular walks are shown.');
       if (stops.length) {
-        inBand = stops.filter((s) => {
-          const crow = fastDist(req.start.lat, req.start.lon, s.lat, s.lon);
-          return crow >= 0.45 * D && crow <= 0.85 * D;
-        });
-        // One promising stop per compass sector decides which extra map data to fetch.
-        const sectors = new Map<number, ReachableStop>();
-        for (const s of inBand) {
-          const k = Math.floor(bearing(req.start.lat, req.start.lon, s.lat, s.lon) / 60);
-          const cur = sectors.get(k);
-          if (!cur || s.rides < cur.rides || (s.rides === cur.rides && s.minutes < cur.minutes)) sectors.set(k, s);
-        }
-        let box = bbox;
-        let budget = 30;
-        const have = new Set(tilesForBBox(bbox, TILE_ZOOM).map(tileKey));
-        for (const s of [...sectors.values()].sort((a, b) => a.rides - b.rides || a.minutes - b.minutes)) {
-          const corridor = bboxOfPoints([req.start, s], 1800);
-          const extra = tilesForBBox(bboxUnion(box, corridor), TILE_ZOOM).filter((t) => !have.has(tileKey(t)));
-          if (extra.length > budget) continue;
-          budget -= extra.length;
-          box = bboxUnion(box, corridor);
-          for (const t of extra) have.add(tileKey(t));
-        }
+        const plot = plotLinear(stops, D, bbox);
+        inBand = plot.inBand;
         if (inBand.length) {
           progress('Looking for one-way walks…');
-          linGraph = await this.graphFor(box, progress);
+          linGraph = await this.graphForTiles(plot.tiles, progress);
           const ls = linGraph.snap(req.start, 600);
           if (ls) {
             const cands = favourStops(generateLinear(linGraph, ls.vertex, D, inBand, { via: viaFor(linGraph) }));
@@ -488,37 +576,7 @@ export class Planner {
       }
     }
 
-    /* ---- final ranking, with distance/time fit now exact ---- */
-    const rank = (list: Scored[]) => {
-      for (const s of list) {
-        // Metres climbed per kilometre, where 50 or more counts as properly hilly.
-        const hilly = Math.min(1, ((s.r.ascent / Math.max(1, s.r.length)) * 1000) / 50);
-        const lean = hills === 'hilly' ? 0.35 : hills === 'gentle' ? -0.35 : 0;
-        s.final = s.c.score - 0.5 * Math.max(0, fit(s.r) - 0.05) + lean * hilly;
-      }
-      return list.sort((a, b) => b.final - a.final);
-    };
-    const takeDiverse = (list: Scored[], gr: Graph, max: number, maxOverlap: number) => {
-      const out: Scored[] = [];
-      for (const s of rank(list)) {
-        if (out.length >= max) break;
-        if (out.every((o) => overlap(gr, s.c, o.c) <= maxOverlap)) out.push(s);
-      }
-      return out;
-    };
-    let pickedLoops = takeDiverse(loops, loopGraph, 4, 0.55);
-    // Only show there-and-back walks when there are few real circuits.
-    const circuits = pickedLoops.filter((l) => l.c.shape !== 'out-and-back');
-    if (circuits.length >= 2) pickedLoops = circuits;
     const pickedLinear = takeDiverse(linear, linGraph, 3, 0.5);
-
-    const usedNames = new Set<string>();
-    const titles = new Set<string>();
-    for (const s of pickedLoops) {
-      s.r.title = titleFor(s.c.shape, s.r.highlights, s.r, s.r.coords, startName, null, usedNames);
-    }
-    // Two walks that still end up with the same name are too alike to offer both.
-    pickedLoops = pickedLoops.filter((s) => (titles.has(s.r.title) ? false : (titles.add(s.r.title), true)));
 
     if (pickedLinear.length) {
       progress('Reading timetables…');
@@ -543,20 +601,7 @@ export class Planner {
     if (pickedLinear.length && !usable.length)
       notes.push('One-way walks were found, but nothing runs back from them on that day.');
 
-    for (const s of [...pickedLoops, ...usable]) {
-      const oneWay = s.c.shape === 'linear';
-      // The stop asked for if there is one, otherwise any decent place for a break.
-      const stop =
-        pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, wish) ??
-        (wish === 'none' ? null : pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay));
-      s.r.refreshment = stop ?? undefined;
-      // Places right at the end are listed separately as "at the finish".
-      const atEnd = new Set((s.r.atFinish ?? []).map((p) => p.id));
-      s.r.highlights = tidyHighlights(s.r.highlights, s.r.length, oneWay, stop ?? undefined).filter(
-        (h) => h.id === stop?.id || !(atEnd.has(h.id) && h.at > s.r.length - 500),
-      );
-      if (s.r.transit) s.r.transit.services = usefulServices(s.r.transit.services);
-    }
+    finish(usable);
     if (wish !== 'none') {
       const all = [...pickedLoops, ...usable];
       const withStop = all.filter((s) => s.r.refreshment && wants(wish, s.r.refreshment.kind)).length;

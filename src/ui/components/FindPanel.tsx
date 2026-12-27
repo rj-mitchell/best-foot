@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import type { LatLon } from '../../engine/geo';
 import type { HillWish, RouteResult, StopWish } from '../../engine/planner';
@@ -32,6 +33,8 @@ interface Props {
   /** A walk being followed when the app was last closed, if recent. */
   last: RouteResult | null;
   onOpenSaved: (route: RouteResult) => void;
+  /** Shown under the saved walks. */
+  after?: ComponentChildren;
   onSearch: () => void;
   onEdit: () => void;
   onSelect: (id: string) => void;
@@ -45,7 +48,7 @@ const STOPS: [StopWish, string][] = [
   ['either', 'Either'],
 ];
 
-export function FindPanel({ settings: s, update, depart, setDepart, find, selected, colourOf, near, searchDepart, saved, last, onOpenSaved, onSearch, onEdit, onSelect, onOpen }: Props) {
+export function FindPanel({ settings: s, update, depart, setDepart, find, selected, colourOf, near, searchDepart, saved, last, onOpenSaved, after, onSearch, onEdit, onSelect, onOpen }: Props) {
   const units: Units = s.units;
   const [optionsOpen, setOptionsOpen] = useState(false);
   const byTime = s.targetKind === 'time';
@@ -232,6 +235,7 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
           ))}
         </section>
       )}
+      {after}
     </div>
   );
 }

@@ -217,7 +217,7 @@ export function noMatch(text: string): string {
   if (isEircode(text)) return 'Eircodes cannot be looked up yet. Search for the town or village, or tap the map.';
   const pc = readPostcode(text);
   if (pc?.full) {
-    if (/^(JE|GY)/.test(pc.out)) return 'Trails does not cover the Channel Islands.';
+    if (/^(JE|GY)/.test(pc.out)) return 'Best Foot does not cover the Channel Islands.';
     if (/^IM/.test(pc.out)) return 'Isle of Man postcodes cannot be looked up. Search for the town or village, or tap the map.';
     return `No postcode ${pc.out} ${pc.rest} was found. Check it, or search for the town or tap the map.`;
   }

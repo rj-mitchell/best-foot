@@ -1,6 +1,9 @@
-# Trails
+# Best Foot
 
-A walking app for Britain and Ireland. It shows footpaths and hiking trails on a map, plans
+A walking app for Britain and Ireland. (The repository, and the address it was
+first put up at, still carry its working name, Trails.)
+
+It shows footpaths and hiking trails on a map, plans
 routes along them, and suggests walks from wherever you are for the time or
 distance you have — including one-way walks with the bus or train back.
 
@@ -78,14 +81,26 @@ everything runs in the browser, on open data.
   to finish, and the last one. You can flip any one-way walk to "ride first",
   taking the bus out and walking home.
 - **Plan a route.** Tap points on the map and the app joins them along paths,
-  preferring footpaths and quiet ways to roads.
-- **Follow a walk.** Shows your position, distance left and time left, warns
-  when you stray from the route, and keeps the screen awake.
+  preferring footpaths and quiet ways to roads. Or open a GPX file made
+  elsewhere, and it is laid on the paths the app knows.
+- **Follow a walk.** Shows your position, distance left and time left, and the
+  next turn ("In 60 m: turn left onto the bridleway"), and keeps the screen
+  awake. Turns can be spoken aloud, and leaving the route gets a buzz and a
+  spoken warning. Pocket mode darkens the screen and ignores touches until
+  it is held.
+- **Written directions.** Every walk has its turns as a list, with the named
+  places passed between them, for anyone who would sooner read than be told.
+- **A record of walks done.** What is walked is recorded: distance, time and
+  the track. At the end a walk can be given stars and a note and kept in a
+  list. This is a record for the walker: it does not change what is suggested.
+- **Share a walk.** As a link that opens the same walk in the app on someone
+  else's phone.
 - **Save walks for later, and for no signal.** Saving a walk keeps it on the
   device along with the map around it and what there is to read about its
   places, so it can be opened and followed with no reception. A walk you were
   following is picked up again if the app is closed part-way.
-- **Export GPX** for use in other apps or on a GPS.
+- **Export GPX** for use in other apps or on a GPS: the walk as planned, or
+  the track as it was actually walked.
 
 Time estimates use your chosen pace plus Naismith's rule (an extra minute for
 every 10 m of climb), so a time target gives shorter routes in the hills. The
@@ -184,6 +199,8 @@ src/engine/    route finding and data handling; no browser APIs, runs in Node to
   route.ts       shortest-path search, statistics for a walk
   suggest.ts     generating and ranking circular and one-way walks
   direction.ts   which way round to walk a circuit
+  turns.ts       the junctions where a walk turns, for directions
+  trace.ts       laying a bare line (a shared link, a GPX file) back on the paths
   elevation.ts   height profiles, ascent, time estimates, difficulty grade
   hours.ts       reads opening hours as recorded on OpenStreetMap
   sun.ts         sunrise and sunset
@@ -215,6 +232,30 @@ like it (or of the last), provided it scores nearly as well. And if all of
 the list is hilly (the typical walk climbs 35 m or more a kilometre) with no
 easy walk in it, the last place goes to the best easy one (25 m a kilometre or
 less) or, failing that, the best with about half the climb of the others.
+
+**Turns** are found when a walk is put together (`turns.ts`), from the path
+network and not from the line alone: a bend in a path is nothing to announce,
+a junction where the walk does not carry straight on is. Each junction on
+the walk is looked at with the other ways leaving it. Turning through 30° or
+more is a turn ("bear" up to 55°, "turn" up to 120°, "sharp" beyond); less
+than that is only worth saying where another way also leads nearly straight
+on, when it is "keep left" or "keep right". Each is stored so it can be read
+in either direction, since a circuit can be reversed afterwards. While a walk
+is followed, a turn is announced once from about 90 m and again on reaching
+it; two within 45 m are given as one instruction. Leaving the route means two
+fixes in a row more than 40 m from it (and further than the fix's own
+uncertainty), which is said again every minute and a half until the walker
+is back.
+
+**A walk from a link or a file** arrives as a bare line. It is put back on
+the paths by dropping a point every 180 m along it (and at the far end of
+any there-and-back), then routing from each to the next (`trace.ts`). A point
+that can only be reached by going more than twice as far as the line does
+has landed on the wrong side of something, and is passed over. Walks sent
+through a link and back come out within about 1% of their length. A link is
+the line thinned to within 6 m and packed six bits to a character, a few
+hundred characters for most walks, carried after the "#" of the address
+where it is never sent to a server.
 
 **Which way round** is settled once the heights along each circuit are
 known (`direction.ts`). Four things are weighed, each worth a few hundredths
@@ -359,6 +400,22 @@ Attribution for whichever layers are showing is displayed on the map.
   shading, the trail overlay and the other two base maps need a connection, as
   do finding new walks and timetables. The download is a few megabytes a walk.
   Browsers can clear stored data if the device runs short of space.
+- **Guidance needs the app open.** A web app is given no positions and cannot
+  speak once the phone is locked or another app is in front, so the screen is
+  kept on while a walk is followed (pocket mode is for that). This uses more
+  battery than a locked phone would. Speech and vibration depend on the
+  browser: iPhones do not vibrate for web apps.
+- **Turns are only as good as the map.** A turn is announced where the map
+  has a junction and the walk does not go straight on. A path missing from the
+  map is a junction missing from the directions, and "the path" is all that
+  can be said of a way with no name or status recorded.
+- **A shared or imported walk follows mapped paths.** Only the line travels in
+  a link or a GPX file; it is laid back on the paths the app knows, so a
+  stretch across unmapped ground is replaced by the nearest way round or, if
+  there is none, the walk cannot be opened.
+- **Walks done are kept on the device.** The record lives in the browser's
+  storage for the address the app is used at: it is not backed up, does not
+  follow you to another phone, and the latest 25 keep their full detail.
 - **Not for navigation in poor conditions.** Terrain difficulty is only
   roughly reflected (routes over ground tagged as demanding are flagged).
   Carry a proper map in the hills.
@@ -379,6 +436,5 @@ Attribution for whichever layers are showing is displayed on the map.
 
 - Offline maps for a whole area, and finding walks offline.
 - A setting for how much scenery should count against distance and directness.
-- Sharing a walk with someone else by link.
 - Live departures where operators publish them.
 - Using official rights-of-way data from councils where it is openly licensed.

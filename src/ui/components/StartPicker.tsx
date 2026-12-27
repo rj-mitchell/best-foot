@@ -73,7 +73,7 @@ export function StartPicker({ start, near, units, onPick, onClear }: Props) {
       async (pos) => {
         const p = { lat: pos.coords.latitude, lon: pos.coords.longitude };
         setBusy(false);
-        if (!inBritishIsles(p)) return setError('Trails only covers Britain and Ireland for now.');
+        if (!inBritishIsles(p)) return setError('Best Foot only covers Britain and Ireland for now.');
         onPick({ ...p, label: 'My location' });
         const label = await describePoint(p);
         if (label) onPick({ ...p, label: `My location (${label.replace(/^Near /, 'near ')})` });

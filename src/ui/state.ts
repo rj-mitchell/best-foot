@@ -20,6 +20,8 @@ export interface Settings {
   /** Lean towards flatter or hillier walks. */
   hills: HillWish;
   start: (LatLon & { label: string }) | null;
+  /** Speak turns and warnings aloud while following a walk. */
+  voice: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -36,6 +38,7 @@ const DEFAULTS: Settings = {
   stop: 'none',
   hills: 'any',
   start: null,
+  voice: true,
 };
 
 const KEY = 'trails.settings.v1';

@@ -2,8 +2,10 @@
  * Ties the engine together: loads map data, finds and scores walks, measures
  * climb and time, and looks up public transport for one-way routes.
  */
-import { bboxAround, bboxOfPoints, bearing, fastDist, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
+import { bboxAround, bboxOfPoints, bearing, fastDist, inBritishIsles, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
 import { directionLean, turnRound, type Reason } from './direction';
+import { waypointsAlong } from './trace';
+import { turnsOf, type Turn } from './turns';
 import { Elevation, highGround, profileOf, valleyFloor, walkingMinutes } from './elevation';
 import { openAt } from './hours';
 import { Graph } from './graph';
@@ -82,6 +84,8 @@ export interface RouteResult {
   paid?: number;
   /** Offered as the gentle one among hillier walks. */
   easier?: boolean;
+  /** The junctions where the walk turns, for guidance while walking (see turns.ts). */
+  turns?: Turn[];
   /** Why a circular walk is suggested this way round, to finish the sentence "This way round so that …". */
   direction?: string;
   repeated: number;
@@ -500,6 +504,7 @@ export class Planner {
       demanding: stats.demanding,
       paid: stats.paid,
       direction: pre?.way,
+      turns: turnsOf(g, walk),
       repeated: stats.repeated,
       trails: stats.trails.filter((t) => t.length > 0.06 * stats.length).slice(0, 4),
       scenic: stats.scenic,
@@ -940,7 +945,55 @@ export class Planner {
       if (!leg) throw new Error('No walkable route links those points.');
       legs.push(leg);
     }
-    const r = await this.toResult(g, 'custom', joinWalks(...legs), paceKmh);
+    return this.custom(g, joinWalks(...legs), paceKmh);
+  }
+
+  /**
+   * A walk that arrives as a bare line (a shared link, a GPX file), laid back on the paths:
+   * routed through points dropped along it (see trace.ts).
+   */
+  async trace(line: number[], paceKmh: number, title?: string, shape?: string, progress?: Progress): Promise<RouteResult> {
+    const points = waypointsAlong(line);
+    if (points.some((p) => !inBritishIsles(p))) throw new Error('That walk is outside Britain and Ireland, which is all the app covers.');
+    const g = await this.graphFor(bboxOfPoints(points, 800), progress);
+    const first = g.snap(points[0], 300);
+    if (!first) throw new Error('The start of that walk is not near any path on the map.');
+    const legs: Walk[] = [];
+    let at = first.vertex;
+    let from = 0;
+    let missed = 0;
+    for (let i = 1; i < points.length; i++) {
+      const last = i === points.length - 1;
+      const s = g.snap(points[i], last ? 300 : 120);
+      const leg = s ? shortestPath(g, at, s.vertex) : null;
+      const due = points[i].along - points[from].along;
+      const lengthOf = (w: Walk) => w.edges.reduce((sum, e) => sum + g.edges[e].len, 0);
+      // A point that is nowhere near a path, or can only be reached by a long way round, has
+      // landed on the wrong side of something (a wall, a river, a railway): it is passed over,
+      // and the walk goes on to the next.
+      if (!leg || lengthOf(leg) > 2 * due + 60) {
+        if (!last) {
+          missed += 1;
+          continue;
+        }
+      }
+      if (!leg) throw new Error('The map has no path along part of that walk, so it cannot be followed here.');
+      legs.push(leg);
+      at = s!.vertex;
+      from = i;
+    }
+    if (!legs.length || missed > points.length / 3) throw new Error('Too little of that walk is on paths the map knows.');
+    const r = await this.custom(g, joinWalks(...legs), paceKmh);
+    if (title) r.title = title;
+    const closed = fastDist(r.start.lat, r.start.lon, r.end.lat, r.end.lon) < 150;
+    if (shape === 'loop' || shape === 'lollipop' || shape === 'out-and-back') r.shape = closed ? shape : 'custom';
+    else if (shape === 'linear' && !closed) r.shape = 'linear';
+    return r;
+  }
+
+  /** A walk made by hand or brought in from elsewhere, written up as the suggested ones are. */
+  private async custom(g: Graph, walk: Walk, paceKmh: number): Promise<RouteResult> {
+    const r = await this.toResult(g, 'custom', walk, paceKmh);
     const closed = fastDist(r.start.lat, r.start.lon, r.end.lat, r.end.lon) < 150;
     r.refreshment = pickRefreshment(r.highlights, r.length, r.minutes, new Date(), !closed) ?? undefined;
     r.highlights = tidyHighlights(r.highlights, r.length, true, r.refreshment);

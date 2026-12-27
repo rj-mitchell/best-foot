@@ -461,7 +461,7 @@ a { color: var(--green-dark); }
 .stat span { font-size: 12px; color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .actions .btn-primary { flex: 1; }
-/* With a fourth button, the main one takes a row and the other three share the next. */
+/* The main button takes a row and the others share the next. */
 .actions-two .btn-primary { flex-basis: 100%; }
 .actions-two .btn:not(.btn-primary) { flex: 1; }
 .btn-turn[aria-pressed='true'] { border-color: var(--green); color: var(--green-dark); }
@@ -512,17 +512,81 @@ a { color: var(--green-dark); }
   box-shadow: var(--shadow);
   padding: 10px 10px 10px 14px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   max-width: 560px;
   margin: 0 auto;
 }
+.follow-buttons { display: flex; gap: 6px; flex: 1; }
+.follow-buttons .btn { flex: 1; padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+.follow-turn { font-size: 14.5px; font-weight: 600; margin-top: 2px; }
+.follow-turn span { display: inline-block; width: 1.2em; font-size: 17px; line-height: 1; }
 .follow-off { background: var(--warn-bg); color: var(--warn-ink); }
-.follow-main { flex: 1; min-width: 0; }
+.follow-main { flex: 1 1 100%; min-width: 0; }
 .follow-sub { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .follow-track { height: 5px; background: var(--line); border-radius: 3px; margin-top: 6px; overflow: hidden; }
 .follow-track span { display: block; height: 100%; background: var(--green); }
-.is-following .map-buttons { top: calc(104px + env(safe-area-inset-top)); }
+.is-following .map-buttons { top: calc(196px + env(safe-area-inset-top)); }
+
+/* Pocket mode: dark, and deaf to touches until held. */
+.pocket {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #000;
+  color: #8a8a8a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pocket-in { padding: 24px; font-size: 17px; line-height: 1.5; }
+.pocket-in b { display: block; color: #b5b5b5; font-size: 19px; }
+.pocket-walked { margin-top: 10px; font-size: 14px; }
+.pocket-hint { margin-top: 28px; font-size: 13px; color: #5c5c5c; }
+
+/* Written directions */
+.dirs summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; }
+.dirs summary::-webkit-details-marker { display: none; }
+.dirs summary h3 { margin: 0; }
+.dirs summary::after { content: '▾'; margin-left: auto; color: var(--muted); }
+.dirs[open] summary::after { content: '▴'; }
+.dirs-list { list-style: none; margin: 8px 0 6px; padding: 0; }
+.dirs-list li { border-top: 1px solid var(--line); }
+.dirs-step { display: flex; gap: 10px; width: 100%; padding: 8px 0; background: none; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.dirs-at { flex: none; width: 58px; color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.dirs-text { flex: 1; font-weight: 600; }
+.dirs-pass .dirs-text { font-weight: 400; color: var(--muted); }
+
+/* A walk that has been walked */
+.walked-title { font-weight: 700; font-size: 17px; }
+.walked-stats { margin: 4px 0 10px; }
+.walked-note { width: 100%; margin-top: 10px; font: inherit; resize: vertical; }
+.stars { display: flex; gap: 4px; }
+.star { background: none; border: 0; padding: 2px 4px; font-size: 32px; line-height: 1; color: var(--line); cursor: pointer; }
+.star.on { color: #e0a100; }
+.stars-shown { color: #e0a100; letter-spacing: 1px; }
+.stars-empty { color: var(--line); }
+.walked-more { padding: 4px 2px 12px; }
+.walked-before { margin: 8px 0 2px; }
+.walked-quote { font-style: italic; margin-top: 2px; }
+.gpx-open { display: inline-block; position: relative; overflow: hidden; cursor: pointer; }
+.gpx-open input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.install-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.install-hint > div { flex: 1; }
 
 @media (max-width: 899px) {
   /* Keep the map's attribution and scale clear of the sheet. */

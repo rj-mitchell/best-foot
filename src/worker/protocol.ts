@@ -22,6 +22,8 @@ export interface TrailsGeoJSON {
 export interface Methods {
   suggest: { args: SuggestRequest; result: SuggestResponse };
   route: { args: { waypoints: LatLon[]; paceKmh: number }; result: RouteResult };
+  /** A walk given as a bare line (flat lat/lon), laid back on the paths. */
+  trace: { args: { line: number[]; paceKmh: number; title?: string; shape?: string }; result: RouteResult };
   transit: { args: { from: LatLon; to: LatLon; when: string }; result: TransitInfo };
   trails: { args: { bbox: BBox }; result: TrailsGeoJSON };
   /** Car parks and stations near a point. */

@@ -13,9 +13,11 @@ interface Props {
   onClear: () => void;
   onCloseLoop: () => void;
   onOpen: () => void;
+  /** Follow a walk from a GPX file made elsewhere. */
+  onImport: (file: File) => void;
 }
 
-export function PlanPanel({ waypoints, route, status, message, units, onUndo, onClear, onCloseLoop, onOpen }: Props) {
+export function PlanPanel({ waypoints, route, status, message, units, onUndo, onClear, onCloseLoop, onOpen, onImport }: Props) {
   const n = waypoints.length;
   const closed = n > 2 && waypoints[0].lat === waypoints[n - 1].lat && waypoints[0].lon === waypoints[n - 1].lon;
   return (
@@ -51,6 +53,20 @@ export function PlanPanel({ waypoints, route, status, message, units, onUndo, on
             Details, ride back and directions
           </button>
         </div>
+      )}
+      {n === 0 && status !== 'loading' && (
+        <label class="btn gpx-open">
+          Or open a GPX file
+          <input
+            type="file"
+            accept=".gpx,application/gpx+xml,application/xml,text/xml"
+            onChange={(e) => {
+              const input = e.target as HTMLInputElement;
+              if (input.files?.[0]) onImport(input.files[0]);
+              input.value = '';
+            }}
+          />
+        </label>
       )}
       {n > 0 && (
         <div class="actions">

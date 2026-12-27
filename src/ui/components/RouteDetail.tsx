@@ -6,16 +6,19 @@ import type { TransitInfo } from '../../engine/transit';
 import { isRefreshment, type Poi } from '../../engine/types';
 import { factsOf, hasMore, knownArticle, readAbout, servesOf, typeOf, type Article } from '../about';
 import { call } from '../api';
+import type { DoneWalk } from '../done';
 import type { KeptMap } from '../offline';
 import { daylight } from '../daylight';
 import { cumulative, pointAt } from '../follow';
 import { fmtClimb, fmtClock, fmtDist, fmtDuration, fmtShort, type Units } from '../format';
 import { downloadGpx } from '../gpx';
+import { writtenDirections } from '../guide';
 import { POI_ICON, POI_LABEL } from '../icons';
 import { reverseRoute } from '../reverse';
 import { ElevationChart } from './ElevationChart';
 import { GradeBadge, KindBar, SHAPE_LABEL, offRoadPct } from './RouteCard';
 import { TransitBox } from './TransitBox';
+import { DoneBefore } from './Walked';
 
 interface Props {
   route: RouteResult;
@@ -37,6 +40,44 @@ interface Props {
   /** For a saved walk: how much of its map is on the device, or 'busy' while it downloads. */
   kept?: KeptMap | 'busy';
   onKeepMap: (route: RouteResult) => void;
+  /** Send the walk to someone as a link. */
+  onShare: (route: RouteResult) => void;
+  /** The last time this walk was done, if it has been. */
+  done?: DoneWalk;
+}
+
+/** The walk as a written list of turns, for anyone who would sooner read it than be told. */
+function Directions({ route, units, onFocus }: { route: RouteResult; units: Units; onFocus: (p: LatLon, label: string) => void }) {
+  const steps = useMemo(() => writtenDirections(route), [route]);
+  const cum = useMemo(() => cumulative(route.coords), [route]);
+  if (steps.length < 3) return null;
+  const turns = steps.filter((s) => !s.passing).length - 2;
+  return (
+    <section>
+      <details class="dirs">
+        <summary>
+          <h3>Written directions</h3>
+          <span class="muted small">
+            {turns} turn{turns === 1 ? '' : 's'}
+          </span>
+        </summary>
+        <ol class="dirs-list">
+          {steps.map((s, i) => (
+            <li key={i} class={s.passing ? 'dirs-pass' : ''}>
+              <button class="dirs-step" onClick={() => onFocus(pointAt(route.coords, cum, (s.at * cum[cum.length - 1]) / (route.length || 1)), s.text)} title="Show on the map">
+                <span class="dirs-at">{i === 0 ? 'Start' : fmtShort(s.at, units)}</span>
+                <span class="dirs-text">
+                  {s.text}
+                  {i > 0 && !s.passing && s.at - steps[i - 1].at >= 20 && <span class="muted small"> · after {fmtShort(s.at - (steps.slice(0, i).reverse().find((p) => !p.passing)?.at ?? 0), units)}</span>}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+        <p class="muted small">Turns are worked out from the map: a junction missing from it is missing here. Tap a step to see it on the map.</p>
+      </details>
+    </section>
+  );
 }
 
 /** The longer story of a place: the map's own note, any inscription, and the start of its Wikipedia article. */
@@ -168,7 +209,7 @@ export function sceneryLine(route: RouteResult, units: Units, min = 0.06): strin
   return lines;
 }
 
-export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave, kept, onKeepMap }: Props) {
+export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave, kept, onKeepMap, onShare, done }: Props) {
   const oneWay = route.shape === 'linear';
   const custom = route.shape === 'custom';
   const customOneWay = custom && Math.hypot(route.start.lat - route.end.lat, route.start.lon - route.end.lon) > 0.002;
@@ -261,12 +302,16 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
         </div>
       </div>
 
-      <div class={circuit ? 'actions actions-two' : 'actions'}>
+      {done && <DoneBefore d={done} />}
+      <div class="actions actions-two">
         <button class="btn btn-primary" onClick={() => onFollow(shown)}>
           Start walking
         </button>
         <button class="btn" onClick={() => onToggleSave(turned ? shown : route)} aria-pressed={saved}>
           {saved ? '★ Saved' : '☆ Save'}
+        </button>
+        <button class="btn" onClick={() => onShare(shown)}>
+          Share
         </button>
         <button class="btn" onClick={() => downloadGpx(shown)}>
           GPX
@@ -423,6 +468,8 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
           </ul>
         </section>
       )}
+
+      <Directions route={shown} units={units} onFocus={onFocus} />
 
       {notable.length > 0 && (
         <section>

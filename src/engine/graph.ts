@@ -38,8 +38,21 @@ export interface Edge {
   geom?: number[];
   /** For a split half: the whole edge it was cut from. */
   parent?: number;
+  /** For a whole edge: where it has been cut by snapping, in order along it. */
+  cuts?: Cut[];
   /** For a whole edge: halves cut from it by snapping. */
   kids?: number[];
+}
+
+/** A point part way along an edge at which a vertex has been made. */
+interface Cut {
+  /** Metres from the edge's start. */
+  at: number;
+  /** The segment of the way it falls on, and the point itself. */
+  seg: number;
+  lat: number;
+  lon: number;
+  vertex: number;
 }
 
 export interface Snap {
@@ -332,6 +345,10 @@ export class Graph {
     const before = polylineLength(c, e.i0, seg) + fastDist(c[2 * seg], c[2 * seg + 1], lat, lon);
     if (before < 3) return e.u;
     if (e.len - before < 3) return e.v;
+    // Somewhere this edge has been cut already is the same place again.
+    const cuts = (e.cuts ??= []);
+    const same = cuts.find((k) => Math.abs(k.at - before) < 3);
+    if (same) return same.vertex;
     const x = this.vlat.length;
     this.vlat.push(lat);
     this.vlon.push(lon);
@@ -347,6 +364,20 @@ export class Graph {
     const a = this.addEdge({ ...base, u: e.u, v: x, len: before, cost: before * perMetre, easy: easy(before), geom: head }, false);
     const b = this.addEdge({ ...base, u: x, v: e.v, len: rest, cost: rest * perMetre, easy: easy(rest), geom: tail }, false);
     (e.kids ??= []).push(a, b);
+    // Two points on the same stretch of path are joined to each other directly as well: without
+    // that, the way from one to the other would be out to the end of the stretch and back.
+    const link = (k: Cut, first: boolean) => {
+      const [p, q] = first ? [k, { at: before, seg, lat, lon, vertex: x }] : [{ at: before, seg, lat, lon, vertex: x }, k];
+      const len = q.at - p.at;
+      const geom = [p.lat, p.lon, ...c.slice(2 * p.seg + 2, 2 * q.seg + 2), q.lat, q.lon];
+      (e.kids ??= []).push(this.addEdge({ ...base, u: p.vertex, v: q.vertex, len, cost: len * perMetre, easy: easy(len), geom }, false));
+    };
+    const at = cuts.findIndex((k) => k.at > before);
+    const prev = at < 0 ? cuts[cuts.length - 1] : cuts[at - 1];
+    const next = at < 0 ? undefined : cuts[at];
+    if (prev) link(prev, true);
+    if (next) link(next, false);
+    cuts.splice(at < 0 ? cuts.length : at, 0, { at: before, seg, lat, lon, vertex: x });
     return x;
   }
 }

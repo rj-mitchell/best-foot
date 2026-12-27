@@ -1,3 +1,4 @@
+import { reverseTurns } from '../engine/turns';
 import type { RouteResult } from '../engine/planner';
 
 /** A stop for a break is worth having from this far round a walk to this far. */
@@ -41,6 +42,7 @@ export function reverseRoute(r: RouteResult, paceKmh: number): RouteResult {
     refreshment,
     // The reason given for the way round it was suggested no longer applies.
     direction: undefined,
+    turns: r.turns ? reverseTurns(r.turns, r.length) : undefined,
     // A one-way walk now ends where it began, and what is near there was not looked up.
     atFinish: closed ? r.atFinish : undefined,
   };

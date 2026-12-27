@@ -4,8 +4,14 @@ import type { RouteResult } from '../engine/planner';
 import { call } from './api';
 import { FindPanel, type FindState } from './components/FindPanel';
 import { FollowBar } from './components/FollowBar';
+import { InstallHint } from './components/InstallHint';
 import { PlanPanel } from './components/PlanPanel';
 import { RouteDetail } from './components/RouteDetail';
+import { DoneList, FinishSheet } from './components/Walked';
+import { addDone, doneBefore, finish, loadDone, removeDone, storeTrack, updateDone, type DoneWalk, type Track } from './done';
+import { fmtDist } from './format';
+import { download, trackGpx } from './gpx';
+import { readGpx, readShareLink, shareLink, type SharedWalk } from './share';
 import { describePoint } from './geocode';
 import { MapView, ROUTE_COLOURS, type BaseMap } from './map';
 import { canKeepMaps, keepMap, mapKept, pruneMaps, type KeptMap } from './offline';
@@ -24,7 +30,7 @@ const isWide = () => window.matchMedia('(min-width: 900px)').matches;
 function panelPadding(sheet: SheetSize, following: boolean) {
   if (isWide()) return { top: 40, bottom: 40, left: 440, right: 40 };
   const h = window.innerHeight;
-  return { top: following ? 100 : 40, left: 10, right: 10, bottom: following ? 30 : (sheet === 'peek' ? 140 : Math.round(h * 0.52)) + 70 };
+  return { top: following ? 200 : 40, left: 10, right: 10, bottom: following ? 30 : (sheet === 'peek' ? 140 : Math.round(h * 0.52)) + 70 };
 }
 
 export function App() {
@@ -49,6 +55,11 @@ export function App() {
   const [toast, setToast] = useState('');
   const [saved, setSaved] = useState<SavedWalk[]>(loadSaved);
   const [last, setLast] = useState<RouteResult | null>(loadLast);
+  /** Walks that have been walked, and one just stopped that is waiting to be kept or not. */
+  const [done, setDone] = useState<DoneWalk[]>(loadDone);
+  const [finished, setFinished] = useState<{ route: RouteResult; track: Track } | null>(null);
+  /** A walk being brought in from a link or a file. */
+  const [bringing, setBringing] = useState('');
   /** A saved walk opened from the list (it belongs to neither the search results nor the planner). */
   const [extra, setExtra] = useState<RouteResult | null>(null);
   const [openedAt, setOpenedAt] = useState(() => new Date().toISOString());
@@ -80,7 +91,7 @@ export function App() {
       onTap: (p) => {
         const st = live.current;
         if (st.following || st.detail) return;
-        if (!inBritishIsles(p)) return flash('Trails only covers Britain and Ireland for now.');
+        if (!inBritishIsles(p)) return flash('Best Foot only covers Britain and Ireland for now.');
         if (st.tab === 'plan') return setWaypoints((w) => [...w, p]);
         if (st.find.status === 'idle' || st.find.status === 'error') {
           update({ start: { ...p, label: 'Dropped pin' } });
@@ -293,6 +304,80 @@ export function App() {
     mapRef.current?.setFocus(null);
   };
 
+  /* ---------- walks from elsewhere: a shared link, a GPX file ---------- */
+  const bringIn = (w: SharedWalk, what: string) => {
+    setBringing(`Opening ${what}…`);
+    call('trace', { line: w.line, paceKmh: settings.paceKmh, title: w.title || undefined, shape: w.shape }, (m) => setBringing(m))
+      .then((r) => {
+        setBringing('');
+        openSaved(r);
+      })
+      .catch((e: Error) => {
+        setBringing('');
+        flash(e.message);
+      });
+  };
+
+  useEffect(() => {
+    const open = () => {
+      const w = readShareLink(location.hash);
+      if (!w) return;
+      // The walk is in hand: leave a clean address behind, so a reload does not open it again.
+      history.replaceState(null, '', location.pathname + location.search);
+      bringIn(w, 'the shared walk');
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+  }, []);
+
+  const importGpx = (file: File) => {
+    file
+      .text()
+      .then((xml) => {
+        const w = readGpx(xml);
+        if (!w) return flash('That file has no track or route in it.');
+        bringIn({ ...w, title: w.title || file.name.replace(/\.gpx$/i, '') }, 'the file');
+      })
+      .catch(() => flash('That file could not be read.'));
+  };
+
+  const share = (r: RouteResult) => {
+    const url = shareLink(r, location.origin + location.pathname);
+    const text = `${r.title}: a ${fmtDist(r.length, settings.units)} walk`;
+    const nav = navigator as Navigator & { share?: (d: { title: string; text: string; url: string }) => Promise<void> };
+    if (nav.share) return void nav.share({ title: r.title, text, url }).catch(() => undefined);
+    if (navigator.clipboard) return void navigator.clipboard.writeText(url).then(() => flash('Link copied: paste it into a message.'), () => flash('The link could not be copied.'));
+    flash('This browser cannot share or copy links.');
+  };
+
+  /* ---------- finishing a walk ---------- */
+  const stopFollowing = (track: Track) => {
+    const route = following;
+    setFollowing(null);
+    // A few steps and a change of mind is not a walk worth asking about.
+    if (route && track.walked >= 300) {
+      setFinished({ route, track });
+      setSheet('half');
+      return;
+    }
+    storeTrack(null);
+    forgetLast();
+    setLast(null);
+  };
+
+  const closeFinished = (keep: { rating: number; note: string } | null) => {
+    if (finished && keep) {
+      const next = addDone(done, finish(finished.route, finished.track, keep.rating, keep.note));
+      if (next) setDone(next);
+      flash(next ? 'Kept in the walks you have done.' : 'This device has no room to keep it.');
+    }
+    storeTrack(null);
+    forgetLast();
+    setLast(null);
+    setFinished(null);
+  };
+
   /* ---------- saved walks ---------- */
   const openSaved = (r: RouteResult) => {
     setExtra(r);
@@ -459,11 +544,9 @@ export function App() {
             mapRef.current?.setMe(p);
             if (p && centre) mapRef.current?.flyTo(p, Math.max(15, mapRef.current.map.getZoom()));
           }}
-          onStop={() => {
-            setFollowing(null);
-            forgetLast();
-            setLast(null);
-          }}
+          voice={settings.voice}
+          onVoice={(voice) => update({ voice })}
+          onStop={stopFollowing}
         />
       )}
 
@@ -473,7 +556,7 @@ export function App() {
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSheet(sheet === 'full' ? 'peek' : sheet === 'half' ? 'full' : 'half'); }}>
             <span />
           </div>
-          {!inDetail && (
+          {!inDetail && !finished && (
             <div key="tabs" class="tabs" role="tablist">
               <button role="tab" aria-selected={tab === 'find'} class={tab === 'find' ? 'on' : ''} onClick={() => setTab('find')}>
                 Find a walk
@@ -484,7 +567,26 @@ export function App() {
             </div>
           )}
           <div key="body" class="sheet-body">
-            {inDetail ? (
+            {bringing && (
+              <div key="bringing" class="loading" role="status">
+                <span class="spinner" aria-hidden="true" />
+                <b>{bringing}</b>
+              </div>
+            )}
+            {finished ? (
+              <FinishSheet
+                key="finished"
+                route={finished.route}
+                track={finished.track}
+                units={units}
+                onKeep={(rating, note) => closeFinished({ rating, note })}
+                onDiscard={() => closeFinished(null)}
+                onResume={() => {
+                  setFollowing(finished.route);
+                  setFinished(null);
+                }}
+              />
+            ) : inDetail ? (
               <RouteDetail
                 key="detail"
                 route={detailRoute!}
@@ -510,6 +612,8 @@ export function App() {
                 onToggleSave={toggleSave}
                 kept={kept[keyOf(detailRoute!)]}
                 onKeepMap={(r) => void keepOffline(r, false)}
+                onShare={share}
+                done={doneBefore(done, detailRoute!)}
               />
             ) : tab === 'find' ? (
               <FindPanel
@@ -526,6 +630,18 @@ export function App() {
                 saved={saved}
                 last={last}
                 onOpenSaved={openSaved}
+                after={
+                  find.status === 'idle' && (
+                    <DoneList
+                      done={done}
+                      units={units}
+                      onOpen={openSaved}
+                      onChange={(id, patch) => setDone(updateDone(done, id, patch))}
+                      onRemove={(id) => setDone(removeDone(done, id))}
+                      onTrack={(d) => d.track && download(`${d.title} as walked`, trackGpx(d.title, d.track, d.at))}
+                    />
+                  )
+                }
                 onSearch={search}
                 onEdit={() => {
                   searchSeq.current++;
@@ -547,9 +663,11 @@ export function App() {
                 onClear={() => setWaypoints([])}
                 onCloseLoop={() => setWaypoints((w) => [...w, w[0]])}
                 onOpen={() => plan.route && openDetail(plan.route.id)}
+                onImport={importGpx}
               />
             )}
-            {!inDetail && (
+            {!inDetail && !finished && <InstallHint key="install" />}
+            {!inDetail && !finished && (
               <footer class="about">
                 Paths from{' '}
                 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">

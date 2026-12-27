@@ -1,7 +1,7 @@
 {
-  "name": "Trails — UK walks with a ride home",
+  "name": "Trails — walks with a ride home",
   "short_name": "Trails",
-  "description": "Find and follow walking routes on UK paths and trails, with buses and trains back to the start.",
+  "description": "Find and follow walking routes on paths and trails across Britain and Ireland, with buses and trains back to the start.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

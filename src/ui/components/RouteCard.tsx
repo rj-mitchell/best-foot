@@ -1,5 +1,5 @@
 import type { RouteResult } from '../../engine/planner';
-import { gradeOf } from '../../engine/elevation';
+import { gradeOf, hardestStretch } from '../../engine/elevation';
 import { daylight } from '../daylight';
 import { GRADE_LABEL, fmtClimb, fmtClock, fmtDist, fmtDuration, fmtHeadway, type Units } from '../format';
 import { POI_ICON } from '../icons';
@@ -62,8 +62,12 @@ interface Props {
 }
 
 export function GradeBadge({ route }: { route: RouteResult }) {
-  const grade = gradeOf(route.length, route.ascent, route.demanding);
-  return <span class={`badge badge-grade-${grade}`}>{GRADE_LABEL[grade]}</span>;
+  const grade = gradeOf(route.length, route.ascent, route.profile ? hardestStretch(route.profile.dist, route.profile.ele) : 0, route.demanding);
+  return (
+    <span class={`badge badge-grade-${grade}`} title="Graded by how steeply it climbs and by its hardest stretch, not by its length">
+      {GRADE_LABEL[grade]}
+    </span>
+  );
 }
 
 export function RouteCard({ route, colour, units, selected, depart, onSelect, onOpen }: Props) {

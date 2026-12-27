@@ -129,8 +129,14 @@ everything runs in the browser, on open data.
 
 Time estimates use your chosen pace plus Naismith's rule (an extra minute for
 every 10 m of climb), so a time target gives shorter routes in the hills. The
-grade (easy, moderate, challenging, strenuous) treats each 100 m of climb as an
-extra kilometre, and goes up one for rough mountain ground.
+grade (easy, moderate, challenging, strenuous) never goes by length. It is the
+higher of two things: how steeply the walk climbs overall (under 15 m of climb
+a kilometre is easy, under 40 moderate, under 55 challenging, more is
+strenuous), and its hardest stretch, the most height gained in any 4 km
+(100 m is moderate, 300 m challenging, 450 m strenuous). So a walk with a
+Lakeland fell in it is strenuous however much level walking surrounds it, and
+a long day over rolling country is not. Rough, scrambly ground takes a walk up
+one.
 
 ## Running it
 

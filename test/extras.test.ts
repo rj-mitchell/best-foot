@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gradeOf } from '../src/engine/elevation';
+import { gradeOf, hardestStretch } from '../src/engine/elevation';
 import { openAt, parseHours } from '../src/engine/hours';
 import { parseOverpass } from '../src/engine/osm';
 import { pickRefreshment } from '../src/engine/planner';
@@ -71,13 +71,46 @@ describe('daylight', () => {
 });
 
 describe('difficulty grade', () => {
-  it('counts climb as extra distance', () => {
-    expect(gradeOf(5000, 100)).toBe('easy');
-    expect(gradeOf(10000, 300)).toBe('moderate');
-    expect(gradeOf(12000, 600)).toBe('challenging');
-    expect(gradeOf(20000, 900)).toBe('strenuous');
-    // Rough mountain ground bumps a walk up a grade.
-    expect(gradeOf(5000, 100, 800)).toBe('moderate');
+  it('goes by the climb in each kilometre, not by the length or the climb in all', () => {
+    // Length, climb in all, climb in the hardest stretch.
+    expect(gradeOf(8000, 90, 40)).toBe('easy');
+    expect(gradeOf(10000, 300, 250)).toBe('moderate');
+    expect(gradeOf(10000, 450, 280)).toBe('challenging');
+    // Long is not hard: a day on the level, and a day over rolling country.
+    expect(gradeOf(30000, 150, 40)).toBe('easy');
+    expect(gradeOf(30000, 800, 120)).toBe('moderate');
+    // The same climb in all is harder packed into fewer kilometres.
+    expect(gradeOf(25000, 700, 280)).toBe('moderate');
+    expect(gradeOf(11000, 700, 380)).toBe('strenuous');
+    // A short pull up a bank is steep, but no mountain.
+    expect(gradeOf(2000, 120, 110)).toBe('moderate');
+    expect(gradeOf(4000, 250, 230)).toBe('challenging');
+  });
+
+  it('is marked up for its hardest stretch, whatever else there is', () => {
+    // A mountain: 900 m from the valley to the top, and back.
+    expect(gradeOf(13000, 950, 620)).toBe('strenuous');
+    // The same mountain with a long level walk in and out is strenuous still.
+    expect(gradeOf(30000, 1000, 620)).toBe('strenuous');
+    // A smaller fell in a long day.
+    expect(gradeOf(28000, 500, 340)).toBe('challenging');
+    // Rough, scrambly ground takes a walk up a grade, but does not make a mountain of a hill.
+    expect(gradeOf(8000, 90, 40, 800)).toBe('moderate');
+    expect(gradeOf(10000, 450, 380, 800)).toBe('challenging');
+  });
+
+  it('finds the hardest stretch', () => {
+    // A level approach, a hill of 600 m in 5 km, and level again: samples every 500 m.
+    const ele = [...Array(20).fill(100), ...Array.from({ length: 10 }, (_, i) => 100 + 60 * (i + 1)), ...Array(20).fill(700)];
+    const dist = ele.map((_, i) => i * 500);
+    expect(hardestStretch(dist, ele)).toBe(480);
+    expect(hardestStretch(dist, ele, 10000)).toBe(600);
+    // Rolling country: never more than one rise at a time.
+    const rolling = Array.from({ length: 80 }, (_, i) => 100 + 60 * Math.abs((i % 8) - 4) / 4);
+    expect(hardestStretch(rolling.map((_, i) => i * 500), rolling)).toBe(60);
+    // Downhill all the way, and nothing at all.
+    expect(hardestStretch([0, 1000, 2000], [500, 300, 100])).toBe(0);
+    expect(hardestStretch([], [])).toBe(0);
   });
 });
 

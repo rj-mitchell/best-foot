@@ -435,6 +435,22 @@ export function readAbout(p: Poi): Promise<Article | null> {
   return job;
 }
 
+/** The lookups made ahead of being asked wait here, one behind another. */
+let line: Promise<unknown> = Promise.resolve();
+
+/**
+ * As readAbout, but one place at a time: for finding out whether there is
+ * anything to read about each place on a walk before offering to show it,
+ * without asking Wikipedia a dozen things at once.
+ */
+export function readAboutInTurn(p: Poi): Promise<Article | null> {
+  const known = knownArticle(p);
+  if (known !== undefined) return Promise.resolve(known);
+  const job = line.then(() => readAbout(p));
+  line = job.catch(() => undefined);
+  return job;
+}
+
 /**
  * Fetch and keep what there is to read about the more notable places on a
  * walk, so it is there without a connection. One at a time, and it stops at

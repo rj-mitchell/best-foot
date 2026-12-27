@@ -257,12 +257,46 @@ export function walkingMinutes(lengthM: number, ascentM: number, paceKmh: number
 export type Grade = 'easy' | 'moderate' | 'challenging' | 'strenuous';
 
 /**
- * A rough grade for a walk from its "flat equivalent" distance: each 100 m of
- * climb counts as an extra kilometre. Rough mountain ground bumps it up one.
+ * The hardest stretch of a walk: the most height gained in any `span` metres
+ * of it (4 km, about an hour's climbing). Rolling country gives a small figure
+ * however far the walk goes, and so does a long gentle valley; a mountain
+ * gives most of its height above the valley floor.
  */
-export function gradeOf(lengthM: number, ascentM: number, demandingM = 0): Grade {
-  const effort = lengthM / 1000 + ascentM / 100;
-  let g = effort < 8 ? 0 : effort < 16 ? 1 : effort < 26 ? 2 : 3;
-  if (demandingM > 200 && g < 3) g++;
+export function hardestStretch(dist: number[], ele: number[], span = 4000): number {
+  let best = 0;
+  // Samples that could be the lowest point of a stretch ending further on, lowest first.
+  const lows: number[] = [];
+  let head = 0;
+  for (let j = 0; j < ele.length; j++) {
+    while (lows.length > head && ele[lows[lows.length - 1]] >= ele[j]) lows.pop();
+    lows.push(j);
+    while (dist[j] - dist[lows[head]] > span) head++;
+    best = Math.max(best, ele[j] - ele[lows[head]]);
+  }
+  return best;
+}
+
+/**
+ * A rough grade for a walk. How far it goes is said separately, so length
+ * alone never makes a walk hard: the grade is the higher of two things.
+ *
+ * - How steeply it climbs overall, in metres of climb for each kilometre
+ *   walked: under 15 is easy, under 40 moderate, under 55 challenging, more
+ *   is strenuous. (So that a short pull up a bank is not called a mountain,
+ *   the top two also want a real hill: a hardest stretch of 150 m and 300 m.)
+ * - Its hardest stretch (see hardestStretch): 100 m is moderate, 300 m
+ *   challenging, and 450 m, which is a Lakeland fell from the valley,
+ *   strenuous, however many level miles come before and after.
+ *
+ * Rough, scrambly ground takes a walk up one grade, though not into the top
+ * one by itself.
+ */
+export function gradeOf(lengthM: number, ascentM: number, hardestM = 0, demandingM = 0): Grade {
+  const rate = ascentM / Math.max(0.5, lengthM / 1000);
+  let g = rate >= 55 ? 3 : rate >= 40 ? 2 : rate >= 15 ? 1 : 0;
+  if (g === 3 && hardestM < 300) g = 2;
+  if (g === 2 && hardestM < 150) g = 1;
+  g = Math.max(g, hardestM >= 450 ? 3 : hardestM >= 300 ? 2 : hardestM >= 100 ? 1 : 0);
+  if (demandingM > 200 && g < 2) g++;
   return (['easy', 'moderate', 'challenging', 'strenuous'] as const)[g];
 }

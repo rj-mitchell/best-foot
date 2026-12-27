@@ -107,6 +107,22 @@ export class MapView {
     });
     this.map.touchZoomRotate.disableRotation();
     this.map.addControl(new AttributionControl({ compact: true }), 'bottom-right');
+    // The credits start folded away behind the "i". Left alone, the map opens them over itself
+    // until it is first moved, and again as each layer's credit arrives.
+    const credits = container.querySelector('.maplibregl-ctrl-attrib');
+    if (credits) {
+      let asked = false;
+      credits.addEventListener('click', () => (asked = true), true);
+      const fold = () => {
+        if (asked) return;
+        // Only when there is something to undo: taking away a class that is not there still counts
+        // as a change, and would bring this straight back round again for ever.
+        if (credits.hasAttribute('open')) credits.removeAttribute('open');
+        if (credits.classList.contains('maplibregl-compact-show')) credits.classList.remove('maplibregl-compact-show');
+      };
+      fold();
+      new MutationObserver(fold).observe(credits, { attributes: true, attributeFilter: ['open', 'class'] });
+    }
     this.map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     this.map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right');
     this.map.on('style.load', () => {

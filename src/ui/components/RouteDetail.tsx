@@ -4,7 +4,7 @@ import { openAt } from '../../engine/hours';
 import type { RouteResult } from '../../engine/planner';
 import type { TransitInfo } from '../../engine/transit';
 import { isRefreshment, type Poi } from '../../engine/types';
-import { factsOf, hasMore, knownArticle, readAbout, servesOf, typeOf, type Article, type Photo } from '../about';
+import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, servesOf, typeOf, type Article, type Photo } from '../about';
 import { call } from '../api';
 import type { DoneWalk } from '../done';
 import type { KeptMap } from '../offline';
@@ -171,6 +171,22 @@ function PlaceAbout({ place }: { place: Poi }) {
 /** One place on or near the walk: tap the name to see it on the map. */
 function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; where: string; arrive: Date; best?: boolean; units: Units; onFocus: (p: LatLon, label: string) => void }) {
   const [more, setMore] = useState(false);
+  // "About" is offered only where there is something to read: the map's own note or inscription, an
+  // article the map links to, or one found by looking (which is done quietly, before offering).
+  const written = !!(place.info?.description || place.info?.inscription);
+  const [found, setFound] = useState<Article | null | undefined>(() => knownArticle(place));
+  useEffect(() => {
+    setFound(knownArticle(place));
+    if (written || knownArticle(place) !== undefined || !hasMore(place)) return;
+    let live = true;
+    readAboutInTurn(place)
+      .then((a) => live && setFound(a))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [place.id]);
+  const offerAbout = written || !!found || (found === undefined && !!place.info?.wikipedia);
   const name = place.name ?? POI_LABEL[place.kind] ?? 'Place';
   const stop = isRefreshment(place.kind) || place.kind === 'shop';
   const open = stop ? openAt(place.hours, arrive) : null;
@@ -229,7 +245,7 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
         {stop && place.kind !== 'shop' && (
           <div class="small muted along-facts">{serves.length ? serves.join(' · ') : 'What it serves isn’t on the map.'}</div>
         )}
-        {(hasMore(place) || place.info?.description) && (
+        {offerAbout && (
           <>
             <button class="along-more" onClick={() => setMore(!more)} aria-expanded={more}>
               {more ? 'Less' : 'About'}

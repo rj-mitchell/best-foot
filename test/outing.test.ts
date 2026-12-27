@@ -273,6 +273,11 @@ describe('why this walk', () => {
     expect(whyWalk(lake, { highlights: [], how: 'round a lake' }, [lake])).toBe('It is a full circuit of Buttermere. Almost all of it is off-road.');
     const oneWay = walk({ shape: 'linear', endStop: { name: 'Hope Station', lat: 53, lon: -1 }, atFinish: [{ ...place('Station Café', 'cafe', 0), dist: 50 }] as never });
     expect(whyWalk(oneWay, { highlights: [] }, [oneWay])).toBe('It is one way, finishing at Hope Station for the ride back. It is mostly off-road. There is somewhere to eat or drink at the finish.');
+    // A ride that stops short of the start is still a ride back, and the walk from it is owned up to.
+    const short = { ...oneWay, transit: { day: '2027-01-05', services: [{ label: 'Train', journeys: [{ walkAfter: 19 }] }] } } as never as RouteResult;
+    expect(whyWalk(short, { highlights: [] }, [short])).toMatch(/^It is one way, finishing at Hope Station for the ride back, which sets you down about 20 minutes' walk from where you began\. /);
+    const close = { ...oneWay, transit: { day: '2027-01-05', services: [{ label: 'Train', journeys: [{ walkAfter: 4 }] }] } } as never as RouteResult;
+    expect(whyWalk(close, { highlights: [] }, [close])).toMatch(/^It is one way, finishing at Hope Station for the ride back\. /);
   });
 
   it('says how a walk stands among the others, and whether it has what was asked for', () => {

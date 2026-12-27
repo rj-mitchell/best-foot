@@ -105,6 +105,8 @@ everything runs in the browser, on open data.
   how often it runs ("every 30–60 min"), the next departures after you expect
   to finish, and the last one. You can flip any one-way walk to "ride first",
   taking the bus out and walking home.
+  The ride need not stop at the very start: one that sets you down within 25
+  minutes' walk of it counts, and the walk says how far that is.
   Searched for late at night, when nothing runs back, one-way walks are still
   offered, by the next morning's buses and trains, and say so.
 - **Plan a route.** Tap points on the map and the app joins them along paths,

@@ -116,7 +116,12 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
       out.push(sentence(answers('summit', true), `it goes over the top of ${top.name}.`));
     }
   }
-  if (oneWay && r.endStop) out.push(`It is one way, finishing at ${r.endStop.name} for the ride back.`);
+  if (oneWay && r.endStop) {
+    // The ride need not come back to the very start: say so where there is a walk worth mentioning.
+    const onFoot = r.transit?.services[0]?.journeys[0]?.walkAfter ?? 0;
+    const setDown = onFoot >= 8 ? `, which sets you down about ${Math.round(onFoot / 5) * 5} minutes' walk from where you began` : '';
+    out.push(`It is one way, finishing at ${r.endStop.name} for the ride back${setDown}.`);
+  }
 
   // Scenery, by how much of the walk has it: what was asked for in a sentence of its own.
   const off = (r.byKind.path + r.byKind.track) / L;

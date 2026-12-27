@@ -7,6 +7,14 @@ import type { FetchLike } from './osm';
 
 export const TRANSITOUS = 'https://api.transitous.org/api';
 
+/**
+ * How far it is fair to walk between a ride and where the walk starts or ends,
+ * in seconds: 25 minutes, getting on for two kilometres. A bus or train need
+ * not stop at the very start for a one-way walk to be worth offering: the
+ * station across the village will do.
+ */
+export const WALK_TO_RIDE = 1500;
+
 export interface Stop extends LatLon {
   id: string;
   name: string;
@@ -87,6 +95,8 @@ export async function reachableStops(
       maxTravelTime: opts.maxMinutes ?? 75,
       maxTransfers: 1,
       maxMatchingDistance: 400,
+      // The walk between the origin and the stop used there: the service allows 15 minutes unless told.
+      ...(opts.outbound ? { maxPreTransitTime: WALK_TO_RIDE } : { maxPostTransitTime: WALK_TO_RIDE }),
     },
   );
   return (res.all ?? [])
@@ -373,8 +383,8 @@ export async function dayTimetable(
       time: new Date(from).toISOString(),
       searchWindow: Math.round((end - from) / 1000),
       maxTransfers: 1,
-      maxPreTransitTime: 1200,
-      maxPostTransitTime: 1200,
+      maxPreTransitTime: WALK_TO_RIDE,
+      maxPostTransitTime: WALK_TO_RIDE,
       detailedLegs: false,
       numItineraries: 1,
       maxItineraries: PAGE,

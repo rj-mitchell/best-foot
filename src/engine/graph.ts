@@ -2,7 +2,7 @@
  * The walking network: OSM ways joined at shared nodes, with runs of
  * plain shape points collapsed so that vertices are only junctions and ends.
  */
-import { fastDist, projectOnSegment, type LatLon } from './geo';
+import { fastDist, projectOnSegment, type LatLon, inScotland } from './geo';
 import { MIN_FACTOR, PAID, classifyWay, type WayClass } from './profile';
 import { mergeScenic, scenicAlong, taste, type ScenicLengths } from './scenic';
 import type { OsmRoute, OsmWay, Poi, TileData } from './types';
@@ -172,7 +172,7 @@ export class Graph {
     const kept: OsmWay[] = [];
     for (const w of osmWays) {
       const onRoute = wayRoutes.get(w.id) ?? [];
-      const cls = classifyWay(w.tags, onRoute.length > 0, builtUp(w));
+      const cls = classifyWay(w.tags, onRoute.length > 0, builtUp(w), inScotland({ lat: w.coords[0], lon: w.coords[1] }));
       if (!cls) continue;
       kept.push(w);
       g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, scenic: w.scenic, beside: w.beside, routes: onRoute, edges: [], ...cls });

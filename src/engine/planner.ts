@@ -2,7 +2,7 @@
  * Ties the engine together: loads map data, finds and scores walks, measures
  * climb and time, and looks up public transport for one-way routes.
  */
-import { bboxAround, bboxOfPoints, bearing, fastDist, inBritishIsles, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
+import { bboxAround, bboxOfPoints, bearing, fastDist, inBritishIsles, projectOnSegment, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
 import { directionLean, turnRound, type Reason } from './direction';
 import { waypointsAlong } from './trace';
 import { turnsOf, type Turn } from './turns';
@@ -27,6 +27,7 @@ import {
   type Shape,
 } from './suggest';
 import { dayTimetable, reachableStops, ukDayOf, type ReachableStop, type ServiceSummary, type TransitInfo } from './transit';
+import { whyWalk } from './why';
 import { isRefreshment, type Kind, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
 export interface SuggestRequest {
@@ -44,10 +45,60 @@ export interface SuggestRequest {
   stop?: StopWish;
   /** Prefer flatter or hillier walks among those found. */
   hills?: HillWish;
+  /** What the walker is after today: walks with more of these are found and put first. */
+  likes?: Like[];
+  /** A dog is coming: the stop for a break should be one that lets dogs in. */
+  dog?: boolean;
 }
 
 export type StopWish = 'none' | 'pub' | 'cafe' | 'either';
 export type HillWish = 'any' | 'gentle' | 'hilly';
+export type Like = 'water' | 'summit' | 'woods' | 'history';
+
+/** Roads a car, a bus or a taxi can bring you along. */
+const DRIVABLE = /^(living_street|residential|unclassified|road|tertiary|secondary|primary|trunk)(_link)?$/;
+
+/** A summit in its own right: the top of its hill, or one somebody has written about. */
+const isTop = (p: Poi): boolean => p.kind === 'peak' && !!p.name && ((p.dominance ?? 0) >= 700 || !!p.info?.wikipedia);
+/** Somewhere with a past worth going to see: a castle or a stone circle, not a milestone. */
+const OLD = /^(castle|abbey|monastery|palace|fort|hillfort|stone_circle|battlefield|city_gate|cathedral|ruins|ruined_|archaeological_site|monument|manor|tower|windmill|watermill|aqueduct|folly|standing_stone|tumulus|megalith|high_cross|museum)/;
+const isOld = (p: Poi): boolean =>
+  !!p.name &&
+  interestOf(p) >= 0.6 &&
+  // (Castlerigg Stone Circle is on the map as a named spot, with its period noted: the kind alone does not say.)
+  (p.kind === 'historic' || p.kind === 'church' || OLD.test(p.sub ?? '') || Object.keys(p.info ?? {}).some((k) => k.startsWith('historic')));
+
+/**
+ * How well a walk gives what was asked for, from 0 to 1 for each thing asked: half the walk by
+ * water, a proper summit, half of it in woods, two or three old places.
+ */
+export function likedBy(like: Like, c: { stats: { length: number; scenic: { coast: number; water: number; wood: number } }; highlights: Highlight[] }): number {
+  const L = c.stats.length || 1;
+  switch (like) {
+    case 'water':
+      return Math.min(1, (c.stats.scenic.coast + c.stats.scenic.water) / L / 0.45 + (c.highlights.some((h) => h.kind === 'waterfall' && h.name) ? 0.25 : 0));
+    case 'woods':
+      return Math.min(1, c.stats.scenic.wood / L / 0.45);
+    case 'summit': {
+      let best = 0;
+      for (const h of c.highlights) if (isTop(h)) best = Math.max(best, 0.6 + 0.4 * Math.min(1, (h.dominance ?? 0) / 3000));
+      return best;
+    }
+    case 'history': {
+      let sum = 0;
+      for (const h of c.highlights) if (isOld(h)) sum += interestOf(h);
+      return Math.min(1, sum / 1.8);
+    }
+  }
+}
+
+/** For telling the walker that what they asked for is not to be had here. */
+const LIKE_LACK: Record<Like, string> = {
+  water: 'spends much of its length beside water',
+  summit: 'goes over a summit',
+  woods: 'spends much of its length in woodland',
+  history: 'passes much in the way of historic places',
+};
 
 /** Somewhere to eat or drink close to where a walk ends. */
 export interface NearbyPlace extends Poi {
@@ -88,6 +139,8 @@ export interface RouteResult {
   turns?: Turn[];
   /** Why a circular walk is suggested this way round, to finish the sentence "This way round so that …". */
   direction?: string;
+  /** "Why this walk?": what it is for and how it differs from the others offered with it (see why.ts). */
+  why?: string;
   repeated: number;
   trails: { name: string; length: number }[];
   /** Metres beside water, on the coast, in woods, in open country, and somewhere grim. Absent on walks saved by older versions. */
@@ -156,6 +209,7 @@ export function pickRefreshment(
   depart: Date,
   oneWay: boolean,
   wish: StopWish = 'none',
+  dog = false,
 ): Highlight | null {
   const hi = oneWay ? 1 : 0.8;
   const ideal = oneWay ? 0.62 : 0.55;
@@ -163,12 +217,19 @@ export function pickRefreshment(
   let bq = Infinity;
   for (const h of highlights) {
     if (!h.name || !wants(wish, h.kind)) continue;
+    // With a dog along, somewhere that says no dogs is no stop at all.
+    if (dog && h.dogs === false) continue;
     const f = h.at / length;
     if (f < 0.3 || f > hi) continue;
     const open = openAt(h.hours, new Date(depart.getTime() + minutes * f * 60000));
     if (open && !open.open) continue;
     // Nearest the middle wins; known-open beats unknown, and a pub or café beats a restaurant.
-    const q = Math.abs(f - ideal) + (open ? 0 : 0.08) + (h.kind === 'restaurant' && wish !== 'either' ? 0.15 : 0);
+    const q =
+      Math.abs(f - ideal) +
+      (open ? 0 : 0.08) +
+      (h.kind === 'restaurant' && wish !== 'either' ? 0.15 : 0) +
+      // Most places do not say either way: one that welcomes dogs is worth going a little out of the middle for.
+      (dog && h.dogs !== true ? (h.kind === 'pub' ? 0.06 : 0.12) : 0);
     if (q < bq) {
       bq = q;
       best = h;
@@ -394,8 +455,30 @@ export class Planner {
    * The usual places to set off from near a point: railway stations and car
    * parks, nearest first. Car parks side by side count once.
    */
-  async startsNear(p: LatLon, radius = 2000): Promise<StartPoint[]> {
+  /**
+   * Car parks and stations near a point. With `onlyIfRemote`, none unless the point is somewhere a
+   * walk cannot sensibly begin: a summit, the middle of a lake, a spot out on the moor. A village,
+   * a postcode or a street is by a road already, and needs no car park suggesting.
+   */
+  async startsNear(p: LatLon, radius = 2000, onlyIfRemote = false): Promise<StartPoint[]> {
     const tiles = await this.deps.tiles.ensure(bboxAround(p, radius));
+    if (onlyIfRemote) {
+      const REACH = 120;
+      const near = bboxAround(p, REACH);
+      for (const t of tiles) {
+        // Chosen from the search as a car park or a station: it is where it is.
+        if (t.pois.some((poi) => (poi.kind === 'parking' || poi.kind === 'station') && fastDist(p.lat, p.lon, poi.lat, poi.lon) < 80)) return [];
+        for (const w of t.ways) {
+          if (!DRIVABLE.test(w.tags.highway ?? '')) continue;
+          const c = w.coords;
+          for (let i = 0; i + 3 < c.length; i += 2) {
+            if (Math.min(c[i], c[i + 2]) > near.north || Math.max(c[i], c[i + 2]) < near.south) continue;
+            if (Math.min(c[i + 1], c[i + 3]) > near.east || Math.max(c[i + 1], c[i + 3]) < near.west) continue;
+            if (projectOnSegment(p.lat, p.lon, c[i], c[i + 1], c[i + 2], c[i + 3]).dist <= REACH) return [];
+          }
+        }
+      }
+    }
     const seen = new Set<string>();
     const all: StartPoint[] = [];
     for (const t of tiles)
@@ -535,26 +618,35 @@ export class Planner {
     const depart = new Date(req.depart);
     const wish: StopWish = req.stop ?? 'none';
     const hills: HillWish = req.hills ?? 'any';
-    const choosy = wish !== 'none' || hills !== 'any';
+    const likes: Like[] = [...new Set(req.likes ?? [])];
+    const dog = !!req.dog;
+    const choosy = wish !== 'none' || hills !== 'any' || likes.length > 0;
     const flatMinutes = (len: number) => walkingMinutes(len, len * 0.02, pace);
     /** Places of the wished-for kind that walks could be built around. */
-    const viaFor = (gr: Graph): Poi[] | undefined =>
-      wish === 'none'
-        ? undefined
-        : gr.pois.filter((p) => {
-            if (!p.name || !wants(wish, p.kind)) return false;
-            const open = openAt(p.hours, new Date(depart.getTime() + flatMinutes(D) * 0.55 * 60000));
-            return !open || open.open;
-          });
-    /** Lift walks that pass a suitable stop, when one was asked for. */
+    const viaFor = (gr: Graph): Poi[] | undefined => {
+      if (wish === 'none' && !likes.length) return undefined;
+      const want = { summit: likes.includes('summit'), history: likes.includes('history'), water: likes.includes('water') };
+      return gr.pois.filter((p) => {
+        if (!p.name) return false;
+        if ((want.summit && isTop(p)) || (want.history && isOld(p)) || (want.water && p.kind === 'waterfall')) return true;
+        if (wish === 'none' || !wants(wish, p.kind) || (dog && p.dogs === false)) return false;
+        const open = openAt(p.hours, new Date(depart.getTime() + flatMinutes(D) * 0.55 * 60000));
+        return !open || open.open;
+      });
+    };
+    /** Lift walks that pass a suitable stop, or have what was asked for, when something was. */
     const favourStops = (cands: Candidate[]): Candidate[] => {
-      if (wish === 'none') return cands;
+      if (wish === 'none' && !likes.length) return cands;
       for (const c of cands) {
         const L = c.stats.length;
         const oneWay = c.shape === 'linear';
-        const stop = pickRefreshment(c.highlights, L, flatMinutes(L), depart, oneWay, wish);
+        const stop = wish === 'none' ? null : pickRefreshment(c.highlights, L, flatMinutes(L), depart, oneWay, wish, dog);
         // Worth most near the middle, less towards either end of the window.
         if (stop) c.score += 0.3 - 0.4 * Math.min(0.3, Math.abs(stop.at / L - (oneWay ? 0.62 : 0.55)));
+        // Asked for, it counts for more than anything else about a walk bar its length; asking for several things does not let them swamp that too.
+        let liked = 0;
+        for (const like of likes) liked += likedBy(like, c);
+        if (likes.length) c.score += (0.7 * liked) / Math.sqrt(likes.length);
       }
       return cands;
     };
@@ -566,7 +658,7 @@ export class Planner {
     const settle = (gr: Graph) => (c: Candidate) => {
       if (c.shape !== 'loop' && c.shape !== 'lollipop') return;
       const L = c.stats.length;
-      const stopOf = (hl: Highlight[]) => pickRefreshment(hl, L, flatMinutes(L), depart, false, wish);
+      const stopOf = (hl: Highlight[]) => pickRefreshment(hl, L, flatMinutes(L), depart, false, wish, dog);
       const worth = (s: Highlight | null) => (s ? 0.3 - 0.4 * Math.min(0.3, Math.abs(s.at / L - 0.55)) : 0);
       const here = stopOf(c.highlights);
       const there = stopOf(c.highlights.map((h) => ({ ...h, at: L - h.at })));
@@ -697,8 +789,8 @@ export class Planner {
         const oneWay = s.c.shape === 'linear';
         // The stop asked for if there is one, otherwise any decent place for a break.
         const stop =
-          pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, wish) ??
-          (wish === 'none' ? null : pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay));
+          pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, wish, dog) ??
+          (wish === 'none' ? null : pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, 'none', dog));
         s.r.refreshment = stop ?? undefined;
         // Places right at the end are listed separately as "at the finish".
         const atEnd = new Set((s.r.atFinish ?? []).map((p) => p.id));
@@ -849,6 +941,12 @@ export class Planner {
     // Two walks that still end up with the same name are too alike to offer both.
     pickedLoops = pickedLoops.filter((s) => (titles.has(s.r.title) ? false : (titles.add(s.r.title), true)));
     finish(pickedLoops);
+    /** Say of each walk why it is on the list, now that it is known what else is. */
+    const explain = (list: Scored[]) => {
+      const set = list.map((s) => s.r);
+      for (const s of list) s.r.why = whyWalk(s.r, { highlights: s.c.highlights, how: s.c.how, likes }, set);
+    };
+    explain(pickedLoops);
     if (req.linear && pickedLoops.length) onFirst?.({ routes: pickedLoops.map((s) => s.r), notes: [] });
 
     /* ---- one-way walks with a ride back ---- */
@@ -915,11 +1013,18 @@ export class Planner {
       notes.push('One-way walks were found, but nothing runs back from them on that day.');
 
     finish(usable);
+    explain([...pickedLoops, ...usable]);
     if (wish !== 'none') {
       const all = [...pickedLoops, ...usable];
       const withStop = all.filter((s) => s.r.refreshment && wants(wish, s.r.refreshment.kind)).length;
       if (all.length && !withStop)
         notes.push(`No walk of this length passes ${STOP_NAME[wish]} partway round — these are the best walks without one.`);
+    }
+    {
+      // Say so when what was asked for is not to be had: better than leaving the walker to wonder whether it was heard.
+      const all = [...pickedLoops, ...usable];
+      const lacking = likes.filter((like) => all.length > 0 && all.every((s) => likedBy(like, { stats: { length: s.r.length, scenic: s.c.stats.scenic }, highlights: s.c.highlights }) < 0.35));
+      for (const like of lacking) notes.push(`No walk of this length from here ${LIKE_LACK[like]} — these are the best there are.`);
     }
 
     // Interleave so both kinds are visible near the top.

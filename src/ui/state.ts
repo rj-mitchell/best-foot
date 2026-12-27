@@ -1,6 +1,6 @@
 /** Settings kept between visits. */
 import type { LatLon } from '../engine/geo';
-import type { HillWish, StopWish } from '../engine/planner';
+import type { HillWish, Like, StopWish } from '../engine/planner';
 import type { BaseMap } from './map';
 import type { Units } from './format';
 
@@ -10,6 +10,8 @@ export interface Settings {
   base: BaseMap;
   showTrails: boolean;
   showWaymarked: boolean;
+  /** Shade England's open access land on the map. */
+  showAccess: boolean;
   targetKind: 'distance' | 'time';
   km: number;
   hours: number;
@@ -19,6 +21,10 @@ export interface Settings {
   stop: StopWish;
   /** Lean towards flatter or hillier walks. */
   hills: HillWish;
+  /** What the walker is after: water, a summit, woods, history. */
+  likes: Like[];
+  /** A dog is coming too. */
+  dog: boolean;
   start: (LatLon & { label: string }) | null;
   /** Speak turns and warnings aloud while following a walk. */
   voice: boolean;
@@ -30,6 +36,7 @@ const DEFAULTS: Settings = {
   base: 'outdoor',
   showTrails: true,
   showWaymarked: true,
+  showAccess: false,
   targetKind: 'distance',
   km: 8,
   hours: 2,
@@ -37,6 +44,8 @@ const DEFAULTS: Settings = {
   linear: true,
   stop: 'none',
   hills: 'any',
+  likes: [],
+  dog: false,
   start: null,
   voice: true,
 };

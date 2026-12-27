@@ -32,8 +32,25 @@ everything runs in the browser, on open data.
 - **Start where walks start.** Search understands "Edale station" and "Malham
   car park" (the map lists them as plain "Edale" and "Malham"), and puts
   stations, car parks, villages and hills ahead of bus stops and shops of the
-  same name. A UK postcode works too. Once a start is chosen, the nearest
-  car parks and stations are offered as one-tap alternatives.
+  same name. A UK postcode works too. If the start chosen is away from any
+  road (a summit, the middle of a lake), the nearest car parks and stations
+  are offered instead.
+- **Why this walk?** Each suggestion says in a short paragraph what it is for:
+  where it goes, how much of it is by water, in woodland or in open country,
+  how much is off-road, what it passes, where the break comes, and how it
+  stands among the other walks offered (the gentlest, the most time by water).
+- **Anything in particular?** Ask for water, a summit, woodland or history and
+  walks with more of it come first; where nothing from that start has it, the
+  app says so. "Dog with me" leaves out stops that say no dogs and prefers
+  ones that welcome them.
+- **Setting off.** Now, tomorrow morning, the weekend or any time: the
+  forecast, the daylight warning, what will be open and the bus and train
+  times all follow it. It can be changed on each walk.
+- **Weather.** The forecast for the hours the walk takes, in a sentence and
+  hour by hour, with warnings for thunder, snow, strong wind, heavy rain and
+  fog, and a separate line for the top of a walk that climbs high.
+- **Photographs.** A walk shows a photograph of the best-known place on it, and
+  each place's write-up shows its own, where Wikipedia has one.
 - **Scenery first.** Walks are drawn towards rivers, lakes, the coast, woodland
   and open country, and to things worth seeing — a castle or a waterfall most,
   but a standing stone, a village church, a holy well or a trig point too. They
@@ -75,6 +92,9 @@ everything runs in the browser, on open data.
   and vegan options), whether dogs are welcome, and links to their website and
   phone. Pubs and cafés near the end of the walk are listed too.
 - **Daylight.** Warns if you would finish after sunset.
+- **Open access land.** In England, land you may walk anywhere on can be shown
+  on the map (off to begin with, under the layers button). In Scotland paths
+  and tracks are taken as open to walkers, as the law there has it.
 - **Ride back.** One-way walks end at a stop with a service back to the start.
   The app reads that day's timetable and shows which service, where to board,
   how often it runs ("every 30–60 min"), the next departures after you expect
@@ -345,6 +365,9 @@ used for, so they are worth reading before publishing it widely.
 | Postcodes | [postcodes.io](https://postcodes.io) | Free and open source; serves the ONS Postcode Directory and Ordnance Survey Code-Point Open (Open Government Licence; Northern Ireland postcodes under their own, non-commercial, terms). Only text that looks like a postcode is sent. Great Britain and Northern Ireland only: Eircodes are not open data, and Isle of Man postcodes have no published positions. |
 | Outdoor base map | [OpenFreeMap](https://openfreemap.org) | © OpenMapTiles, OpenStreetMap contributors. |
 | About places | [Wikipedia](https://en.wikipedia.org) and [Wikidata](https://www.wikidata.org) | Article openings are CC BY-SA and shown with a link to the article. Fetched from the browser when "About" is opened or a walk is saved. |
+| Photographs of places | [Wikimedia Commons](https://commons.wikimedia.org), by way of Wikipedia | Each under its own free licence; credited and linked beside the photograph. |
+| Weather | [MET Norway](https://api.met.no) Locationforecast | CC BY 4.0. Asked for directly from the browser, with coordinates rounded to about a kilometre. |
+| Open access land (England) | [Natural England](https://naturalengland-defra.opendata.arcgis.com) CRoW Act 2000 access layer | © Natural England. Contains Ordnance Survey data © Crown copyright. Open Government Licence. |
 | Topographic base map | [OpenTopoMap](https://opentopomap.org) | CC-BY-SA. |
 | Standard base map | OpenStreetMap tile servers | Subject to the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/); not suitable for heavy use. |
 | Trail overlay when zoomed out | [Waymarked Trails](https://hiking.waymarkedtrails.org) | CC-BY-SA. |
@@ -366,8 +389,22 @@ Attribution for whichever layers are showing is displayed on the map.
 - **Rights of way.** OpenStreetMap records most, but not all, public rights of
   way, and coverage of who may walk on farm tracks and private drives is
   patchy. Where a walk uses tracks with no recorded right of way, the app says
-  how much and warns they may be private. Scotland's access rights differ and are treated the same
-  way for now. Always follow signs on the ground.
+  how much and warns they may be private. In Scotland paths and tracks are
+  taken as open to walkers, which leaves out the exceptions (gardens, land
+  around houses, fields of crops). Always follow signs on the ground.
+- **Access land is England's only, and only drawn.** Wales publishes its own
+  map, which is not read. Walks are still routed along mapped paths: the app
+  does not send you across open country where no path is recorded.
+- **Stiles, gates and cattle are not known about.** The map records too few
+  stiles to promise a walk without them, so "Dog with me" changes only where
+  the app suggests stopping.
+- **The forecast is a forecast**, for the start of the walk (and the highest
+  point of a high one), from MET Norway. It has no gust speeds or chance of
+  rain for these islands, and beyond about two and a half days it is in
+  six-hour steps. It needs a connection.
+- **Photographs are Wikipedia's choice** for the place's article, and only
+  places with an article have one. The credit is left as plain "Wikimedia
+  Commons" when the photographer's name cannot be fetched.
 - **Famous is a guess.** The app takes a place to be well known if
   OpenStreetMap links it to a Wikipedia article, and a summit to be better
   known the further it stands from higher ground. That finds Helvellyn and
@@ -435,6 +472,8 @@ Attribution for whichever layers are showing is displayed on the map.
 ## Ideas for later
 
 - Offline maps for a whole area, and finding walks offline.
+- Stiles and gates, once the map files carry them: a count per walk, and walks with fewer for dogs.
+- Open access land in Wales, and routing across access land and Scottish hillsides where there is no mapped path.
 - A setting for how much scenery should count against distance and directness.
 - Live departures where operators publish them.
 - Using official rights-of-way data from councils where it is openly licensed.

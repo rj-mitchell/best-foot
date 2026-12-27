@@ -39,6 +39,17 @@ export function fmtClock(iso: string | Date): string {
   return hm.format(typeof iso === 'string' ? new Date(iso) : iso);
 }
 
+/** When, as a walker would say it: "Now", "Today 14:05", "Tomorrow 09:00", "Sat 2 Jan 09:00" (device time). */
+export function fmtWhen(iso: string | Date, now = new Date()): string {
+  const d = typeof iso === 'string' ? new Date(iso) : iso;
+  if (Math.abs(d.getTime() - now.getTime()) < 10 * 60000) return 'Now';
+  const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86400000);
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Tomorrow ${time}`;
+  return `${new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).format(d)} ${time}`;
+}
+
 export function fmtDay(day: string): string {
   return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
     new Date(`${day}T12:00:00Z`),

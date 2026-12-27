@@ -1,0 +1,273 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { likedBy, pickRefreshment, type RouteResult } from '../src/engine/planner';
+import { whyWalk } from '../src/engine/why';
+import type { Highlight } from '../src/engine/suggest';
+import { readAbout } from '../src/ui/about';
+import { accessLand } from '../src/ui/access';
+import { fmtWhen } from '../src/ui/format';
+import { forecast, highPoint, outlook, readForecast, topLine, type Hour } from '../src/ui/weather';
+
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+describe('the forecast for a walk', () => {
+  const T0 = Date.parse('2027-01-05T09:00:00Z');
+  /** One period of MET Norway's reply. */
+  const entry = (h: number, temp: number, wind: number, rain: number, code: string, six = false, feels?: number) => ({
+    time: new Date(T0 + h * 3600000).toISOString(),
+    data: {
+      instant: { details: { air_temperature: temp, wind_speed: wind, wind_from_direction: 270, ...(feels === undefined ? {} : { apparent_air_temperature: feels }) } },
+      [six ? 'next_6_hours' : 'next_1_hours']: { summary: { symbol_code: code }, details: { precipitation_amount: rain } },
+    },
+  });
+  const hours = (rows: Parameters<typeof entry>[]): Hour[] => readForecast({ properties: { timeseries: rows.map((r) => entry(...r)) } });
+
+  it('reads the service’s reply, hourly then six-hourly', () => {
+    const h = hours([[0, 6.4, 4, 0, 'partlycloudy_day'], [1, 7, 5, 0.3, 'lightrainshowers_night', false, 3.2], [2, 5, 3, 1.2, 'rain', true]]);
+    expect(h.map((x) => x.span)).toEqual([1, 1, 6]);
+    expect(h[0]).toMatchObject({ t: T0, temp: 6.4, wind: 4, rain: 0, sym: 'partlycloudy', night: false });
+    expect(h[1]).toMatchObject({ sym: 'lightrainshowers', night: true, feels: 3.2 });
+    // With no "feels like" given, the wind's chill is worked out: 5° in a 9 mph wind feels like 3°.
+    expect(h[0].feels).toBeLessThan(6.4);
+    expect(h[0].feels).toBeGreaterThan(3);
+    // A period with something missing is passed over, not guessed at.
+    expect(readForecast({ properties: { timeseries: [{ time: 'x', data: {} }, { time: new Date(T0).toISOString(), data: { instant: { details: {} } } }] } })).toEqual([]);
+    expect(readForecast(null)).toEqual([]);
+  });
+
+  it('says what a walk would get, for the hours it takes', () => {
+    const day = hours([
+      [0, 6, 4, 0, 'cloudy'], [1, 7, 4, 0, 'cloudy'], [2, 8, 5, 0, 'partlycloudy_day'], [3, 8, 5, 0, 'cloudy'],
+      [4, 7, 6, 1.5, 'rain'], [5, 6, 6, 2.5, 'rain'], [6, 6, 6, 2, 'rain'], [7, 5, 6, 3, 'heavyrain'],
+    ]);
+    // Setting off at nine for two and a half hours: the dry morning only.
+    const am = outlook(day, T0, 150)!;
+    expect(am.hours).toHaveLength(3);
+    expect(am.wet).toBe('Dry.');
+    expect(am.line).toBe('Cloudy, 6 to 8°. Light winds, 10 mph from the west.');
+    expect(am.warn).toBeNull();
+    expect(am.symbol).toBe('☁️');
+    // Setting off at one: rain all the way.
+    const pm = outlook(day, T0 + 4 * 3600000, 180)!;
+    expect(pm.wet).toMatch(/^Rain for most of it \(about \d mm\)\.$/);
+    expect(pm.line).toMatch(/A fresh breeze, 15 mph from the west\.$/);
+    expect(pm.symbol).toBe('🌧️');
+    // Before or beyond what is forecast, nothing is made up.
+    expect(outlook(day, T0 + 30 * 3600000, 120)).toBeNull();
+    expect(outlook(day, T0 - 5 * 3600000, 120)).toBeNull();
+  });
+
+  it('warns of wind, cold and snow, and says when it is working from broad periods', () => {
+    const wild = outlook(hours([[0, -2, 19, 0.5, 'lightsnow', false, -12], [1, -3, 20, 1.5, 'snow', false, -13]]), T0, 120)!;
+    expect(wild.line).toBe('Cloudy, −3 to −2°, feeling like −13° in the wind. Gale-force winds, 45 mph from the west.');
+    expect(wild.wet).toMatch(/snow/i);
+    expect(wild.warn).toMatch(/Snow is forecast/);
+    expect(wild.warn).toMatch(/Gales/);
+    expect(wild.symbol).toBe('❄️');
+    const far = outlook(hours([[0, 9, 3, 0, 'fair_day', true], [6, 11, 3, 0, 'clearsky_day', true]]), T0 + 2 * 3600000, 180)!;
+    expect(far.coarse).toBe(true);
+    expect(far.hours).toHaveLength(1);
+    expect(far.line).toMatch(/^Mostly clear, 9°\. Light winds/);
+  });
+
+  it('asks about a place to the nearest kilometre, once, and at the height given', async () => {
+    const asked: string[] = [];
+    const net = (async (url: string) => {
+      asked.push(url);
+      return reply({ properties: { timeseries: [entry(0, 5, 3, 0, 'cloudy')] } });
+    }) as unknown as typeof fetch;
+    const a = await forecast({ lat: 54.07123, lon: -2.15456 }, 233, net, 1000);
+    await forecast({ lat: 54.0744, lon: -2.1512 }, 240, net, 2000);
+    expect(a).toHaveLength(1);
+    expect(asked).toEqual(['https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=54.07&lon=-2.15&altitude=250']);
+    // Half an hour on it is asked again; and a failure is not remembered.
+    await forecast({ lat: 54.07123, lon: -2.15456 }, 233, net, 1000 + 31 * 60000);
+    expect(asked).toHaveLength(2);
+    const down = (async () => reply({}, 503)) as unknown as typeof fetch;
+    await expect(forecast({ lat: 50, lon: -5 }, undefined, down, 0)).rejects.toThrow();
+    await expect(forecast({ lat: 50, lon: -5 }, undefined, net, 1)).resolves.toHaveLength(1);
+    expect(asked[2]).toBe('https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=50.00&lon=-5.00');
+  });
+
+  it('gives the top of a hill its own forecast only when it is well above the start', () => {
+    expect(highPoint({ dist: [0, 2000, 4000], ele: [150, 930, 150] })).toEqual({ dist: 2000, ele: 930, start: 150 });
+    expect(highPoint({ dist: [0, 2000, 4000], ele: [150, 330, 150] })).toBeNull();
+    expect(highPoint({ dist: [0, 2000], ele: [20, 290] })).toBeNull();
+    expect(highPoint(null)).toBeNull();
+    const up = outlook(hours([[0, 1, 14, 0, 'cloudy', false, -6]]), T0, 60)!;
+    expect(topLine(up, 931, 'km')).toBe('At the highest point (about 930 m): 1°, feeling like −6°, wind 30 mph.');
+    expect(topLine(up, 931, 'mi')).toBe('At the highest point (about 3100 ft): 1°, feeling like −6°, wind 30 mph.');
+  });
+});
+
+describe('a photograph of a place', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const summary = (thumb: string) => ({
+    type: 'standard',
+    extract: 'Malham Cove is a large curved limestone formation.',
+    content_urls: { mobile: { page: 'https://en.m.wikipedia.org/wiki/Malham_Cove' } },
+    thumbnail: { source: thumb, width: 330, height: 220 },
+    originalimage: { source: 'x', width: 4898, height: 3265 },
+  });
+
+  it('comes with the article, at a size for a phone, with who took it', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      if (url.includes('/page/summary/'))
+        return reply(summary('https://upload.wikimedia.org/wikipedia/commons/thumb/9/9f/Malham_Cove%2C_Yorkshire.jpg/330px-Malham_Cove%2C_Yorkshire.jpg?utm_source=x'));
+      return reply({ query: { pages: { '-1': { imageinfo: [{ extmetadata: { Artist: { value: '<a href="//commons.wikimedia.org/wiki/User:J">Jane &amp; Co</a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] } } } });
+    });
+    const a = await readAbout({ id: 'photo1', kind: 'feature', lat: 54.07, lon: -2.16, name: 'Malham Cove', info: { wikipedia: 'en:Malham Cove' } });
+    expect(a!.image).toEqual({
+      src: 'https://upload.wikimedia.org/wikipedia/commons/thumb/9/9f/Malham_Cove%2C_Yorkshire.jpg/500px-Malham_Cove%2C_Yorkshire.jpg',
+      w: 500,
+      h: 333,
+      page: 'https://commons.wikimedia.org/wiki/File:Malham_Cove%2C_Yorkshire.jpg',
+      credit: 'Jane & Co, CC BY-SA 4.0',
+    });
+    expect(asked[1]).toContain('titles=File%3AMalham%20Cove%2C%20Yorkshire.jpg');
+  });
+
+  it('is shown without a name when the credit cannot be read, and not at all unless it is free to use', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      url.includes('/page/summary/') ? reply(summary('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Cove.jpg/330px-Cove.jpg')) : reply({}, 500),
+    );
+    const a = await readAbout({ id: 'photo2', kind: 'feature', lat: 54.07, lon: -2.16, name: 'Cove', info: { wikipedia: 'en:Cove' } });
+    expect(a!.image).toMatchObject({ src: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Cove.jpg/500px-Cove.jpg', page: 'https://commons.wikimedia.org/wiki/File:Cove.jpg' });
+    expect(a!.image!.credit).toBeUndefined();
+    // A picture kept on Wikipedia itself is there under "fair use", which does not stretch to this app.
+    vi.stubGlobal('fetch', async () => reply(summary('https://upload.wikimedia.org/wikipedia/en/thumb/a/ab/Logo.png/330px-Logo.png')));
+    const b = await readAbout({ id: 'photo3', kind: 'attraction', lat: 54, lon: -2, name: 'Logo', info: { wikipedia: 'en:Logo' } });
+    expect(b!.text).toMatch(/limestone/);
+    expect(b!.image).toBeUndefined();
+  });
+});
+
+describe('what the walker is after', () => {
+  const walk = (scenic: Partial<{ coast: number; water: number; wood: number }>, highlights: Partial<Highlight>[] = []) => ({
+    stats: { length: 10000, scenic: { coast: 0, water: 0, wood: 0, ...scenic } },
+    highlights: highlights.map((h, i) => ({ id: `h${i}`, lat: 0, lon: 0, at: 5000, ...h }) as Highlight),
+  });
+
+  it('is measured: water and woods by how much of the walk, summits and old places by what they are', () => {
+    expect(likedBy('water', walk({ water: 4500 }))).toBe(1);
+    expect(likedBy('water', walk({ water: 900, coast: 900 }))).toBeCloseTo(0.4);
+    expect(likedBy('water', walk({}, [{ kind: 'waterfall', name: 'High Force' }]))).toBeCloseTo(0.25);
+    expect(likedBy('woods', walk({ wood: 2250 }))).toBeCloseTo(0.5);
+    // A summit that stands clear of its neighbours counts in full; a shoulder on the way up does not count at all.
+    expect(likedBy('summit', walk({}, [{ kind: 'peak', name: 'Great Gable', dominance: 3200 }]))).toBe(1);
+    expect(likedBy('summit', walk({}, [{ kind: 'peak', name: 'Latrigg', dominance: 900 }]))).toBeCloseTo(0.72);
+    expect(likedBy('summit', walk({}, [{ kind: 'peak', name: 'A shoulder', dominance: 150 }]))).toBe(0);
+    expect(likedBy('summit', walk({}, [{ kind: 'viewpoint', name: 'A view' }]))).toBe(0);
+    // A castle is history; so is a stone circle the map has only as a named spot. A war memorial is not a destination.
+    expect(likedBy('history', walk({}, [{ kind: 'historic', sub: 'castle', name: 'A castle' }]))).toBeGreaterThan(0.5);
+    expect(likedBy('history', walk({}, [{ kind: 'place', place: 'locality', name: 'Stone Circle', info: { wikipedia: 'en:Stone Circle', 'historic:period': 'neolithic' } }]))).toBeGreaterThan(0.5);
+    expect(likedBy('history', walk({}, [{ kind: 'historic', sub: 'memorial', name: 'War Memorial' }]))).toBe(0);
+  });
+
+  it('with a dog along, passes over a stop that says no dogs and leans to one that welcomes them', () => {
+    const depart = new Date('2027-01-05T10:00:00Z');
+    const pub = (name: string, at: number, dogs?: boolean): Highlight => ({ id: name, kind: 'pub', name, lat: 0, lon: 0, at, ...(dogs === undefined ? {} : { dogs }) });
+    const list = [pub('The Halfway', 5500, false), pub('The Dog and Duck', 6600, true), pub('The Plough', 4900)];
+    expect(pickRefreshment(list, 10000, 150, depart, false, 'pub')?.name).toBe('The Halfway');
+    expect(pickRefreshment(list, 10000, 150, depart, false, 'pub', true)?.name).toBe('The Dog and Duck');
+    expect(pickRefreshment([list[0], list[2]], 10000, 150, depart, false, 'pub', true)?.name).toBe('The Plough');
+    expect(pickRefreshment([list[0]], 10000, 150, depart, false, 'pub', true)).toBeNull();
+  });
+});
+
+describe('open access land', () => {
+  it('is asked for a view at a time, and not again while the view stays inside it', async () => {
+    const asked: URL[] = [];
+    const net = (async (url: string) => {
+      asked.push(new URL(url));
+      return reply({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { OBJECTID: 1 }, geometry: { type: 'Polygon', coordinates: [] } }] });
+    }) as unknown as typeof fetch;
+    const view = { south: 54.0, north: 54.1, west: -2.2, east: -2.1 };
+    const land = await accessLand(view, 12, net);
+    expect(land.features).toHaveLength(1);
+    expect(asked[0].searchParams.get('geometry')).toBe('-2.2400,53.9600,-2.0600,54.1400');
+    expect(asked[0].searchParams.get('f')).toBe('geojson');
+    // Panning a little, or zooming in, uses what is in hand; moving away asks again.
+    await accessLand({ south: 54.02, north: 54.12, west: -2.18, east: -2.08 }, 13, net);
+    expect(asked).toHaveLength(1);
+    await accessLand({ south: 54.3, north: 54.4, west: -2.2, east: -2.1 }, 12, net);
+    expect(asked).toHaveLength(2);
+    const down = (async () => reply({ error: { code: 500 } })) as unknown as typeof fetch;
+    await expect(accessLand({ south: 51, north: 51.1, west: -1, east: -0.9 }, 12, down)).rejects.toThrow();
+  });
+});
+
+describe('saying when', () => {
+  it('uses the words a walker would', () => {
+    const now = new Date(2027, 0, 5, 10, 0);
+    expect(fmtWhen(new Date(2027, 0, 5, 10, 4), now)).toBe('Now');
+    expect(fmtWhen(new Date(2027, 0, 5, 14, 30), now)).toBe('Today 14:30');
+    expect(fmtWhen(new Date(2027, 0, 6, 9, 0), now)).toBe('Tomorrow 09:00');
+    expect(fmtWhen(new Date(2027, 0, 9, 9, 0), now)).toBe('Sat 9 Jan 09:00');
+  });
+});
+
+describe('why this walk', () => {
+  const walk = (over: Partial<RouteResult>): RouteResult =>
+    ({
+      id: over.title ?? 'w',
+      title: 'A walk',
+      shape: 'loop',
+      coords: [],
+      length: 10000,
+      minutes: 150,
+      ascent: 300,
+      descent: 300,
+      profile: null,
+      byKind: { path: 7000, track: 1000, lane: 2000, road: 0 },
+      rightOfWay: 8000,
+      unverified: 0,
+      demanding: 0,
+      repeated: 0,
+      trails: [],
+      scenic: { water: 0, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 },
+      highlights: [],
+      start: { lat: 54, lon: -3 },
+      end: { lat: 54, lon: -3 },
+      ...over,
+    }) as RouteResult;
+  const place = (name: string, kind: string, at: number, more: object = {}) => ({ id: name, name, kind, at, lat: 54, lon: -3, ...more }) as Highlight;
+
+  it('says where a walk goes, what it is like, and what it passes', () => {
+    const hl = [
+      place('Great Top', 'peak', 4000, { dominance: 4000, info: { wikipedia: 'en:Great Top' } }),
+      place('High Force', 'waterfall', 7000, { info: { wikipedia: 'en:High Force' } }),
+      place('Old Mill', 'historic', 8500, { sub: 'watermill' }),
+      place('The Plough', 'pub', 6200),
+      place('War Memorial', 'historic', 9000, { sub: 'memorial' }),
+    ];
+    const r = walk({ highlights: hl, scenic: { water: 3200, coast: 0, wood: 4600, open: 0, grim: 0, loud: 0 }, waters: [{ name: 'River Esk', length: 1500 }], trails: [{ name: 'Esk Valley Walk', length: 4500 }], refreshment: hl[3] });
+    expect(whyWalk(r, { highlights: hl }, [r])).toBe(
+      'It goes over the top of Great Top and to High Force. About half of it is in woodland and a third beside water (the River Esk). It is mostly off-road. About half of it follows the Esk Valley Walk. It also passes Old Mill. The Plough comes about two-thirds of the way round for a break.',
+    );
+  });
+
+  it('falls back on the river or the lake when there is no one place to go to, and owns up to road', () => {
+    const river = walk({ waters: [{ name: 'River Wharfe', length: 4600 }], scenic: { water: 4600, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 }, byKind: { path: 3000, track: 0, lane: 6000, road: 1000 } });
+    expect(whyWalk(river, { highlights: [] }, [river])).toBe('It follows the River Wharfe for about half of the way. Paths are scarce here, so a good deal of it is on lanes and streets. There is a stretch along a busier road.');
+    const lake = walk({ waters: [{ name: 'Buttermere', length: 6000 }], byKind: { path: 9500, track: 0, lane: 500, road: 0 } });
+    expect(whyWalk(lake, { highlights: [], how: 'round a lake' }, [lake])).toBe('It is a full circuit of Buttermere. Almost all of it is off-road.');
+    const oneWay = walk({ shape: 'linear', endStop: { name: 'Hope Station', lat: 53, lon: -1 }, atFinish: [{ ...place('Station Café', 'cafe', 0), dist: 50 }] as never });
+    expect(whyWalk(oneWay, { highlights: [] }, [oneWay])).toBe('It is one way, finishing at Hope Station for the ride back. It is mostly off-road. There is somewhere to eat or drink at the finish.');
+  });
+
+  it('says how a walk stands among the others, and whether it has what was asked for', () => {
+    const flat = walk({ title: 'flat', ascent: 60, scenic: { water: 5000, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 }, waters: [{ name: 'Mill Pond', length: 800 }] });
+    const steep = walk({ title: 'steep', ascent: 700, byKind: { path: 9800, track: 0, lane: 200, road: 0 } });
+    const middling = walk({ title: 'middling', ascent: 320 });
+    const set = [flat, steep, middling];
+    expect(whyWalk(flat, { highlights: [], likes: ['water'] }, set)).toBe(
+      'It has what you asked for: water. About half of it is beside water (Mill Pond). It is mostly off-road. Of the three walks found here, it is the gentlest and has the most time by water.',
+    );
+    expect(whyWalk(steep, { highlights: [], likes: ['water', 'summit'] }, set)).toBe(
+      'It is short on the water and summit you asked for, but nothing of this length from here has more. Almost all of it is off-road. Of the three walks found here, it is the hilliest and the most off-road.',
+    );
+    expect(whyWalk(middling, { highlights: [] }, set)).toBe('It is mostly off-road.');
+  });
+});

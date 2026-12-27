@@ -1,16 +1,17 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
-import type { LatLon } from '../../engine/geo';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { inScotland, type LatLon } from '../../engine/geo';
 import { openAt } from '../../engine/hours';
 import type { RouteResult } from '../../engine/planner';
 import type { TransitInfo } from '../../engine/transit';
 import { isRefreshment, type Poi } from '../../engine/types';
-import { factsOf, hasMore, knownArticle, readAbout, servesOf, typeOf, type Article } from '../about';
+import { factsOf, hasMore, knownArticle, readAbout, servesOf, typeOf, type Article, type Photo } from '../about';
 import { call } from '../api';
 import type { DoneWalk } from '../done';
 import type { KeptMap } from '../offline';
 import { daylight } from '../daylight';
 import { cumulative, pointAt } from '../follow';
-import { fmtClimb, fmtClock, fmtDist, fmtDuration, fmtShort, type Units } from '../format';
+import { ukDayOf } from '../../engine/transit';
+import { fmtClimb, fmtClock, fmtDist, fmtDuration, fmtShort, fmtWhen, toLocalInput, type Units } from '../format';
 import { downloadGpx } from '../gpx';
 import { writtenDirections } from '../guide';
 import { POI_ICON, POI_LABEL } from '../icons';
@@ -19,6 +20,7 @@ import { ElevationChart } from './ElevationChart';
 import { GradeBadge, KindBar, SHAPE_LABEL, offRoadPct } from './RouteCard';
 import { TransitBox } from './TransitBox';
 import { DoneBefore } from './Walked';
+import { Weather } from './Weather';
 
 interface Props {
   route: RouteResult;
@@ -80,6 +82,55 @@ function Directions({ route, units, onFocus }: { route: RouteResult; units: Unit
   );
 }
 
+/** A photograph from Wikimedia Commons, with who took it. It quietly goes away if it cannot be loaded (no signal). */
+function PlacePhoto({ photo, name, lead }: { photo: Photo; name: string; lead?: boolean }) {
+  const [gone, setGone] = useState(false);
+  if (gone) return null;
+  return (
+    <figure class={`photo ${lead ? 'photo-lead' : ''}`}>
+      <a href={photo.page} target="_blank" rel="noopener noreferrer" title="About this photograph">
+        <img src={photo.src} width={photo.w} height={photo.h} alt={name} loading="lazy" onError={() => setGone(true)} />
+      </a>
+      <figcaption class="muted">
+        {lead ? `${name} · ` : ''}Photo: {photo.credit ?? 'Wikimedia Commons'}
+      </figcaption>
+    </figure>
+  );
+}
+
+/**
+ * A picture for the top of the walk's page: of the place it is named after if there is one,
+ * otherwise of the first place on it that has a photograph. Looks at three places at most.
+ */
+function LeadPhoto({ route }: { route: RouteResult }) {
+  const [shown, setShown] = useState<{ photo: Photo; name: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setShown(null);
+    const title = route.title.toLowerCase();
+    const places = route.highlights
+      .filter((h) => h.name && !isRefreshment(h.kind) && (h.info?.wikipedia || h.info?.wikidata || hasMore(h)))
+      .map((h, i) => ({ h, rank: (title.includes(h.name!.toLowerCase()) ? 0 : 10) + (h.info?.wikipedia ? 0 : 5) + i / 100 }))
+      .sort((a, b) => a.rank - b.rank)
+      .slice(0, 3);
+    void (async () => {
+      for (const { h } of places) {
+        try {
+          const a = await readAbout(h);
+          if (!live) return;
+          if (a?.image) return setShown({ photo: a.image, name: h.name! });
+        } catch {
+          // Could not be looked up: the next place may be one that can.
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [route.id]);
+  return shown ? <PlacePhoto photo={shown.photo} name={shown.name} lead /> : null;
+}
+
 /** The longer story of a place: the map's own note, any inscription, and the start of its Wikipedia article. */
 function PlaceAbout({ place }: { place: Poi }) {
   const [article, setArticle] = useState<Article | null | undefined>(() => knownArticle(place));
@@ -98,6 +149,7 @@ function PlaceAbout({ place }: { place: Poi }) {
   const inscription = place.info?.inscription;
   return (
     <div class="place-about small">
+      {article?.image && <PlacePhoto photo={article.image} name={place.name ?? ''} />}
       {note && <p>{note}</p>}
       {inscription && <p class="place-quote">“{inscription}”</p>}
       {article && (
@@ -189,6 +241,58 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   );
 }
 
+/**
+ * When the walk would be done: now (or the time searched for), tomorrow morning, the weekend, or
+ * any time. The forecast, the daylight, what will be open and the ride home all follow from it.
+ */
+function SetOff({ usual, chosen, onChange }: { usual: string; chosen: string | null; onChange: (iso: string | null) => void }) {
+  const [picking, setPicking] = useState(false);
+  const now = new Date();
+  const morning = (daysOn: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysOn, 9, 0);
+  const presets: { label: string; at: Date }[] = [{ label: 'Tomorrow 09:00', at: morning(1) }];
+  // The coming Saturday and Sunday, where tomorrow is not already one of them.
+  for (const dow of [6, 0]) {
+    const on = (dow - now.getDay() + 7) % 7;
+    if (on > 1) presets.push({ label: `${dow === 6 ? 'Sat' : 'Sun'} 09:00`, at: morning(on) });
+  }
+  presets.sort((a, b) => a.at.getTime() - b.at.getTime());
+  const same = (a: string | null, b: Date) => a !== null && Math.abs(Date.parse(a) - b.getTime()) < 60000;
+  const preset = presets.some((p) => same(chosen, p.at));
+  return (
+    <div class="setoff">
+      <div class="setoff-head">
+        <span class="muted small">Setting off</span> <b>{fmtWhen(chosen ?? usual, now)}</b>
+      </div>
+      <div class="setoff-row" role="group" aria-label="When you would set off">
+        <button class={`pill ${chosen === null ? 'on' : ''}`} onClick={() => (setPicking(false), onChange(null))} aria-pressed={chosen === null}>
+          {fmtWhen(usual, now)}
+        </button>
+        {presets.map((p) => (
+          <button key={p.label} class={`pill ${same(chosen, p.at) ? 'on' : ''}`} onClick={() => (setPicking(false), onChange(p.at.toISOString()))} aria-pressed={same(chosen, p.at)}>
+            {p.label}
+          </button>
+        ))}
+        <button class={`pill ${picking || (chosen !== null && !preset) ? 'on' : ''}`} onClick={() => setPicking(!picking)} aria-expanded={picking}>
+          Other…
+        </button>
+      </div>
+      {picking && (
+        <input
+          type="datetime-local"
+          class="input setoff-input"
+          aria-label="Date and time you would set off"
+          value={toLocalInput(new Date(chosen ?? usual))}
+          min={toLocalInput(now)}
+          onInput={(e) => {
+            const t = new Date((e.target as HTMLInputElement).value);
+            if (!isNaN(t.getTime())) onChange(t.toISOString());
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 /** How much of a walk is beside water, in woods and so on, as one line. */
 export function sceneryLine(route: RouteResult, units: Units, min = 0.06): string[] {
   const sc = route.scenic;
@@ -209,7 +313,7 @@ export function sceneryLine(route: RouteResult, units: Units, min = 0.06): strin
   return lines;
 }
 
-export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave, kept, onKeepMap, onShare, done }: Props) {
+export function RouteDetail({ route, colour, units, paceKmh, depart: usual, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave, kept, onKeepMap, onShare, done }: Props) {
   const oneWay = route.shape === 'linear';
   const custom = route.shape === 'custom';
   const customOneWay = custom && Math.hypot(route.start.lat - route.end.lat, route.start.lon - route.end.lon) > 0.002;
@@ -217,6 +321,9 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
   // A circuit can be walked either way round; the one suggested is only the app's best guess.
   const circuit = route.shape === 'loop' || route.shape === 'lollipop';
   const [turned, setTurned] = useState(false);
+  // When the walker means to go, if not at the time the walk was found for.
+  const [when, setWhen] = useState<string | null>(null);
+  const depart = when ?? usual;
   const [outInfo, setOutInfo] = useState<TransitInfo | null | undefined>(undefined);
   const [customInfo, setCustomInfo] = useState<TransitInfo | null | undefined>(undefined);
   const [loading, setLoading] = useState(false);
@@ -227,15 +334,16 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
   useEffect(() => {
     setRideFirst(false);
     setTurned(false);
+    setWhen(null);
     setOutInfo(undefined);
     setCustomInfo(undefined);
   }, [route.id]);
 
   const finish = new Date(Date.parse(depart) + shown.minutes * 60000).toISOString();
 
-  const chooseRideFirst = async (on: boolean) => {
+  const chooseRideFirst = async (on: boolean, afresh = false) => {
     setRideFirst(on);
-    if (on && outInfo === undefined) {
+    if (on && (afresh || outInfo === undefined)) {
       setLoading(true);
       try {
         setOutInfo(await call('transit', { from: route.start, to: route.end, when: depart }));
@@ -256,11 +364,20 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
     setLoading(false);
   };
 
-  // A saved one-way walk has no timetable stored with it: read today's.
-  const needsBack = oneWay && route.transit === undefined;
+  // The timetable found with the walk is for the day it was searched for. A saved one-way walk has
+  // none stored with it, and another day has another timetable: read the one for the day in hand.
+  const day = ukDayOf(new Date(finish));
+  const needsBack = oneWay && (!route.transit || route.transit.day !== day);
   useEffect(() => {
+    setCustomInfo(undefined);
     if (needsBack) void findRideBack();
-  }, [route.id]);
+  }, [route.id, day]);
+  // Riding out first, the ride out is on the new day too. (Not when it is the walk that has changed.)
+  const dayOf = useRef(route.id);
+  useEffect(() => {
+    if (dayOf.current === route.id && rideFirst) void chooseRideFirst(true, true);
+    dayOf.current = route.id;
+  }, [route.id, day]);
 
   const L = shown.length || 1;
   const light = daylight(shown.start, depart, shown.minutes);
@@ -301,6 +418,13 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
           <span>off-road</span>
         </div>
       </div>
+
+      {route.why && (
+        <div class="why">
+          <h3>Why this walk?</h3>
+          <p>{route.why}</p>
+        </div>
+      )}
 
       {done && <DoneBefore d={done} />}
       <div class="actions actions-two">
@@ -356,6 +480,12 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
           Sunset is at {fmtClock(light.sunset)} and you would finish about {fmtClock(finish)}: not much daylight to spare.
         </div>
       )}
+
+      <SetOff usual={usual} chosen={when} onChange={setWhen} />
+
+      <LeadPhoto route={route} />
+
+      <Weather route={shown} depart={depart} units={units} />
 
       {oneWay && (
         <section>
@@ -417,6 +547,15 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
           {shown.byKind.lane > 0 && <li><span class="key k-lane" /> Quiet lanes and streets {fmtDist(shown.byKind.lane, units)}</li>}
           {shown.byKind.road > 0 && <li><span class="key k-road" /> Busier roads {fmtDist(shown.byKind.road, units)}</li>}
         </ul>
+        {inScotland(shown.start) && (
+          <div class="muted small">
+            In Scotland you may walk on most land, path or no path, as long as you do it responsibly (the{' '}
+            <a href="https://www.outdooraccess-scotland.scot" target="_blank" rel="noopener noreferrer">
+              Scottish Outdoor Access Code
+            </a>
+            ).
+          </div>
+        )}
         {shown.repeated / L > 0.08 && (
           <div class="muted small">{fmtDist(shown.repeated, units)} is walked twice (out and back along the same path).</div>
         )}

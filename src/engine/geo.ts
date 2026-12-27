@@ -140,6 +140,32 @@ export function inBritishIsles(p: LatLon): boolean {
 }
 
 /**
+ * Scotland, roughly: the border from the Solway to the Tweed to within a mile or two, and the
+ * sea round the rest (lon, lat). Enough to know which law of access applies to a path.
+ */
+const SCOTLAND: [number, number][] = [
+  [-3.055, 54.99], [-3.0, 55.05], [-2.95, 55.07], [-2.82, 55.14], [-2.66, 55.22], [-2.58, 55.28], [-2.478, 55.354],
+  [-2.23, 55.43], [-2.17, 55.47], [-2.21, 55.52], [-2.25, 55.57], [-2.32, 55.64], [-2.25, 55.65], [-2.16, 55.72],
+  [-2.1, 55.77], [-2.03, 55.81], [0.5, 55.81], [0.5, 61.2], [-9.5, 61.2], [-9.5, 55.55], [-6.0, 55.55], [-6.0, 55.2],
+  [-5.33, 54.55], [-4.3, 54.58], [-3.75, 54.72], [-3.5, 54.85], [-3.22, 54.965],
+];
+
+/**
+ * Whether a point is in Scotland, where the Land Reform Act gives a right of responsible access
+ * to most land: a path there needs no recorded right of way to be walked.
+ */
+export function inScotland(p: LatLon): boolean {
+  if (p.lat < 54.55 || p.lat > 61.2) return false;
+  let inside = false;
+  for (let i = 0, j = SCOTLAND.length - 1; i < SCOTLAND.length; j = i++) {
+    const [xi, yi] = SCOTLAND[i];
+    const [xj, yj] = SCOTLAND[j];
+    if (yi > p.lat !== yj > p.lat && p.lon < ((xj - xi) * (p.lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
  * Project point P onto segment AB (flat-earth). Returns the parameter t in 0..1,
  * the projected point and its distance from P in metres.
  */

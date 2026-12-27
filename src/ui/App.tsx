@@ -10,6 +10,7 @@ import { RouteDetail } from './components/RouteDetail';
 import { DoneList, FinishSheet } from './components/Walked';
 import { addDone, doneBefore, finish, loadDone, removeDone, storeTrack, updateDone, type DoneWalk, type Track } from './done';
 import { fmtDist } from './format';
+import { accessLand } from './access';
 import { download, trackGpx } from './gpx';
 import { readGpx, readShareLink, shareLink, type SharedWalk } from './share';
 import { describePoint } from './geocode';
@@ -71,6 +72,8 @@ export function App() {
   const planSeq = useRef(0);
   const trailSeq = useRef(0);
   const trailTimer = useRef<number | undefined>(undefined);
+  const accessSeq = useRef(0);
+  const accessTimer = useRef<number | undefined>(undefined);
 
   const update = (patch: Partial<Settings>) =>
     setSettings((s) => {
@@ -107,11 +110,15 @@ export function App() {
           setSheet((sz) => (sz === 'peek' ? 'half' : sz));
         }
       },
-      onMove: (bbox, zoom) => loadTrails(bbox, zoom),
+      onMove: (bbox, zoom) => {
+        loadTrails(bbox, zoom);
+        loadAccess(bbox, zoom);
+      },
       onWaypointDrag: (i, p) => setWaypoints((w) => w.map((x, j) => (j === i ? p : x))),
     });
     mv.setTrailsVisible(s.showTrails);
     mv.setWaymarkedVisible(s.showWaymarked);
+    mv.setAccessVisible(s.showAccess);
     mapRef.current = mv;
     mv.padding = panelPadding('half', false);
     // With no starting point yet, frame Great Britain in the part of the map the panel leaves visible.
@@ -154,6 +161,21 @@ export function App() {
     }, 900);
   };
 
+  /** Load England's open access land for what the map is showing, when that layer is on. */
+  const loadAccess = (bbox: BBox, zoom: number) => {
+    window.clearTimeout(accessTimer.current);
+    if (!live.current.settings.showAccess || zoom < 10) return;
+    accessTimer.current = window.setTimeout(async () => {
+      const seq = ++accessSeq.current;
+      try {
+        const data = await accessLand(bbox, zoom);
+        if (seq === accessSeq.current) mapRef.current?.setAccess(data);
+      } catch {
+        if (seq === accessSeq.current) flash('Access land could not be loaded just now');
+      }
+    }, 700);
+  };
+
   /* ---------- keep the map in step with state ---------- */
   useEffect(() => {
     mapRef.current?.setBase(settings.base);
@@ -162,6 +184,15 @@ export function App() {
     mapRef.current?.setTrailsVisible(settings.showTrails);
     mapRef.current?.setWaymarkedVisible(settings.showWaymarked);
   }, [settings.showTrails, settings.showWaymarked]);
+  useEffect(() => {
+    const mv = mapRef.current;
+    if (!mv) return;
+    mv.setAccessVisible(settings.showAccess);
+    if (settings.showAccess) {
+      const v = mv.view();
+      loadAccess(v.bbox, v.zoom);
+    }
+  }, [settings.showAccess]);
 
   // Each walk keeps the colour it was first shown in, even when more walks arrive and the list reorders.
   for (const r of find.routes) if (!colours.current.has(r.id)) colours.current.set(r.id, colours.current.size);
@@ -254,6 +285,8 @@ export function App() {
           depart: departIso,
           stop: settings.stop,
           hills: settings.hills,
+          likes: settings.likes,
+          dog: settings.dog,
         },
         (message) => {
           if (seq === searchSeq.current) setFind((f) => ({ ...f, message }));
@@ -519,12 +552,17 @@ export function App() {
             />{' '}
             Long-distance trails (zoomed out)
           </label>
+          <label class="radio">
+            <input type="checkbox" checked={settings.showAccess} onChange={(e) => update({ showAccess: (e.target as HTMLInputElement).checked })} /> Open
+            access land (England)
+          </label>
           <ul class="legend legend-map">
             <li><span class="lk lk-footpath" /> Public footpath</li>
             <li><span class="lk lk-bridleway" /> Bridleway or byway</li>
             <li><span class="lk lk-path" /> Other path</li>
             <li><span class="lk lk-track" /> Track</li>
             <li><span class="lk lk-named" /> Waymarked trail</li>
+            {settings.showAccess && <li><span class="lk lk-access" /> Open access land: walk anywhere on it</li>}
           </ul>
           <button class="btn btn-quiet" onClick={() => setLayersOpen(false)}>
             Done

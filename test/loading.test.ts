@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Elevation } from '../src/engine/elevation';
 import { tileKey, tilesForBBox, type Tile } from '../src/engine/geo';
 import { blocksOf, OverpassClient, splitIntoTiles, TILE_ZOOM, TileStore, type FetchLike } from '../src/engine/osm';
-import { loopBox, Planner } from '../src/engine/planner';
+import { likedBy, loopBox, Planner, type Like, type RouteResult } from '../src/engine/planner';
 import type { KV } from '../src/engine/types';
 import { loadArea } from './helpers';
 
@@ -203,6 +203,36 @@ describe('a search', () => {
     );
     expect(early).toBe(0);
     expect(res.routes.length).toBeGreaterThan(1);
+  });
+
+  it('offers a car park only when the start is somewhere a walk cannot begin', async () => {
+    const planner = offlinePlanner(() => undefined);
+    // The middle of Keswick is on a street: nothing to suggest. Asked without the condition, there are car parks about.
+    expect(await planner.startsNear(start, 2000, true)).toEqual([]);
+    expect((await planner.startsNear(start)).length).toBeGreaterThan(0);
+    // The top of Latrigg is a mile from any road.
+    const fromSummit = await planner.startsNear({ lat: 54.6119, lon: -3.1178 }, 2000, true);
+    expect(fromSummit.length).toBeGreaterThan(0);
+    expect(fromSummit.some((s) => s.kind === 'parking')).toBe(true);
+  });
+
+  it('puts walks with more of what was asked for first', async () => {
+    const planner = offlinePlanner(() => undefined);
+    const ask = (likes: Like[]) =>
+      planner.suggest({ start, target: { kind: 'distance', meters: 8000 }, loops: true, linear: false, paceKmh: 4.5, depart: '2027-06-05T09:00:00Z', likes });
+    const mean = (rs: RouteResult[], f: (r: RouteResult) => number) => rs.reduce((a, r) => a + f(r), 0) / rs.length;
+    const top = (r: RouteResult) => likedBy('summit', { stats: { length: r.length, scenic: r.scenic! }, highlights: r.highlights });
+    const plain = await ask([]);
+    const summit = await ask(['summit']);
+    expect(summit.routes.length).toBeGreaterThan(1);
+    expect(top(summit.routes[0])).toBeGreaterThan(0.5);
+    expect(mean(summit.routes, top)).toBeGreaterThan(mean(plain.routes, top));
+    // Nothing is said when the wish was met.
+    expect(summit.notes.join(' ')).not.toMatch(/summit/);
+    // A wish that cannot be met is owned up to. (This map extract was saved without its lakes and rivers.)
+    const water = await ask(['water']);
+    expect(water.routes.length).toBeGreaterThan(1);
+    expect(water.notes.join(' ')).toMatch(/No walk of this length from here spends much of its length beside water/);
   });
 
   it('warming up fetches exactly the tiles the search then uses', async () => {

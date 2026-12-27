@@ -26,8 +26,8 @@ export interface Methods {
   trace: { args: { line: number[]; paceKmh: number; title?: string; shape?: string }; result: RouteResult };
   transit: { args: { from: LatLon; to: LatLon; when: string }; result: TransitInfo };
   trails: { args: { bbox: BBox }; result: TrailsGeoJSON };
-  /** Car parks and stations near a point. */
-  starts: { args: { near: LatLon }; result: StartPoint[] };
+  /** Car parks and stations near a point; with `remote`, only if the point itself is away from any road. */
+  starts: { args: { near: LatLon; remote?: boolean }; result: StartPoint[] };
   /** Start downloading the paths a search from here would need. */
   warm: { args: { start: LatLon; meters: number }; result: void };
 }

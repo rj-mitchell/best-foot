@@ -1,4 +1,5 @@
 /** The map: base layers, the trail overlay, and drawing of routes and markers. */
+import { NO_ACCESS_LAND, type AccessLand } from './access';
 import {
   AttributionControl,
   Map as MlMap,
@@ -78,6 +79,8 @@ export class MapView {
   private trails: TrailsGeoJSON | typeof EMPTY = EMPTY;
   private showTrails = true;
   private showWaymarked = true;
+  private showAccess = false;
+  private access: AccessLand = NO_ACCESS_LAND;
   private routes: { route: RouteResult; colour: string }[] = [];
   private selected: string | null = null;
   private markers: Marker[] = [];
@@ -155,6 +158,16 @@ export class MapView {
       attribution: 'Trail overlay: <a href="https://hiking.waymarkedtrails.org" target="_blank" rel="noopener">Waymarked Trails</a> (CC-BY-SA)',
     });
     map.addLayer({ id: 'waymarked', type: 'raster', source: 'waymarked', maxzoom: 12.5, paint: { 'raster-opacity': 0.85 }, layout: { visibility: this.showWaymarked ? 'visible' : 'none' } });
+
+    // Open access land, as a wash of colour under the paths.
+    map.addSource('access', {
+      type: 'geojson',
+      data: this.access as never,
+      attribution: 'Access land: © Natural England, contains OS data © Crown copyright',
+    });
+    const seen = { visibility: this.showAccess ? ('visible' as const) : ('none' as const) };
+    map.addLayer({ id: 'access-fill', type: 'fill', source: 'access', minzoom: 10, layout: seen, paint: { 'fill-color': '#f0a500', 'fill-opacity': 0.2 } });
+    map.addLayer({ id: 'access-edge', type: 'line', source: 'access', minzoom: 10, layout: seen, paint: { 'line-color': '#c98500', 'line-opacity': 0.55, 'line-width': 1 } });
 
     map.addSource('trails', { type: 'geojson', data: this.trails as never });
     const vis = { visibility: this.showTrails ? ('visible' as const) : ('none' as const) };
@@ -285,6 +298,23 @@ export class MapView {
   setWaymarkedVisible(show: boolean): void {
     this.showWaymarked = show;
     if (this.ready && this.map.getLayer('waymarked')) this.map.setLayoutProperty('waymarked', 'visibility', show ? 'visible' : 'none');
+  }
+
+  setAccessVisible(show: boolean): void {
+    this.showAccess = show;
+    if (!this.ready) return;
+    for (const id of ['access-fill', 'access-edge']) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', show ? 'visible' : 'none');
+  }
+
+  setAccess(data: AccessLand): void {
+    this.access = data;
+    (this.map.getSource('access') as GeoJSONSource | undefined)?.setData(data as never);
+  }
+
+  /** What is showing now: for an overlay switched on without the map having moved. */
+  view(): { bbox: BBox; zoom: number } {
+    const b = this.map.getBounds();
+    return { bbox: { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() }, zoom: this.map.getZoom() };
   }
 
   setTrails(data: TrailsGeoJSON): void {

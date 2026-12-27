@@ -228,9 +228,21 @@ export interface Article {
   /** Where to read the rest. */
   url: string;
   source: 'Wikipedia' | 'Wikidata';
+  /** A photograph of the place, from Wikimedia Commons. */
+  image?: Photo;
 }
 
-const STORE = 'trails.about.v1';
+export interface Photo {
+  src: string;
+  w: number;
+  h: number;
+  /** Its page on Wikimedia Commons, which says who took it and on what terms it may be used. */
+  page: string;
+  /** "Jane Smith, CC BY-SA 4.0", when that could be read. */
+  credit?: string;
+}
+
+const STORE = 'trails.about.v2';
 const KEEP = 200;
 type Stored = Record<string, { a: Article | null; t: number }>;
 let store: Stored | null = null;
@@ -240,6 +252,8 @@ function load(): Stored {
   if (store) return store;
   try {
     store = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Stored;
+    // What was kept before photographs were.
+    localStorage.removeItem('trails.about.v1');
   } catch {
     store = {};
   }
@@ -290,11 +304,74 @@ function trim(text: string, max = 700): string {
   return stop > max * 0.5 ? cut.slice(0, stop + 1) : `${cut.slice(0, cut.lastIndexOf(' '))}…`;
 }
 
+/** Plain words from the scrap of HTML that Commons keeps an author's name in. */
+const plain = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** When asking for credits was last refused: they are let be for a while, without holding up the articles. */
+let creditRestUntil = 0;
+
+/** Who took a photograph on Commons and under what licence, if it can be found out. Never throws. */
+async function creditOf(file: string): Promise<string | undefined> {
+  if (Date.now() < creditRestUntil) return undefined;
+  try {
+    const res = await fetch(
+      `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(`File:${file}`)}&prop=imageinfo&iiprop=extmetadata&iiextmetadatafilter=Artist%7CLicenseShortName&format=json&origin=*`,
+      { headers: { Accept: 'application/json' } },
+    );
+    if (!res.ok) {
+      if (res.status === 429) creditRestUntil = Date.now() + 5 * 60000;
+      return undefined;
+    }
+    const j = await res.json();
+    const meta = (Object.values(j?.query?.pages ?? {})[0] as any)?.imageinfo?.[0]?.extmetadata;
+    const who = plain(String(meta?.Artist?.value ?? ''));
+    const terms = plain(String(meta?.LicenseShortName?.value ?? ''));
+    const parts = [who.length > 60 ? `${who.slice(0, 57)}…` : who, terms].filter(Boolean);
+    return parts.length ? parts.join(', ') : undefined;
+  } catch {
+    creditRestUntil = Date.now() + 60000;
+    return undefined;
+  }
+}
+
+/**
+ * The picture Wikipedia shows for an article, at a size for a phone. Only
+ * pictures held on Wikimedia Commons, which are free to reuse with credit.
+ */
+async function photoOf(thumb: { source?: string; width?: number; height?: number } | undefined, full: { width?: number } | undefined): Promise<Photo | undefined> {
+  const m = thumb?.source?.match(/^(https:\/\/[a-z.]+\.wikimedia\.org\/wikipedia\/commons\/thumb\/[0-9a-f]\/[0-9a-f]{2}\/([^/]+)\/)(\d+)(px-[^?]+)/);
+  if (!m || !thumb?.width || !thumb.height) return undefined;
+  // Commons makes pictures in set widths only: 500 is the one for a phone held upright.
+  const wide = (full?.width ?? 0) >= 500 ? 500 : Number(m[3]);
+  let file: string;
+  try {
+    file = decodeURIComponent(m[2]);
+  } catch {
+    return undefined;
+  }
+  return {
+    src: `${m[1]}${wide}${m[4]}`,
+    w: wide,
+    h: Math.round((thumb.height * wide) / thumb.width),
+    page: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(file)}`,
+    credit: await creditOf(file.replace(/_/g, ' ')),
+  };
+}
+
 async function summary(lang: string, title: string): Promise<Article | null> {
   const j = await getJson(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}?redirect=true`);
   if (!j || j.type === 'disambiguation' || !j.extract) return null;
   const url = j.content_urls?.mobile?.page ?? j.content_urls?.desktop?.page ?? `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
-  return { text: trim(j.extract), url, source: 'Wikipedia' };
+  const image = await photoOf(j.thumbnail, j.originalimage);
+  return { text: trim(j.extract), url, source: 'Wikipedia', ...(image ? { image } : {}) };
 }
 
 const squash = (s: string) =>

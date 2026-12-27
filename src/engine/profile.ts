@@ -83,7 +83,7 @@ function noSidewalk(t: Record<string, string>): boolean {
  */
 export const PAID = 6;
 
-export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: boolean, builtUp = false): WayClass | null {
+export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: boolean, builtUp = false, roam = false): WayClass | null {
   const hw = (tags.highway ?? '').replace(/_link$/, '');
   const foot = tags.foot;
   const access = tags.access;
@@ -108,7 +108,11 @@ export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: bool
   const sac = tags.sac_scale ?? '';
   if (sac === 'demanding_alpine_hiking' || sac === 'difficult_alpine_hiking') return null;
 
-  const rightOfWay = footAllowed || access === 'yes' || access === 'permissive';
+  // In Scotland (`roam`) there is a right of responsible access to most land, so a path or a
+  // track needs nobody to have recorded a right of way: one not marked private is as good as a
+  // public footpath is in England. (Not drives and yards: the right stops at people's houses.)
+  const free = roam && /^(path|footway|bridleway|pedestrian|steps|cycleway|track)$/.test(hw);
+  const rightOfWay = footAllowed || access === 'yes' || access === 'permissive' || free;
   const known = rightOfWay || onWaymarkedRoute;
   let kind: Kind;
   let factor: number;

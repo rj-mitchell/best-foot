@@ -77,7 +77,7 @@ const handlers: {
   transit: (args) => planner.transit(args.from, args.to, args.when),
   trails: async (args) => trailsGeoJSON(await planner.loadTiles(args.bbox)),
   warm: (args) => planner.warm(args.start, args.meters),
-  starts: (args) => planner.startsNear(args.near),
+  starts: (args) => planner.startsNear(args.near, 2000, !!args.remote),
 };
 
 self.onmessage = async (ev: MessageEvent<Request>) => {

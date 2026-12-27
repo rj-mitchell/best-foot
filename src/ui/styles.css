@@ -732,3 +732,33 @@ a { color: var(--green-dark); }
   text-align: left;
 }
 .start-chip:hover { background: var(--green-tint); }
+
+/* The forecast for a walk */
+.wx { display: flex; gap: 10px; align-items: flex-start; }
+.wx-symbol { font-size: 30px; line-height: 1.1; }
+.wx-strip { list-style: none; display: flex; gap: 2px; margin: 10px 0 6px; padding: 0; }
+.wx-strip li { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; padding: 6px 0; background: var(--bg-soft, rgba(0, 0, 0, 0.04)); border-radius: 8px; }
+.wx-rain { font-size: 11px; color: #2a6fa8; white-space: nowrap; }
+.wx-none { color: var(--muted, #7a857e); }
+.wx-top { margin: 4px 0; }
+
+/* Photographs of places */
+.photo { margin: 6px 0 8px; }
+.photo img { display: block; width: 100%; height: auto; max-height: 240px; object-fit: cover; border-radius: 10px; background: var(--line); }
+.photo figcaption { font-size: 11.5px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-lead { margin: 12px 0 4px; }
+.photo-lead img { max-height: 200px; }
+
+/* When the walk would be done */
+.setoff { margin: 14px 0 4px; }
+.setoff-head { margin-bottom: 6px; }
+.setoff-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { font: inherit; font-size: 14px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+.pill.on { border-color: var(--green); background: var(--green-tint); font-weight: 600; }
+.setoff-input { margin-top: 8px; }
+.lk-access { height: 12px; border: 1px solid rgba(201, 133, 0, 0.6); background: rgba(240, 165, 0, 0.25); }
+
+/* Why this walk? */
+.why { margin: 12px 0 2px; }
+.why h3 { margin: 0 0 4px; }
+.why p { margin: 0; line-height: 1.45; }

@@ -1,0 +1,86 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import type { RouteResult } from '../../engine/planner';
+import { cumulative, pointAt } from '../follow';
+import { fmtClock, type Units } from '../format';
+import { forecast, highPoint, outlook, symbolOf, topLine, type Hour } from '../weather';
+
+/** The forecast for the hours the walk would take, and for its highest point if that is well above the start. */
+export function Weather({ route, depart, units }: { route: RouteResult; depart: string; units: Units }) {
+  const [low, setLow] = useState<Hour[] | null | undefined>(undefined);
+  const [high, setHigh] = useState<Hour[] | null>(null);
+  const top = useMemo(() => highPoint(route.profile), [route.id]);
+  // Asked again when the hour changes, not with every tick of the clock.
+  const hour = Math.floor(Date.parse(depart) / 3600000);
+
+  useEffect(() => {
+    let live = true;
+    setLow(undefined);
+    setHigh(null);
+    forecast(route.start, route.profile?.ele[0])
+      .then((h) => live && setLow(h))
+      .catch(() => live && setLow(null));
+    if (top) {
+      const cum = cumulative(route.coords);
+      const where = pointAt(route.coords, cum, (top.dist * cum[cum.length - 1]) / (route.length || 1));
+      forecast(where, top.ele)
+        .then((h) => live && setHigh(h))
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+  }, [route.id, hour]);
+
+  if (low === undefined) return null;
+  const start = Date.parse(depart);
+  const o = low && outlook(low, start, route.minutes);
+  if (!o) {
+    return low === null ? (
+      <section>
+        <h3>Weather</h3>
+        <div class="muted small">The forecast needs a connection.</div>
+      </section>
+    ) : null;
+  }
+  const up = high && top ? outlook(high, start, route.minutes) : null;
+  // A long walk has more hours than fit across a phone: show every other one.
+  const step = Math.ceil(o.hours.length / 8);
+  const cells = o.hours.filter((_, i) => i % step === 0);
+  return (
+    <section>
+      <h3>Weather</h3>
+      <div class="wx">
+        <span class="wx-symbol" aria-hidden="true">
+          {o.symbol}
+        </span>
+        <div>
+          <div>{o.line}</div>
+          <div>{o.wet}</div>
+        </div>
+      </div>
+      {cells.length > 1 && (
+        <ol class="wx-strip" aria-label="Hour by hour">
+          {cells.map((h) => (
+            <li key={h.t}>
+              <span class="muted">{fmtClock(new Date(h.t)).slice(0, 2)}</span>
+              <span aria-hidden="true">{symbolOf(h)}</span>
+              <b>{Math.round(h.temp)}°</b>
+              <span class={`wx-rain ${h.rain / h.span >= 0.15 ? '' : 'wx-none'}`}>{h.rain / h.span >= 0.15 ? `${(h.rain / h.span).toFixed(h.rain / h.span < 1 ? 1 : 0)} mm` : '–'}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {up && top && up.coldest < o.coldest - 1 && <div class="small wx-top">{topLine(up, top.ele, units)}</div>}
+      {o.warn && <div class="warn">{o.warn}</div>}
+      {up?.warn && up.warn !== o.warn && !o.warn && <div class="warn">Higher up: {up.warn}</div>}
+      <div class="muted small">
+        Forecast for {fmtClock(depart)} to {fmtClock(new Date(start + route.minutes * 60000))}
+        {o.coarse ? ', in broad terms this far ahead' : ''}, from{' '}
+        <a href="https://www.met.no/en" target="_blank" rel="noopener noreferrer">
+          MET Norway
+        </a>
+        .
+      </div>
+    </section>
+  );
+}

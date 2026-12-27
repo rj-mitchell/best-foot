@@ -22,7 +22,7 @@ export function StartPicker({ start, near, units, onPick, onClear }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
-  /** Car parks and stations near the chosen start: where a walk more likely begins than at a summit or village centre. */
+  /** Car parks and stations near the chosen start, when the start itself is somewhere a walk cannot begin (a summit, a lake). */
   const [nearby, setNearby] = useState<StartPoint[]>([]);
   const startLat = start?.lat;
   const startLon = start?.lon;
@@ -30,8 +30,10 @@ export function StartPicker({ start, near, units, onPick, onClear }: Props) {
   useEffect(() => {
     setNearby([]);
     if (startLat == null || startLon == null || !inBritishIsles({ lat: startLat, lon: startLon })) return;
+    // Wherever the walker is standing, they got there.
+    if (start?.label.startsWith('My location')) return;
     let stale = false;
-    call('starts', { near: { lat: startLat, lon: startLon } })
+    call('starts', { near: { lat: startLat, lon: startLon }, remote: true })
       .then((found) => {
         if (!stale) setNearby(found.filter((f) => f.distance > 80));
       })
@@ -101,7 +103,7 @@ export function StartPicker({ start, near, units, onPick, onClear }: Props) {
         </div>
         {nearby.length > 0 && (
           <div class="start-nearby">
-            <span class="muted small">Or start from a car park or station nearby:</span>
+            <span class="muted small">That spot is away from any road. Start from a car park or station nearby instead?</span>
             <div class="start-chips">
               {nearby.map((n) => (
                 <button

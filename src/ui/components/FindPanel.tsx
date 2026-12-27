@@ -1,8 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import type { LatLon } from '../../engine/geo';
-import type { HillWish, RouteResult, StopWish } from '../../engine/planner';
-import { fmtClimb, fmtDist, fmtDuration, type Units } from '../format';
+import type { HillWish, Like, RouteResult, StopWish } from '../../engine/planner';
+import { fmtClimb, fmtDist, fmtDuration, toLocalInput, type Units } from '../format';
 import { PACES, type Settings } from '../state';
 import type { SavedWalk } from '../saved';
 import { RouteCard } from './RouteCard';
@@ -46,6 +46,19 @@ const STOPS: [StopWish, string][] = [
   ['pub', 'Pub'],
   ['cafe', 'Café'],
   ['either', 'Either'],
+];
+
+/** Nine tomorrow morning, as a datetime input has it. */
+const tomorrowMorning = (): string => {
+  const now = new Date();
+  return toLocalInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0));
+};
+
+const LIKES: [Like, string][] = [
+  ['water', 'By water'],
+  ['summit', 'A summit'],
+  ['woods', 'Woodland'],
+  ['history', 'History'],
 ];
 
 export function FindPanel({ settings: s, update, depart, setDepart, find, selected, colourOf, near, searchDepart, saved, last, onOpenSaved, after, onSearch, onEdit, onSelect, onOpen }: Props) {
@@ -171,8 +184,52 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
         <div class="muted small seg-note">Walks will be planned to pass {s.stop === 'pub' ? 'a pub' : s.stop === 'cafe' ? 'a café' : 'a pub, café or restaurant'} partway round.</div>
       )}
 
+      <h2 class="panel-title">Setting off</h2>
+      <div class="segmented" role="group" aria-label="When you would set off">
+        <button class={!depart ? 'on' : ''} onClick={() => setDepart('')} aria-pressed={!depart}>
+          Now
+        </button>
+        <button class={depart ? 'on' : ''} onClick={() => !depart && setDepart(tomorrowMorning())} aria-pressed={!!depart}>
+          Another time
+        </button>
+      </div>
+      {depart && (
+        <input
+          type="datetime-local"
+          class="input setoff-input"
+          aria-label="Date and time you would set off"
+          value={depart}
+          min={toLocalInput(new Date())}
+          onInput={(e) => setDepart((e.target as HTMLInputElement).value)}
+        />
+      )}
+      <div class="muted small seg-note">For the forecast, the daylight, what will be open, and bus and train times. You can change it on each walk.</div>
+
+      <h2 class="panel-title">Anything in particular?</h2>
+      <div class="chips">
+        {LIKES.map(([id, label]) => {
+          const on = s.likes.includes(id);
+          return (
+            <label key={id} class={`chip ${on ? 'on' : ''}`}>
+              <input type="checkbox" checked={on} onChange={() => update({ likes: on ? s.likes.filter((l) => l !== id) : [...s.likes, id] })} />
+              {label}
+            </label>
+          );
+        })}
+        <label class={`chip ${s.dog ? 'on' : ''}`}>
+          <input type="checkbox" checked={s.dog} onChange={(e) => update({ dog: (e.target as HTMLInputElement).checked })} />
+          Dog with me
+        </label>
+      </div>
+      {(s.likes.length > 0 || s.dog) && (
+        <div class="muted small seg-note">
+          {s.likes.length > 0 ? 'Walks with more of what you picked come first. ' : ''}
+          {s.dog ? 'Stops that say no dogs are left out, and ones that welcome them preferred.' : ''}
+        </div>
+      )}
+
       <details class="options" open={optionsOpen} onToggle={(e) => setOptionsOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary>Hills, setting off, pace and units</summary>
+        <summary>Hills, pace and units</summary>
         <label class="field">
           <span>Hills</span>
           <select class="input" value={s.hills} onChange={(e) => update({ hills: (e.target as HTMLSelectElement).value as HillWish })}>
@@ -181,11 +238,6 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
             <option value="hilly">Hillier walks</option>
           </select>
         </label>
-        <label class="field">
-          <span>Setting off</span>
-          <input type="datetime-local" class="input" value={depart} onInput={(e) => setDepart((e.target as HTMLInputElement).value)} />
-        </label>
-        <div class="muted small">Used to read the right day's bus and train times. Leave blank for now.</div>
         <label class="field">
           <span>Pace</span>
           <select class="input" value={String(s.paceKmh)} onChange={(e) => update({ paceKmh: parseFloat((e.target as HTMLSelectElement).value) })}>

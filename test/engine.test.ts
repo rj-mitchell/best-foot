@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bearing, fastDist, haversine, projectOnSegment, tileBBox, tilesForBBox } from '../src/engine/geo';
+import { bearing, fastDist, haversine, inScotland, projectOnSegment, tileBBox, tilesForBBox } from '../src/engine/geo';
 import { resample, walkingMinutes } from '../src/engine/elevation';
 import { buildQuery, parseOverpass, splitIntoTiles } from '../src/engine/osm';
 import { classifyWay } from '../src/engine/profile';
@@ -309,5 +309,28 @@ describe('following a route', () => {
     expect(gpx).toContain('<trkpt lat="54.003600" lon="-3.000000"/>');
     expect(gpx).toContain('Test &#38; &#60;walk&#62;');
     expect(gpx.match(/<trkpt/g)).toHaveLength(5);
+  });
+});
+
+describe('Scotland', () => {
+  it('is told from England, Northern Ireland and the Isle of Man', () => {
+    const at = (lat: number, lon: number) => inScotland({ lat, lon });
+    // Edinburgh, Gretna, Stranraer, Campbeltown, Port Ellen on Islay, Kirk Yetholm, Lerwick.
+    for (const [lat, lon] of [[55.95, -3.19], [55.0, -3.07], [54.9, -5.03], [55.42, -5.6], [55.63, -6.19], [55.547, -2.275], [60.15, -1.15]])
+      expect(at(lat, lon), `${lat},${lon}`).toBe(true);
+    // Berwick, Carlisle, Kielder, Wooler, Belfast, Rathlin Island, Douglas, Keswick.
+    for (const [lat, lon] of [[55.77, -2.0], [54.89, -2.93], [55.234, -2.581], [55.547, -2.01], [54.6, -5.93], [55.29, -6.2], [54.15, -4.48], [54.6, -3.14]])
+      expect(at(lat, lon), `${lat},${lon}`).toBe(false);
+  });
+
+  it('needs no recorded right of way for a path or a track', () => {
+    const track = { highway: 'track' };
+    expect(classifyWay(track, false)!.unverified).toBe(true);
+    expect(classifyWay(track, false, false, true)!.unverified).toBe(false);
+    expect(classifyWay(track, false, false, true)!.rightOfWay).toBe(true);
+    expect(classifyWay({ highway: 'path' }, false, false, true)!.factor).toBe(classifyWay({ highway: 'path', designation: 'public_footpath' }, false)!.factor);
+    // Private is still private, and a drive is still somebody's drive.
+    expect(classifyWay({ highway: 'track', access: 'private' }, false, false, true)).toBeNull();
+    expect(classifyWay({ highway: 'service' }, false, false, true)!.unverified).toBe(true);
   });
 });

@@ -1,0 +1,217 @@
+/**
+ * The forecast for the hours a walk would take, from MET Norway's open
+ * forecast (api.met.no): free, no key, and it covers Britain and Ireland.
+ *
+ * It is asked for a place rounded to about a kilometre, which is all the
+ * weather needs and all it gets told about where the walk is.
+ */
+import type { LatLon } from '../engine/geo';
+import type { Units } from './format';
+
+export interface Hour {
+  /** When the period starts (ms). */
+  t: number;
+  /** Hours it covers: 1 for the next couple of days, 6 further ahead. */
+  span: number;
+  /** Degrees Celsius. */
+  temp: number;
+  /** What it feels like in the wind. */
+  feels: number;
+  /** Wind speed in metres a second, and the compass bearing it blows from. */
+  wind: number;
+  from: number;
+  /** Millimetres of rain (or its equivalent in snow) over the period. */
+  rain: number;
+  /** MET Norway's name for the weather, without its day or night ending: "lightrain", "partlycloudy". */
+  sym: string;
+  night: boolean;
+}
+
+/** Wind chill (the usual North American and UK formula), for when the forecast gives none. */
+function chill(temp: number, wind: number): number {
+  const v = wind * 3.6;
+  if (temp > 10 || v < 4.8) return temp;
+  const p = Math.pow(v, 0.16);
+  return 13.12 + 0.6215 * temp - 11.37 * p + 0.3965 * temp * p;
+}
+
+/** The periods of a MET Norway "locationforecast" reply. */
+export function readForecast(json: any): Hour[] {
+  const out: Hour[] = [];
+  for (const e of (json?.properties?.timeseries ?? []) as any[]) {
+    const now = e?.data?.instant?.details;
+    const next = e?.data?.next_1_hours ?? e?.data?.next_6_hours;
+    const t = Date.parse(e?.time);
+    if (!now || !next || isNaN(t) || typeof now.air_temperature !== 'number') continue;
+    const wind = Number(now.wind_speed) || 0;
+    const code = String(next.summary?.symbol_code ?? 'cloudy');
+    out.push({
+      t,
+      span: e.data.next_1_hours ? 1 : 6,
+      temp: now.air_temperature,
+      feels: typeof now.apparent_air_temperature === 'number' ? Math.min(now.apparent_air_temperature, now.air_temperature) : chill(now.air_temperature, wind),
+      wind,
+      from: Number(now.wind_from_direction) || 0,
+      rain: Number(next.details?.precipitation_amount) || 0,
+      sym: code.replace(/_(day|night|polartwilight)$/, ''),
+      night: code.endsWith('_night'),
+    });
+  }
+  return out;
+}
+
+const cache = new Map<string, { at: number; hours: Promise<Hour[]> }>();
+const FRESH = 30 * 60000;
+
+/**
+ * The forecast near a place, at a height if one is given (it is colder up a
+ * hill than the valley's forecast says). Asked for once per half hour per
+ * square kilometre. Throws if it cannot be had (no connection, say).
+ */
+export function forecast(at: LatLon, altitude?: number, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<Hour[]> {
+  const alt = altitude == null || !isFinite(altitude) ? null : Math.max(0, Math.round(altitude / 50) * 50);
+  const key = `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${alt ?? ''}`;
+  const hit = cache.get(key);
+  if (hit && now - hit.at < FRESH) return hit.hours;
+  const url = `https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${at.lat.toFixed(2)}&lon=${at.lon.toFixed(2)}${alt == null ? '' : `&altitude=${alt}`}`;
+  const hours = fetchFn(url, { headers: { Accept: 'application/json' } }).then(async (res) => {
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const got = readForecast(await res.json());
+    if (!got.length) throw new Error('No forecast');
+    return got;
+  });
+  cache.set(key, { at: now, hours });
+  hours.catch(() => cache.delete(key));
+  return hours;
+}
+
+/** A picture for each kind of weather. */
+export function symbolOf(h: Pick<Hour, 'sym' | 'night'>): string {
+  const s = h.sym;
+  if (s.includes('thunder')) return '⛈️';
+  if (s.includes('snow')) return '❄️';
+  if (s.includes('sleet')) return '🌨️';
+  if (s.includes('showers')) return h.night ? '🌧️' : '🌦️';
+  if (s.includes('rain')) return '🌧️';
+  if (s === 'fog') return '🌫️';
+  if (s === 'cloudy') return '☁️';
+  if (s === 'partlycloudy') return h.night ? '☁️' : '⛅';
+  if (s === 'fair') return h.night ? '🌙' : '🌤️';
+  return h.night ? '🌙' : '☀️';
+}
+
+const SKY: [RegExp, string][] = [
+  [/fog/, 'Foggy'],
+  [/^cloudy$/, 'Cloudy'],
+  [/^partlycloudy$/, 'Sunny spells'],
+  [/^fair$/, 'Mostly clear'],
+  [/^clearsky$/, 'Clear'],
+];
+
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+
+/** Wind is given in miles an hour whatever distances are in, as forecasts in Britain are. */
+export const fmtWind = (ms: number): string => `${Math.round((ms * 2.23694) / 5) * 5 || Math.round(ms * 2.23694)} mph`;
+
+const deg = (c: number): string => `${Math.round(c) < 0 ? '−' : ''}${Math.abs(Math.round(c))}°`;
+
+export interface Outlook {
+  /** The periods the walk runs through, in order. */
+  hours: Hour[];
+  /** Sky, temperature and wind, in a sentence or two. */
+  line: string;
+  /** How wet. */
+  wet: string;
+  /** Something to think twice about, if there is anything. */
+  warn: string | null;
+  /** The picture that best stands for the whole walk. */
+  symbol: string;
+  /** Worked out from six-hour periods: the walk is more than a couple of days off. */
+  coarse: boolean;
+  coldest: number;
+  windiest: number;
+}
+
+/**
+ * What the weather would be for a walk setting off at `depart` and taking
+ * `minutes`. Null if the forecast does not reach that far (or the time has
+ * gone).
+ */
+export function outlook(all: Hour[], depart: number, minutes: number): Outlook | null {
+  const finish = depart + Math.max(30, minutes) * 60000;
+  const hours = all.filter((h) => h.t + h.span * 3600000 > depart && h.t < finish);
+  if (!hours.length) return null;
+  const coarse = hours.some((h) => h.span > 1);
+
+  const temps = hours.map((h) => h.temp);
+  const lo = Math.min(...temps);
+  const hi = Math.max(...temps);
+  const coldest = Math.min(...hours.map((h) => h.feels));
+  const windiest = Math.max(...hours.map((h) => h.wind));
+  const gusty = hours.reduce((a, b) => (b.wind > a.wind ? b : a));
+
+  // Rain: how much, and for how much of the walk.
+  const rate = (h: Hour) => h.rain / h.span;
+  const total = hours.reduce((a, h) => a + rate(h) * Math.min(h.span, (Math.min(finish, h.t + h.span * 3600000) - Math.max(depart, h.t)) / 3600000 + 0.25), 0);
+  const wetShare = hours.filter((h) => rate(h) >= 0.15).length / hours.length;
+  const frozen = hours.some((h) => h.sym.includes('snow')) ? 'snow' : hours.some((h) => h.sym.includes('sleet')) ? 'sleet' : null;
+  const what = frozen ?? 'rain';
+  const amount = total >= 0.95 ? ` (about ${Math.round(total)} mm)` : '';
+  let wet: string;
+  if (total < 0.2 && wetShare === 0) wet = 'Dry.';
+  else if (total < 0.6) wet = `Mostly dry: a little ${what} possible.`;
+  else if (total < 2.5) wet = wetShare > 0.6 ? `Light ${what} for much of it${amount}.` : `Some ${what === 'rain' ? 'showers' : what} likely${amount}.`;
+  else if (total < 8) wet = wetShare > 0.6 ? `${what === 'rain' ? 'Rain' : what === 'snow' ? 'Snow' : 'Sleet'} for most of it${amount}.` : `${what === 'rain' ? 'Rain' : what === 'snow' ? 'Snow' : 'Sleet'} for part of it${amount}.`;
+  else if (total / Math.max(1, (finish - depart) / 3600000) < 2) wet = `${what === 'rain' ? 'Rain' : what === 'snow' ? 'Snow' : 'Sleet'} for most of it${amount}.`;
+  else wet = `Very wet: heavy ${what}${amount}.`;
+
+  // The sky, going by the commonest kind of hour that is not about rain.
+  const counts = new Map<string, number>();
+  for (const h of hours) {
+    const sky = SKY.find(([re]) => re.test(h.sym))?.[1] ?? 'Cloudy';
+    counts.set(sky, (counts.get(sky) ?? 0) + 1);
+  }
+  const sky = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const night = hours.every((h) => h.night);
+  const skyWord = night && sky === 'Sunny spells' ? 'Broken cloud' : sky;
+
+  const range = Math.round(lo) === Math.round(hi) ? deg(hi) : `${deg(lo).slice(0, -1)} to ${deg(hi)}`;
+  const feels = coldest <= lo - 3 ? `, feeling like ${deg(coldest)}${windiest >= 5.5 ? ' in the wind' : ''}` : '';
+  const strength = windiest < 5.5 ? 'Light winds' : windiest < 10.8 ? 'A fresh breeze' : windiest < 17.2 ? 'Strong winds' : 'Gale-force winds';
+  const dir = COMPASS[Math.round(gusty.from / 45) % 8];
+  const line = `${skyWord}, ${range}${feels}. ${strength}${windiest >= 3 ? `, ${fmtWind(windiest)} from the ${dir}` : ''}.`;
+
+  const warnings: string[] = [];
+  if (hours.some((h) => h.sym.includes('thunder'))) warnings.push('Thunder is forecast: keep off high and open ground.');
+  if (frozen === 'snow' && total >= 1) warnings.push('Snow is forecast: paths may be hidden, and the hills are a different undertaking under it.');
+  if (windiest >= 17.2) warnings.push('Gales: walking on exposed ground will be hard, and can be dangerous.');
+  else if (windiest >= 13.5) warnings.push('Strong winds: expect to be pushed about on ridges and open ground.');
+  if (coldest <= -6) warnings.push(`It will feel like ${deg(coldest)}: take more layers than you think you need.`);
+  if (total >= 10 && frozen !== 'snow') warnings.push('A lot of rain: expect paths under water and streams running high.');
+  if (hours.filter((h) => h.sym === 'fog').length / hours.length >= 0.5) warnings.push('Fog: finding the way on open ground will be harder.');
+
+  // The picture: the worst of it if it is wet for a fair part, otherwise the commonest.
+  const wetHour = hours.filter((h) => rate(h) >= 0.15).sort((a, b) => rate(b) - rate(a))[0];
+  const usual = hours[Math.floor(hours.length / 2)];
+  const symbol = symbolOf(wetHour && wetShare >= 0.3 ? wetHour : (hours.find((h) => (SKY.find(([re]) => re.test(h.sym))?.[1] ?? 'Cloudy') === sky) ?? usual));
+
+  return { hours, line, wet, warn: warnings.length ? warnings.slice(0, 2).join(' ') : null, symbol, coarse, coldest, windiest };
+}
+
+/** The highest point of a walk, if it is far enough above the start for its weather to differ: where, and how high. */
+export function highPoint(profile: { dist: number[]; ele: number[] } | null): { dist: number; ele: number; start: number } | null {
+  if (!profile || profile.ele.length < 2) return null;
+  let top = 0;
+  for (let i = 1; i < profile.ele.length; i++) if (profile.ele[i] > profile.ele[top]) top = i;
+  const start = profile.ele[0];
+  if (profile.ele[top] - start < 250 || profile.ele[top] < 400) return null;
+  return { dist: profile.dist[top], ele: profile.ele[top], start };
+}
+
+/** "On the tops (about 640 m): 1°, feeling like −6°, wind 50 km/h." */
+export function topLine(o: Outlook, ele: number, units: Units): string {
+  const lo = Math.min(...o.hours.map((h) => h.temp));
+  const height = units === 'mi' ? `${Math.round((ele * 3.28084) / 100) * 100} ft` : `${Math.round(ele / 10) * 10} m`;
+  const feels = o.coldest <= lo - 3 ? `, feeling like ${deg(o.coldest)}` : '';
+  return `At the highest point (about ${height}): ${deg(lo)}${feels}, wind ${fmtWind(o.windiest)}.`;
+}

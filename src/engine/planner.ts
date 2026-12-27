@@ -3,6 +3,7 @@
  * climb and time, and looks up public transport for one-way routes.
  */
 import { bboxAround, bboxOfPoints, bearing, fastDist, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
+import { directionLean, turnRound, type Reason } from './direction';
 import { Elevation, highGround, profileOf, valleyFloor, walkingMinutes } from './elevation';
 import { openAt } from './hours';
 import { Graph } from './graph';
@@ -81,6 +82,8 @@ export interface RouteResult {
   paid?: number;
   /** Offered as the gentle one among hillier walks. */
   easier?: boolean;
+  /** Why a circular walk is suggested this way round, to finish the sentence "This way round so that …". */
+  direction?: string;
   repeated: number;
   trails: { name: string; length: number }[];
   /** Metres beside water, on the coast, in woods, in open country, and somewhere grim. Absent on walks saved by older versions. */
@@ -443,7 +446,7 @@ export class Planner {
    * Look up the heights along each candidate, and score it again now that its
    * high ground is known: how much of it is well above the valley floor.
    */
-  private async withHeights(cands: Candidate[], target: number): Promise<Candidate[]> {
+  private async withHeights(cands: Candidate[], target: number, settle?: (c: Candidate) => void): Promise<Candidate[]> {
     if (!cands.length) return cands;
     const box = { south: 90, west: 180, north: -90, east: -180 };
     for (const c of cands)
@@ -460,6 +463,8 @@ export class Planner {
         if (!prof) return;
         c.profile = prof;
         if (floor) c.stats.scenic.high = highGround(prof, floor);
+        // With the heights known, a circuit can be turned to face the better way.
+        settle?.(c);
         rescore(c, target);
       }),
     );
@@ -471,7 +476,7 @@ export class Planner {
     shape: Shape | 'custom',
     walk: Walk,
     paceKmh: number,
-    pre?: { coords: number[]; highlights: Highlight[]; stats?: WalkStats; profile?: Candidate['profile'] },
+    pre?: { coords: number[]; highlights: Highlight[]; stats?: WalkStats; profile?: Candidate['profile']; way?: string },
   ): Promise<RouteResult> {
     const stats = pre?.stats ?? walkStats(g, walk);
     const coords = pre?.coords ?? walkCoords(g, walk);
@@ -494,6 +499,7 @@ export class Planner {
       unverified: stats.unverified,
       demanding: stats.demanding,
       paid: stats.paid,
+      direction: pre?.way,
       repeated: stats.repeated,
       trails: stats.trails.filter((t) => t.length > 0.06 * stats.length).slice(0, 4),
       scenic: stats.scenic,
@@ -546,6 +552,46 @@ export class Planner {
         if (stop) c.score += 0.3 - 0.4 * Math.min(0.3, Math.abs(stop.at / L - (oneWay ? 0.62 : 0.55)));
       }
       return cands;
+    };
+
+    /**
+     * Turn a circuit to face the better way (see direction.ts), counting also where a stop for a
+     * drink falls: past half way, not in the first half hour.
+     */
+    const settle = (gr: Graph) => (c: Candidate) => {
+      if (c.shape !== 'loop' && c.shape !== 'lollipop') return;
+      const L = c.stats.length;
+      const stopOf = (hl: Highlight[]) => pickRefreshment(hl, L, flatMinutes(L), depart, false, wish);
+      const worth = (s: Highlight | null) => (s ? 0.3 - 0.4 * Math.min(0.3, Math.abs(s.at / L - 0.55)) : 0);
+      const here = stopOf(c.highlights);
+      const there = stopOf(c.highlights.map((h) => ({ ...h, at: L - h.at })));
+      // Asked for, the stop decides; not asked for, it is one consideration among several.
+      const terms: Record<Reason, number> = { ...directionLean(gr, c), stop: (wish === 'none' ? 0.15 : 0.5) * (worth(here) - worth(there)) };
+      let lean = 0;
+      for (const k in terms) lean += terms[k as Reason];
+      if (Math.abs(lean) < 0.02) return;
+      const turn = lean < 0;
+      if (turn) turnRound(c);
+      // The reason given is whichever counted most for the way chosen.
+      let why: Reason | null = null;
+      for (const k in terms) {
+        const v = turn ? -terms[k as Reason] : terms[k as Reason];
+        if (v > 0.01 && (!why || v > (turn ? -terms[why] : terms[why]))) why = k as Reason;
+      }
+      const stop = turn ? there : here;
+      const goal = goalOf(c.highlights, L, false);
+      c.way =
+        why === 'steep'
+          ? 'the steepest ground is climbed, not descended'
+          : why === 'rough'
+            ? 'the rough, scrambly ground is tackled going up'
+            : why === 'goal' && goal?.name
+              ? `${goal.name} comes in the second half`
+              : why === 'roads'
+                ? 'the road walking is done early'
+                : why === 'stop' && stop?.name
+                  ? `${stop.name} comes at a good point for a break`
+                  : undefined;
     };
 
     // Buses and trains are asked about straight away: that needs no map data.
@@ -664,7 +710,7 @@ export class Planner {
     if (req.loops) {
       progress('Looking for circular walks…');
       const pool = choosy ? 16 : 10;
-      allLoops = favourStops(await this.withHeights(generateLoops(g, snap.vertex, D, { via: viaFor(g) }), D));
+      allLoops = favourStops(await this.withHeights(generateLoops(g, snap.vertex, D, { via: viaFor(g) }), D, settle(g)));
       let cands = pickDiverse(g, allLoops, pool, 0.75);
       loops = await measure(cands, g);
       if (byTime && loops.length) {
@@ -676,7 +722,7 @@ export class Planner {
           bbox = loopBox(req.start, D);
           g = await this.graphFor(bbox, progress);
           snap = g.snap(req.start, 600)!;
-          allLoops = favourStops(await this.withHeights(generateLoops(g, snap.vertex, D, { via: viaFor(g) }), D));
+          allLoops = favourStops(await this.withHeights(generateLoops(g, snap.vertex, D, { via: viaFor(g) }), D, settle(g)));
           cands = pickDiverse(g, allLoops, pool, 0.75);
           loops = await measure(cands, g);
         }
@@ -728,10 +774,22 @@ export class Planner {
               swap = i;
             }
           });
-          if (swap === 0 && best.final < pickedLoops[0].final - 0.08) swap = -2;
+          if (swap === 0 && best.final < pickedLoops[0].final - 0.08) {
+            // Then it takes the place of whichever of the others it is most like.
+            swap = pickedLoops.length - 1;
+            let like = -1;
+            pickedLoops.forEach((o, i) => {
+              const ov = i > 0 ? overlap(loopGraph, best.c, o.c) : -1;
+              if (ov > like) {
+                like = ov;
+                swap = i;
+              }
+            });
+            if (swap === 0) swap = -1;
+          }
           if (swap >= 0) pickedLoops[swap] = best;
-          else if (swap === -1 && pickedLoops.length < 4) pickedLoops.push(best);
-          else if (swap === -1) pickedLoops[pickedLoops.length - 1] = best;
+          else if (pickedLoops.length < 4) pickedLoops.push(best);
+          else pickedLoops[pickedLoops.length - 1] = best;
           pickedLoops = rank(pickedLoops);
         }
       }
@@ -760,7 +818,19 @@ export class Planner {
         ]).find((l) => l.final >= pickedLoops[0].final - 0.5 && pickedLoops.slice(0, 3).every((o) => overlap(loopGraph, l.c, o.c) <= 0.6));
         if (easy) {
           easy.r.easier = true;
-          if (pickedLoops.length >= 4) pickedLoops.pop();
+          // It takes the last place, unless that is the one walk that goes to the best-known place.
+          if (pickedLoops.length >= 4) {
+            const last = pickedLoops.length - 1;
+            const goalId = (l: Scored) => goalOf(l.c.highlights, l.c.stats.length, false)?.id;
+            const fame = (l: Scored) => {
+              const h = goalOf(l.c.highlights, l.c.stats.length, false);
+              return h ? fameOf(h) : 0;
+            };
+            const only =
+              fame(pickedLoops[last]) >= STAR &&
+              pickedLoops.every((o, i) => i === last || (fame(o) < fame(pickedLoops[last]) && goalId(o) !== goalId(pickedLoops[last])));
+            pickedLoops.splice(only ? last - 1 : last, 1);
+          }
           pickedLoops.push(easy);
           break;
         }

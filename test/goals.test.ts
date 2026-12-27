@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { Elevation, highGround, profileOf, valleyFloor } from '../src/engine/elevation';
+import { directionLean, turnRound } from '../src/engine/direction';
+import { Elevation, highGround, profileOf, valleyFloor, type Profile } from '../src/engine/elevation';
 import { fastDist } from '../src/engine/geo';
 import { Graph } from '../src/engine/graph';
 import { gentleLimit } from '../src/engine/planner';
 import { classifyWay } from '../src/engine/profile';
-import { shortestPath, walkStats } from '../src/engine/route';
-import { fameOf, generateLoops, interestOf, scoreTerms, type Candidate } from '../src/engine/suggest';
+import { joinWalks, shortestPath, walkStats } from '../src/engine/route';
+import { fameOf, generateLoops, interestOf, rateWalk, scoreTerms, type Candidate } from '../src/engine/suggest';
+import { reverseRoute } from '../src/ui/reverse';
+import type { RouteResult } from '../src/engine/planner';
 import type { OsmWay, Poi } from '../src/engine/types';
 
 /** A flat patch of country measured in metres east and north of a corner, to draw test maps on. */
@@ -236,6 +239,115 @@ describe('grounds you pay to go into', () => {
     expect(trail.every((c) => c.stats.paid >= 0.3 * c.stats.length)).toBe(true);
     // Left as it was found.
     expect(g.paidOpen).toBe(false);
+  });
+});
+
+describe('which way round', () => {
+  /** Once round the square from (0, 0), by (1500, 0) first, with each side of the given kind. */
+  const round = (sides: Record<string, string>[], pois: Poi[] = []): { g: Graph; c: Candidate } => {
+    const ids = new Map<string, number>();
+    const node = (x: number, y: number) => {
+      const k = `${Math.round(x)},${Math.round(y)}`;
+      if (!ids.has(k)) ids.set(k, ids.size + 1);
+      return ids.get(k)!;
+    };
+    const ways: OsmWay[] = square().map((line, i) => ({
+      id: i + 1,
+      nodes: line.map(([x, y]) => node(x, y)),
+      coords: line.flatMap(([x, y]) => at(x, y)),
+      tags: sides[Math.floor(i / 3)],
+    }));
+    const g = Graph.build(ways, [], pois);
+    const v = (x: number, y: number) => {
+      const [lat, lon] = at(x, y);
+      return g.snap({ lat, lon }, 20)!.vertex;
+    };
+    const corners = [v(0, 0), v(1500, 0), v(1500, 1500), v(0, 1500), v(0, 0)];
+    // Corner to corner the straight side is the shortest way, whatever it is made of.
+    const walk = joinWalks(...[0, 1, 2, 3].map((i) => shortestPath(g, corners[i], corners[i + 1])!));
+    return { g, c: rateWalk(g, walk, 6000, 'loop')! };
+  };
+  const path = { highway: 'path', designation: 'public_footpath' };
+  /** Heights along a 6 km walk, given as [metres along, height] corners. */
+  const heights = (c: Candidate, corners: [number, number][]): Profile => {
+    const dist: number[] = [];
+    const ele: number[] = [];
+    for (let d = 0; d <= c.stats.length; d += 30) {
+      let i = 0;
+      while (i + 2 < corners.length && corners[i + 1][0] <= d) i++;
+      const [d0, h0] = corners[i];
+      const [d1, h1] = corners[i + 1];
+      dist.push(d);
+      ele.push(h0 + ((h1 - h0) * Math.max(0, Math.min(1, (d - d0) / (d1 - d0)))));
+    }
+    return { pts: [], dist, ele, ascent: 300, descent: 300, min: 100, max: 400 };
+  };
+
+  it('goes up the steep side and down the easy one', () => {
+    const { g, c } = round([path, path, path, path]);
+    // 300 m up in the first kilometre, then four and a half kilometres back down.
+    c.profile = heights(c, [[0, 100], [1000, 400], [1500, 400], [6000, 100]]);
+    const up = directionLean(g, c).steep;
+    expect(up).toBeGreaterThan(0.05);
+    turnRound(c);
+    expect(directionLean(g, c).steep).toBeCloseTo(-up, 5);
+  });
+
+  it('climbs rough ground and does not come down it', () => {
+    const { g, c } = round([{ highway: 'path', sac_scale: 'demanding_mountain_hiking' }, path, path, path]);
+    // The same climb either way: only where the rough ground lies tells them apart.
+    c.profile = heights(c, [[0, 100], [1500, 250], [3000, 400], [4500, 250], [6000, 100]]);
+    const lean = directionLean(g, c);
+    expect(lean.rough).toBeGreaterThan(0.1);
+    expect(lean.steep).toBe(0);
+    turnRound(c);
+    expect(directionLean(g, c).rough).toBeLessThan(-0.1);
+  });
+
+  it('gets the road done first, and keeps the best till later', () => {
+    const [lat, lon] = at(1500, 1000);
+    const pike: Poi = { id: 'pike', kind: 'peak', lat, lon, name: 'Test Pike', ele: 600, info: { wikipedia: 'en:Test Pike' } };
+    // (A B-road: anything busier and the router would sooner walk the other three sides.)
+    const { g, c } = round([{ highway: 'tertiary' }, path, path, path], [pike]);
+    const lean = directionLean(g, c);
+    expect(lean.roads).toBeGreaterThan(0.03);
+    // The pike comes a little before half way, which counts a little against this way round.
+    expect(lean.goal).toBeLessThan(0);
+    expect(lean.goal).toBeGreaterThan(-0.03);
+    turnRound(c);
+    expect(directionLean(g, c).roads).toBeLessThan(-0.03);
+    expect(directionLean(g, c).goal).toBeCloseTo(-lean.goal, 5);
+    // Turned round, the walk is the same ground in the other order.
+    const again = { ...c, coords: [...c.coords], highlights: c.highlights.map((h) => ({ ...h })) };
+    turnRound(c);
+    turnRound(c);
+    expect(c.coords).toEqual(again.coords);
+    expect(c.highlights.map((h) => Math.round(h.at))).toEqual(again.highlights.map((h) => Math.round(h.at)));
+    expect(c.highlights.find((h) => h.id === 'pike')!.at).toBeGreaterThan(0.5 * c.stats.length);
+  });
+
+  it('can be reversed by hand, and the place for a break moves with it', () => {
+    const place = (id: string, kind: Poi['kind'], along: number) => ({ id, kind, lat: 54, lon: -3, name: id, at: along });
+    const r = {
+      id: 'r1', title: 'Round', shape: 'loop', coords: [54, -3, 54.01, -3, 54.01, -2.99, 54, -3], length: 10000, minutes: 150, ascent: 300, descent: 280,
+      profile: { dist: [0, 5000, 10000], ele: [100, 400, 120] },
+      highlights: [place('The Early Arms', 'pub', 2000), place('Top', 'peak', 5000), place('The Late Café', 'cafe', 6500)],
+      refreshment: place('The Late Café', 'cafe', 6500), start: { lat: 54, lon: -3 }, end: { lat: 54, lon: -3 },
+      atFinish: [], direction: 'Top comes in the second half',
+    } as unknown as RouteResult;
+    const back = reverseRoute(r, 4.5);
+    expect(back.coords.slice(0, 4)).toEqual([54, -3, 54.01, -2.99]);
+    expect(back.highlights.map((h) => [h.name, h.at])).toEqual([['The Late Café', 3500], ['Top', 5000], ['The Early Arms', 8000]]);
+    expect(back.profile).toEqual({ dist: [0, 5000, 10000], ele: [120, 400, 100] });
+    expect([back.ascent, back.descent]).toEqual([280, 300]);
+    // The café still falls where a break is wanted (3.5 km of 10); the pub, at 8 km, would not have.
+    expect(back.refreshment?.name).toBe('The Late Café');
+    expect(back.direction).toBeUndefined();
+    // A circuit ends where it began, so what is near the finish still holds.
+    expect(back.atFinish).toEqual([]);
+    // One whose stop would now come in the first quarter of an hour hands over to another.
+    const early = reverseRoute({ ...r, refreshment: place('The Late Café', 'cafe', 9000), highlights: [place('The Early Arms', 'pub', 4000), place('The Late Café', 'cafe', 9000)] } as unknown as RouteResult, 4.5);
+    expect(early.refreshment?.name).toBe('The Early Arms');
   });
 });
 

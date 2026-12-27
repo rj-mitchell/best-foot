@@ -173,15 +173,19 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
   const custom = route.shape === 'custom';
   const customOneWay = custom && Math.hypot(route.start.lat - route.end.lat, route.start.lon - route.end.lon) > 0.002;
   const [rideFirst, setRideFirst] = useState(false);
+  // A circuit can be walked either way round; the one suggested is only the app's best guess.
+  const circuit = route.shape === 'loop' || route.shape === 'lollipop';
+  const [turned, setTurned] = useState(false);
   const [outInfo, setOutInfo] = useState<TransitInfo | null | undefined>(undefined);
   const [customInfo, setCustomInfo] = useState<TransitInfo | null | undefined>(undefined);
   const [loading, setLoading] = useState(false);
 
-  const shown = useMemo(() => (rideFirst ? reverseRoute(route, paceKmh) : route), [route, rideFirst, paceKmh]);
+  const shown = useMemo(() => (rideFirst || turned ? reverseRoute(route, paceKmh) : route), [route, rideFirst, turned, paceKmh]);
   const cum = useMemo(() => cumulative(shown.coords), [shown]);
   useEffect(() => onShow(shown), [shown]);
   useEffect(() => {
     setRideFirst(false);
+    setTurned(false);
     setOutInfo(undefined);
     setCustomInfo(undefined);
   }, [route.id]);
@@ -257,17 +261,27 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
         </div>
       </div>
 
-      <div class="actions">
+      <div class={circuit ? 'actions actions-two' : 'actions'}>
         <button class="btn btn-primary" onClick={() => onFollow(shown)}>
           Start walking
         </button>
-        <button class="btn" onClick={() => onToggleSave(route)} aria-pressed={saved}>
+        <button class="btn" onClick={() => onToggleSave(turned ? shown : route)} aria-pressed={saved}>
           {saved ? '★ Saved' : '☆ Save'}
         </button>
         <button class="btn" onClick={() => downloadGpx(shown)}>
           GPX
         </button>
+        {circuit && (
+          <button class="btn btn-turn" onClick={() => setTurned(!turned)} aria-pressed={turned} title="Walk it the other way round">
+            ⇄ Reverse
+          </button>
+        )}
       </div>
+      {circuit && (turned || route.direction) && (
+        <div class="muted small way-line">
+          {turned ? 'Reversed: this is the other way round from the one suggested.' : `Suggested this way round so that ${route.direction}.`}
+        </div>
+      )}
 
       {saved && kept !== undefined && (
         <div class="muted small offline-line">

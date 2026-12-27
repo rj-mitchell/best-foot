@@ -38,6 +38,8 @@ export interface Candidate {
   profile?: Profile;
   /** Which way of building walks produced this one: for working out why a walk was or was not offered. */
   how?: string;
+  /** Why it is walked this way round and not the other, where there was a reason (see direction.ts). */
+  way?: string;
 }
 
 export interface Highlight extends Poi {

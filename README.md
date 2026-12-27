@@ -49,6 +49,10 @@ everything runs in the browser, on open data.
 - **Stop on the way.** Ask for a pub, a café or either, and walks are built to
   call at one partway round. Every walk shows its best place for a break.
 - **Flatter or hillier.** Lean the suggestions towards gentle or hilly walks.
+- **The better way round.** A circular walk is turned to go up the steep or
+  rough side and down the easy one, to keep its best part for the second half,
+  to get road walking done first and to reach the pub at a sensible point. It
+  says why, and a Reverse button turns it round if you disagree.
 - **Places that charge.** An abbey, a garden or a house that charges to go in
   is something a walk passes, not a way through: walks keep to the public
   paths outside, and the place is listed with "entry fee" so you can choose to
@@ -179,6 +183,7 @@ src/engine/    route finding and data handling; no browser APIs, runs in Node to
   graph.ts       the path network as a graph; snapping points to it
   route.ts       shortest-path search, statistics for a walk
   suggest.ts     generating and ranking circular and one-way walks
+  direction.ts   which way round to walk a circuit
   elevation.ts   height profiles, ascent, time estimates, difficulty grade
   hours.ts       reads opening hours as recorded on OpenStreetMap
   sun.ts         sunrise and sunset
@@ -210,6 +215,18 @@ like it (or of the last), provided it scores nearly as well. And if all of
 the list is hilly (the typical walk climbs 35 m or more a kilometre) with no
 easy walk in it, the last place goes to the best easy one (25 m a kilometre or
 less) or, failing that, the best with about half the climb of the others.
+
+**Which way round** is settled once the heights along each circuit are
+known (`direction.ts`). Four things are weighed, each worth a few hundredths
+of a walk's score so that they can be traded against each other: metres
+climbed on slopes of 15% or more against metres descended on them; rough,
+scrambly ground (as the map grades it) gone up against come down, which
+counts most; whether the place the walk is for falls before or after half
+way; and whether the road walking comes early or late. Where the stop for a
+drink would fall is a fifth, which decides the matter if a stop was asked
+for. If the balance is against the walk as built it is turned round; if
+there is nothing in it, it is left alone and no reason is given. The Reverse
+button works on the finished walk and needs no connection.
 
 **A lake's shore** has to be found before it can be walked round, because the
 map data keeps only the box a lake fits in. Looking out from the middle of

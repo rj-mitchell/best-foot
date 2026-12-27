@@ -440,8 +440,70 @@ function snapVia(g: Graph, via: LatLon[] | undefined, keep: (p: LatLon) => boole
   return out;
 }
 
-/** Circular walk candidates of about `target` metres from vertex `s`. */
+/** A walk may stray onto paths for paying visitors for this many metres (through a gate, round a ticket hut) and still be free. */
+const PAID_SLIP = 60;
+/** The least length of paying path in one piece that could be a trail in its own right, and not just the paths round a ruin. */
+const PAID_RUN = 800;
+/** A walk with this much of its length on paths for paying visitors is one you pay to do: the waterfall trail, not the short cut. */
+const PAID_SHARE = 0.3;
+
+/**
+ * Circular walk candidates of about `target` metres from vertex `s`.
+ *
+ * Paths for paying visitors are not a way through: an abbey or a garden that
+ * charges is something a walk passes and you may choose to go into, so walks
+ * are planned round the outside. The exception is a trail that is itself what
+ * you pay for. Where there is enough paying path about for that, walks are
+ * planned a second time as if it were public, and those that turn out to be
+ * mostly on it are offered too (and say so).
+ */
 export function generateLoops(g: Graph, s: number, target: number, opts: LoopOptions = {}): Candidate[] {
+  const free = loopsOnce(g, s, target, opts).filter((c) => c.stats.paid <= PAID_SLIP);
+  // No walk can be three-tenths on paying paths unless there is about that much of them within
+  // reach, and a fair length of it joined up: a trail (which may cross a public lane or two),
+  // not the paths of every garden in town added together.
+  const enough = 0.2 * target;
+  const far = 0.5 * target;
+  const seen = new Set<number>();
+  let most = 0;
+  let all = 0;
+  for (let v = 0; v < g.vertexCount; v++) {
+    if (seen.has(v) || fastDist(g.vlat[s], g.vlon[s], g.vlat[v], g.vlon[v]) > far) continue;
+    if (!g.adj[v].some((ei) => g.edges[ei].easy !== undefined)) continue;
+    // One set of grounds: everything that can be reached from here without leaving the paying paths.
+    let joined = 0;
+    const counted = new Set<number>();
+    const todo = [v];
+    seen.add(v);
+    while (todo.length) {
+      const x = todo.pop()!;
+      for (const ei of g.adj[x]) {
+        const e = g.edges[ei];
+        if (e.easy === undefined) continue;
+        if (!counted.has(ei)) {
+          counted.add(ei);
+          joined += e.len;
+        }
+        const y = e.u === x ? e.v : e.u;
+        if (!seen.has(y)) {
+          seen.add(y);
+          todo.push(y);
+        }
+      }
+    }
+    if (joined > most) most = joined;
+    all += joined;
+  }
+  if (all < enough || most < PAID_RUN) return free;
+  g.paidOpen = true;
+  try {
+    return [...free, ...loopsOnce(g, s, target, opts).filter((c) => c.stats.paid >= PAID_SHARE * c.stats.length)];
+  } finally {
+    g.paidOpen = false;
+  }
+}
+
+function loopsOnce(g: Graph, s: number, target: number, opts: LoopOptions): Candidate[] {
   const D = target;
   const out: Candidate[] = [];
   const sLat = g.vlat[s];
@@ -458,7 +520,8 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
     if (p.box) continue; // lakes, beaches and edges are followed, not turned at
     const w = interestOf(p);
     if (w < 0.3 || fastDist(sLat, sLon, p.lat, p.lon) > 0.55 * D) continue;
-    const sn = g.snap(p, 80);
+    // Somewhere inside paying grounds is seen from the nearest public path, unless this walk is one that goes in.
+    const sn = g.snap(p, 80, !g.paidOpen);
     if (!sn) continue;
     if (w > (pull.get(sn.vertex) ?? 0)) pull.set(sn.vertex, w);
     const f = fameOf(p);

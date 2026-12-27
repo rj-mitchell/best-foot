@@ -73,6 +73,16 @@ function noSidewalk(t: Record<string, string>): boolean {
  * `builtUp` says the way is in a town or village, where a road is a street
  * whether or not anyone has recorded its pavement.
  */
+/**
+ * How much longer a metre of path for paying visitors counts than a public
+ * one. Nobody pays to get in just to come out the other side, so this is high
+ * enough to send a walk round the outside of an abbey's grounds, and still
+ * lets a route reach somewhere that can be reached no other way. (A walk that
+ * is mostly such paths, a waterfall trail, is planned without it: see
+ * Graph.paidOpen.)
+ */
+export const PAID = 6;
+
 export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: boolean, builtUp = false): WayClass | null {
   const hw = (tags.highway ?? '').replace(/_link$/, '');
   const foot = tags.foot;
@@ -164,7 +174,7 @@ export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: bool
   if (vis === 'bad' || vis === 'horrible' || vis === 'no') factor *= 1.35;
   if (tags.ford === 'yes') factor *= 1.25;
   if (foot === 'discouraged') factor *= 2;
-  if (paid) factor *= 1.3;
+  if (paid) factor *= PAID;
 
   return { kind, factor: Math.max(WAY_MIN, factor), rightOfWay, unverified, demanding, paid };
 }

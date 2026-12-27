@@ -49,9 +49,11 @@ everything runs in the browser, on open data.
 - **Stop on the way.** Ask for a pub, a café or either, and walks are built to
   call at one partway round. Every walk shows its best place for a break.
 - **Flatter or hillier.** Lean the suggestions towards gentle or hilly walks.
-- **Pay-to-enter trails.** Paths open only to paying visitors (a waterfall
-  trail, the grounds of a house) can be part of a walk; the walk is then marked
-  "Entry fee" and says how much of it is on them.
+- **Places that charge.** An abbey, a garden or a house that charges to go in
+  is something a walk passes, not a way through: walks keep to the public
+  paths outside, and the place is listed with "entry fee" so you can choose to
+  go in. A trail that is itself what you pay for (a waterfall trail) is
+  offered as a walk and marked "Entry fee".
 - **Places along the way.** Summits, lakes, beaches, waterfalls, viewpoints,
   castles and ruins, churches, standing stones, lighthouses, caves, crags,
   villages, pubs, cafés, restaurants, village shops, drinking water, picnic
@@ -235,6 +237,16 @@ under a 30 mph limit, where the map rarely records them. These numbers are
 how far round a walker would go to avoid the road; making them much larger
 was tried, and sent walks five kilometres round to avoid one of quiet B-road.
 
+**Paths for paying visitors** count as six times their length in ordinary
+routing: enough that a walk goes round the outside of an abbey's grounds, but
+a route can still reach somewhere with no other way in. Suggested walks that
+still end up on them for more than a few metres are dropped. Where there is
+a good deal of such path within reach (a fifth of the walk's length, with at
+least 800 m of it in one piece), walks are planned a second time as if it
+were public, and those with three-tenths or more of their
+length on it are offered as paid trails. A sight inside paying grounds is
+reached by the nearest public path to it.
+
 **High ground** stands in for a view, which the map does not record and
 mostly does not hint at (little of the Peak District or the Brecon Beacons is
 drawn as moorland). Once candidate walks exist, the heights along each are
@@ -303,7 +315,9 @@ Attribution for whichever layers are showing is displayed on the map.
   Durdle Door; it will miss a celebrated place that nobody has linked, and it
   rates an obscure hill with an article above a loved one without.
 - **Entry fees.** Paths for paying visitors are recognised only where the map
-  marks them so; prices and opening times are not known to the app.
+  marks them so (access or foot "customers"); prices and opening times are not
+  known to the app. A walk counts as a paid trail when three-tenths or more of
+  it is on such paths, which is a rule of thumb.
 - **Opening hours are patchy.** They come from OpenStreetMap, where only some
   pubs and cafés have them recorded (around one in five near Keswick). Where they are missing the app says so and assumes the place may be
   open; where they are written in a form it cannot read, it shows them as

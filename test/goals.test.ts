@@ -4,7 +4,7 @@ import { fastDist } from '../src/engine/geo';
 import { Graph } from '../src/engine/graph';
 import { gentleLimit } from '../src/engine/planner';
 import { classifyWay } from '../src/engine/profile';
-import { walkStats } from '../src/engine/route';
+import { shortestPath, walkStats } from '../src/engine/route';
 import { fameOf, generateLoops, interestOf, scoreTerms, type Candidate } from '../src/engine/suggest';
 import type { OsmWay, Poi } from '../src/engine/types';
 
@@ -14,7 +14,14 @@ const LON0 = -3;
 const at = (x: number, y: number): [number, number] => [LAT0 + y / 111000, LON0 + x / (111320 * Math.cos((LAT0 * Math.PI) / 180))];
 
 /** Paths through the given points (as [x, y] metres); points with the same coordinates are the same junction. */
-function country(lines: [number, number][][], pois: Poi[], tags: Record<string, string> = { highway: 'path', designation: 'public_footpath' }, wet = 0): Graph {
+function country(
+  lines: [number, number][][],
+  pois: Poi[],
+  tags: Record<string, string> = { highway: 'path', designation: 'public_footpath' },
+  wet = 0,
+  /** Lines from this one on are for paying visitors only. */
+  paidFrom = Infinity,
+): Graph {
   const ids = new Map<string, number>();
   const node = (x: number, y: number) => {
     const k = `${x},${y}`;
@@ -25,7 +32,7 @@ function country(lines: [number, number][][], pois: Poi[], tags: Record<string, 
     id: i + 1,
     nodes: line.map(([x, y]) => node(x, y)),
     coords: line.flatMap(([x, y]) => at(x, y)),
-    tags,
+    tags: i >= paidFrom ? { highway: 'path', access: 'customers' } : tags,
     // The first `wet` lines run beside water all the way (see scenic.ts: one digit a point).
     scenic: i < wet ? '1'.repeat(line.length) : undefined,
   }));
@@ -164,6 +171,71 @@ describe('paths for paying visitors', () => {
     const edge = g.adj[a][0];
     const stats = walkStats(g, { vertices: [a, b], edges: [edge] });
     expect(stats.paid).toBeCloseTo(400, -1);
+  });
+});
+
+/** A square of paths with corners at 0 and 1500 m, each side in three pieces so that there are junctions to turn at. */
+const square = (): [number, number][][] => {
+  const out: [number, number][][] = [];
+  const corners: [number, number][] = [[0, 0], [1500, 0], [1500, 1500], [0, 1500], [0, 0]];
+  for (let i = 0; i < 4; i++) {
+    const [ax, ay] = corners[i];
+    const [bx, by] = corners[i + 1];
+    for (let k = 0; k < 3; k++) out.push([[ax + ((bx - ax) * k) / 3, ay + ((by - ay) * k) / 3], [ax + ((bx - ax) * (k + 1)) / 3, ay + ((by - ay) * (k + 1)) / 3]]);
+  }
+  return out;
+};
+
+/** Something to walk to at the far corner of the square. */
+const knott = (): Poi => {
+  const [lat, lon] = at(1500, 1500);
+  return { id: 'knott', kind: 'peak', lat, lon, name: 'Far Knott', ele: 400 };
+};
+
+describe('grounds you pay to go into', () => {
+  const vertex = (g: Graph, x: number, y: number) => {
+    const [lat, lon] = at(x, y);
+    return g.snap({ lat, lon }, 20)!.vertex;
+  };
+
+  it('are walked round, not through', () => {
+    // A square of public paths, and a ruin's own path cutting the corner from (500, 0) to (0, 500).
+    const g = country([...square(), [[500, 0], [0, 500]]], [knott()], undefined, 0, 12);
+    const a = vertex(g, 500, 0);
+    const b = vertex(g, 0, 500);
+    const round = walkStats(g, shortestPath(g, a, b)!);
+    expect(round.paid).toBe(0);
+    expect(round.length).toBeGreaterThan(990);
+    // Someone who has paid to be there takes the short way.
+    g.paidOpen = true;
+    expect(walkStats(g, shortestPath(g, a, b)!).paid).toBeGreaterThan(700);
+    g.paidOpen = false;
+    // And no suggested walk uses it: there is not enough of it to be a trail in its own right.
+    const cands = generateLoops(g, vertex(g, 0, 0), 6000);
+    expect(cands.length).toBeGreaterThan(0);
+    expect(cands.every((c) => c.stats.paid === 0)).toBe(true);
+  });
+
+  it('are seen from the public path outside', () => {
+    // An abbey 60 m inside its grounds: 20 m from its own path, 60 m from the public one.
+    const [lat, lon] = at(750, 60);
+    const abbey: Poi = { id: 'abbey', kind: 'historic', sub: 'abbey', lat, lon, name: 'Test Abbey', info: { wikipedia: 'en:Test Abbey' } };
+    const g = country([...square(), [[700, 0], [700, 80], [800, 80], [800, 0]]], [abbey], undefined, 0, 12);
+    const cands = generateLoops(g, vertex(g, 1500, 1500), 6000);
+    const seen = cands.filter((c) => c.highlights.some((h) => h.id === 'abbey'));
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((c) => c.stats.paid === 0)).toBe(true);
+  });
+
+  it('are where the walk goes when the trail itself is what you pay for', () => {
+    // A circuit of which the far half is a paying trail, and no other way round.
+    const g = country(square(), [knott()], undefined, 0, 4);
+    const cands = generateLoops(g, vertex(g, 500, 0), 6000);
+    const trail = cands.filter((c) => c.shape === 'loop');
+    expect(trail.length).toBeGreaterThan(0);
+    expect(trail.every((c) => c.stats.paid >= 0.3 * c.stats.length)).toBe(true);
+    // Left as it was found.
+    expect(g.paidOpen).toBe(false);
   });
 });
 

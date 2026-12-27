@@ -370,7 +370,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
         {shown.demanding > 200 && (
           <div class="warn">{fmtShort(shown.demanding, units)} is mapped as steep or scrambly mountain ground.</div>
         )}
-        {(shown.paid ?? 0) > 150 && (
+        {(shown.paid ?? 0) > 30 && (
           <div class="warn">
             {fmtShort(shown.paid!, units)} is on paths open to paying visitors only: expect an entry charge, and check it is open
             before you set off.

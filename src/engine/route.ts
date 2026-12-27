@@ -84,6 +84,7 @@ export function search(g: Graph, source: number, opts: SearchOptions = {}): Sear
   const done = new Uint8Array(n);
   const heap = new MinHeap();
   const { target, maxLen = Infinity, penalty } = opts;
+  const paidOpen = g.paidOpen;
   const tLat = target !== undefined ? g.vlat[target] : 0;
   const tLon = target !== undefined ? g.vlon[target] : 0;
   const h = (v: number) =>
@@ -105,7 +106,7 @@ export function search(g: Graph, source: number, opts: SearchOptions = {}): Sear
       if (done[y]) continue;
       const nl = lx + e.len;
       if (nl > maxLen) continue;
-      let c = e.cost;
+      let c = paidOpen && e.easy !== undefined ? e.easy : e.cost;
       if (penalty) {
         const m = penalty.get(ei);
         if (m !== undefined) c *= m;

@@ -3,7 +3,7 @@
  * plain shape points collapsed so that vertices are only junctions and ends.
  */
 import { fastDist, projectOnSegment, type LatLon } from './geo';
-import { MIN_FACTOR, classifyWay, type WayClass } from './profile';
+import { MIN_FACTOR, PAID, classifyWay, type WayClass } from './profile';
 import { mergeScenic, scenicAlong, taste, type ScenicLengths } from './scenic';
 import type { OsmRoute, OsmWay, Poi, TileData } from './types';
 
@@ -32,6 +32,8 @@ export interface Edge {
   /** Shape runs from way.coords[i0] to way.coords[i1] unless `geom` is set. */
   i0: number;
   i1: number;
+  /** On a path for paying visitors: what it would cost to walk for someone who has paid to be there. */
+  easy?: number;
   /** Explicit flat lat/lon shape from u to v, for edges split at a snapped point. */
   geom?: number[];
   /** For a split half: the whole edge it was cut from. */
@@ -92,6 +94,11 @@ export class Graph {
   vlon: number[] = [];
   /** Edge ids touching each vertex. */
   adj: number[][] = [];
+  /**
+   * Set while planning a walk for someone who means to pay to go in: paths
+   * for paying visitors then cost what a public path would (see PAID).
+   */
+  paidOpen = false;
   /** Connected-component id per vertex, and total path length of each component. */
   comp: number[] = [];
   compLen: number[] = [];
@@ -197,7 +204,8 @@ export class Graph {
             const sc = scenicAlong(w.coords, gw.scenic, i0, i);
             sway = (1 - sc.appeal * SCENIC_PULL[gw.kind] * taste.weight) * (1 + (taste.weight * (GRIM_PUSH * sc.grim + LOUD_PUSH * sc.loud)) / (sc.length || 1));
           }
-          g.addEdge({ u, v, len, cost: len * Math.max(MIN_FACTOR, gw.factor * sway), way: wi, i0, i1: i });
+          const cost = len * Math.max(MIN_FACTOR, gw.factor * sway);
+          g.addEdge({ u, v, len, cost, way: wi, i0, i1: i, easy: gw.paid ? len * Math.max(MIN_FACTOR, (gw.factor / PAID) * sway) : undefined });
         }
         i0 = i;
       }
@@ -283,7 +291,7 @@ export class Graph {
    * tiny disconnected fragments), and returns a vertex there, splitting the
    * edge if the spot is mid-way along one.
    */
-  snap(p: LatLon, maxDist = 600): Snap | null {
+  snap(p: LatLon, maxDist = 600, publicOnly = false): Snap | null {
     const pass = (minCompLen: number): Snap | null => {
       let best = Infinity;
       let bw = -1;
@@ -292,7 +300,7 @@ export class Graph {
       const dLatMax = maxDist / 111000;
       for (let wi = 0; wi < this.ways.length; wi++) {
         const w = this.ways[wi];
-        if (!w.edges.length) continue;
+        if (!w.edges.length || (publicOnly && w.paid)) continue;
         if (this.compLen[this.comp[this.edges[w.edges[0]].u]] < minCompLen) continue;
         const c = w.coords;
         for (let i = 0; i + 3 < c.length; i += 2) {
@@ -335,8 +343,9 @@ export class Graph {
     const base = { way: wi, i0: e.i0, i1: e.i1, parent: ei };
     const rest = e.len - before;
     const perMetre = e.cost / e.len;
-    const a = this.addEdge({ ...base, u: e.u, v: x, len: before, cost: before * perMetre, geom: head }, false);
-    const b = this.addEdge({ ...base, u: x, v: e.v, len: rest, cost: rest * perMetre, geom: tail }, false);
+    const easy = (len: number) => (e.easy === undefined ? undefined : (len * e.easy) / e.len);
+    const a = this.addEdge({ ...base, u: e.u, v: x, len: before, cost: before * perMetre, easy: easy(before), geom: head }, false);
+    const b = this.addEdge({ ...base, u: x, v: e.v, len: rest, cost: rest * perMetre, easy: easy(rest), geom: tail }, false);
     (e.kids ??= []).push(a, b);
     return x;
   }

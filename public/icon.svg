@@ -1,9 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#1f6b45"/>
   <clipPath id="c"><rect width="512" height="512" rx="112"/></clipPath>
-  <path d="M0 418c90-34 170-40 256-22s170 20 256-14v130H0z" fill="#17553a" clip-path="url(#c)"/>
-  <rect x="238" y="96" width="36" height="336" rx="8" fill="#f4ead2"/>
-  <path d="M238 104l18-22 18 22z" fill="#f4ead2"/>
-  <path d="M274 138h132l40 33-40 33H274z" fill="#ffd166"/>
-  <path d="M238 232H122l-40 33 40 33h116z" fill="#f4ead2"/>
+  <g clip-path="url(#c)">
+  <rect width="512" height="512" fill="#4a9bd6"/>
+  <path d="M520 236c-80-14-150 12-214 44l-20 240h234z" fill="#2f7a48"/>
+  <path d="M-8 268C52 248 112 256 168 278s96 26 150 22l40 220H-8z" fill="#226339"/>
+  <rect x="240" y="72" width="32" height="300" rx="9" fill="#f8f3e7"/>
+  <path d="M-8 420C70 372 150 356 232 352c58-3 98-22 172-30 44 4 80 14 116 30v168H-8z" fill="#14432a"/>
+  <path d="M283 281C342 291 397 311 395 347 393 391 250 398 240 520H74C96 424 200 382 280 357c40-12 52-30 40-44-8-10-22-15-37-19z"
+        fill="#e66a35" stroke="#14432a" stroke-width="18" stroke-linejoin="round" paint-order="stroke"/>
+  <path d="M286 95h88l31 31-31 31h-88z" fill="#f8f3e7" stroke="#f8f3e7" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M226 181h-88l-31 31 31 31h88z" fill="#f5b72a" stroke="#f5b72a" stroke-width="8" stroke-linejoin="round"/>
+  </g>
 </svg>

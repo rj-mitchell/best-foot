@@ -8,7 +8,7 @@
   <path d="M-8 420C70 372 150 356 232 352c58-3 98-22 172-30 44 4 80 14 116 30v168H-8z" fill="#14432a"/>
   <path d="M283 281C342 291 397 311 395 347 393 391 250 398 240 520H74C96 424 200 382 280 357c40-12 52-30 40-44-8-10-22-15-37-19z"
         fill="#e66a35" stroke="#14432a" stroke-width="18" stroke-linejoin="round" paint-order="stroke"/>
-  <path d="M286 95h88l31 31-31 31h-88z" fill="#f8f3e7" stroke="#f8f3e7" stroke-width="8" stroke-linejoin="round"/>
-  <path d="M226 181h-88l-31 31 31 31h88z" fill="#f5b72a" stroke="#f5b72a" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M286 181h88l31 31-31 31h-88z" fill="#f8f3e7" stroke="#f8f3e7" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M226 95h-88l-31 31 31 31h88z" fill="#f5b72a" stroke="#f5b72a" stroke-width="8" stroke-linejoin="round"/>
   </g>
 </svg>

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Graph } from '../src/engine/graph';
 import { parseOverpass, type OverpassElement } from '../src/engine/osm';
 import { shortestPath, walkStats } from '../src/engine/route';
-import { COAST, GRIM, OPEN, WATER, WOOD, markScenic, mergeScenic, scenicAlong, scenicClass, scenicName, type ScenicFeature } from '../src/engine/scenic';
+import { COAST, GRIM, LOUD, OPEN, WATER, WOOD, scenicFlags, markScenic, mergeScenic, scenicAlong, scenicClass, scenicName, type ScenicFeature } from '../src/engine/scenic';
 import { interestOf } from '../src/engine/suggest';
 import type { OsmWay, Poi } from '../src/engine/types';
 import { factsOf, readAbout, servesOf, typeOf } from '../src/ui/about';
@@ -18,10 +18,20 @@ function way(id: number, lat: number, lon0: number, points: number, tags: Record
   }
   return { id, nodes, coords, tags };
 }
-const flagsOf = (w: OsmWay) => [...(w.scenic ?? '0'.repeat(w.nodes.length))].map((c) => parseInt(c, 32));
+const flagsOf = (w: OsmWay) => w.nodes.map((_, i) => (w.scenic ? scenicFlags(w.scenic, i) : 0));
 const ring = (s: number, w: number, n: number, e: number) => [s, w, s, e, n, e, n, w, s, w];
 
 describe('scenery', () => {
+  it('hears a motorway from a distance, and more so close to', () => {
+    // A motorway running east–west, and a path heading north away from it: 50 m, 200 m, 280 m and 400 m off.
+    const m = 1 / 111320;
+    const path: OsmWay = { id: 1, nodes: [1, 2, 3, 4], coords: [54 + 50 * m, -3, 54 + 200 * m, -3, 54 + 280 * m, -3, 54 + 400 * m, -3], tags: { highway: 'path' } };
+    markScenic([path], [{ ...scenicClass({ highway: 'motorway' })!, lines: [[54, -3.02, 54, -2.98]] }]);
+    expect(flagsOf(path)).toEqual([GRIM | LOUD, GRIM, GRIM, 0]);
+    // Both marks survive being stored as text.
+    expect(scenicAlong(path.coords, path.scenic, 0, 3)).toMatchObject({ grim: expect.closeTo(290, -1), loud: expect.closeTo(75, -1) });
+  });
+
   it('knows what counts, and what does not', () => {
     expect(scenicClass({ waterway: 'river' })).toMatchObject({ cls: 'water', area: false });
     expect(scenicClass({ waterway: 'river', tunnel: 'culvert' })).toBeNull();
@@ -31,7 +41,9 @@ describe('scenery', () => {
     expect(scenicClass({ landuse: 'industrial' })?.cls).toBe('grim');
     expect(scenicClass({ amenity: 'parking' })?.cls).toBe('grim');
     expect(scenicClass({ amenity: 'parking', parking: 'underground' })).toBeNull();
-    expect(scenicClass({ highway: 'motorway' })).toMatchObject({ cls: 'grim', area: false, reach: 90 });
+    expect(scenicClass({ highway: 'motorway' })).toMatchObject({ cls: 'grim', area: false, reach: 300, loud: 120 });
+    expect(scenicClass({ highway: 'primary' })).toMatchObject({ cls: 'grim', reach: 25 });
+    expect(scenicClass({ highway: 'secondary' })).toBeNull();
     expect(scenicClass({ highway: 'residential' })).toBeNull();
     expect(scenicClass({ landuse: 'farmland' })).toBeNull();
     expect(scenicClass({ waterway: 'stream', name: 'Sour Milk Gill' })).toMatchObject({ cls: 'water', area: false, reach: 25 });

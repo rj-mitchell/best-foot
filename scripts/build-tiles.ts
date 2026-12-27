@@ -109,11 +109,11 @@ interface Group {
 const groups: Group[] = [];
 /** Way id → the groups it belongs to. */
 const groupsOfWay = new Map<number, number[]>();
-/** Scenery reaches a little past its own edge (a path beside a river), so it goes in neighbouring buckets too. */
-const MARGIN = 0.002;
+/** Scenery reaches past its own edge (a path beside a river; a motorway 300 m off), so it goes in neighbouring buckets too. */
+const MARGIN = 0.003;
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
 function dropScenery(f: ScenicFeature, south: number, west: number, north: number, east: number) {
-  drop('s', f, south - MARGIN, west - MARGIN * 1.6, north + MARGIN, east + MARGIN * 1.6);
+  drop('s', f, south - MARGIN, west - MARGIN * 1.8, north + MARGIN, east + MARGIN * 1.8);
   counts.scenery++;
 }
 

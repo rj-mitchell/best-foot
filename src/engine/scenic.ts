@@ -22,8 +22,10 @@ export const WATER = 1;
 export const WOOD = 2;
 export const OPEN = 4;
 export const COAST = 8;
-/** Somewhere you would rather not walk: industry, car parks, a motorway alongside. */
+/** Somewhere you would rather not walk: industry, car parks, a motorway or main road within earshot. */
 export const GRIM = 16;
+/** Right beside a motorway or dual carriageway: worse again. Only ever set along with GRIM. */
+export const LOUD = 32;
 
 export type ScenicClass = 'water' | 'coast' | 'wood' | 'open' | 'grim';
 
@@ -33,6 +35,8 @@ export interface ScenicFeature {
   area: boolean;
   /** For a line, how near (m) a path must be to count; a sensible default otherwise. */
   reach?: number;
+  /** For roads: how close (m) counts as right beside the traffic. */
+  loud?: number;
   /** What the river, lake or beach is called, if anything. */
   name?: string;
   /** Flat [lat, lon, …] lines. For an area: its rings, whole or in pieces, in any order. */
@@ -44,7 +48,7 @@ export interface ScenicFeature {
  * `buildQuery` in osm.ts and the filter list in scripts/build-tiles.sh fetch
  * exactly the objects this recognises: change them together.
  */
-export function scenicClass(t: Record<string, string>): { cls: ScenicClass; area: boolean; reach?: number } | null {
+export function scenicClass(t: Record<string, string>): { cls: ScenicClass; area: boolean; reach?: number; loud?: number } | null {
   if (t.natural === 'coastline') return { cls: 'coast', area: false };
   if (t.natural === 'beach') return { cls: 'coast', area: true };
   if (t.waterway === 'river' || t.waterway === 'canal') {
@@ -67,8 +71,12 @@ export function scenicClass(t: Record<string, string>): { cls: ScenicClass; area
   if (GRIM_LANDUSE.test(t.landuse ?? '') || /^(wastewater_plant|works)$/.test(t.man_made ?? '') || /^(plant|substation)$/.test(t.power ?? ''))
     return { cls: 'grim', area: true };
   if (t.amenity === 'parking' && t.parking !== 'underground') return { cls: 'grim', area: true };
-  if (/^(motorway|trunk)(_link)?$/.test(t.highway ?? '') && !(t.tunnel && t.tunnel !== 'no'))
-    return { cls: 'grim', area: false, reach: t.highway!.startsWith('motorway') ? 90 : 45 };
+  // Traffic noise: the busier the road, the further it carries.
+  if (/^(motorway|trunk|primary)(_link)?$/.test(t.highway ?? '') && !(t.tunnel && t.tunnel !== 'no')) {
+    if (t.highway!.startsWith('motorway')) return { cls: 'grim', area: false, reach: REACH_MOTORWAY, loud: 120 };
+    if (t.highway!.startsWith('trunk')) return { cls: 'grim', area: false, reach: 100, loud: 40 };
+    return { cls: 'grim', area: false, reach: 25 };
+  }
   return null;
 }
 
@@ -88,6 +96,8 @@ export function scenicName(t: Record<string, string>): string | undefined {
 }
 
 /** How close (m) a path must run to count as beside each kind of water. */
+/** A motorway can be heard a long way off. */
+export const REACH_MOTORWAY = 300;
 const REACH_STREAM = 25;
 const REACH_LINE = 45; // rivers and canals are drawn down their middle
 const REACH_SHORE = 70;
@@ -95,9 +105,18 @@ const REACH_COAST = 120;
 /** Areas smaller than this across (m) are garden ponds and roadside copses. */
 const MIN_SPAN: Record<ScenicClass, number> = { water: 120, coast: 60, wood: 180, open: 180, grim: 50 };
 
-const CELL_LAT = 0.0012; // about 130 m: more than the longest reach
+const CELL_LAT = 0.0012; // about 130 m: more than any reach but a motorway's
 const CELL_LON = 0.002;
-const cell = (lat: number, lon: number) => Math.floor(lat / CELL_LAT) * 1048576 + Math.floor((lon + 180) / CELL_LON);
+/** Motorways go in a grid of their own, three times as coarse: its cells are over 300 m even in Shetland. */
+const FAR = 3;
+const cell = (lat: number, lon: number, k = 1) => Math.floor(lat / (CELL_LAT * k)) * 1048576 + Math.floor((lon + 180) / (CELL_LON * k));
+
+/** One character a point: its flags as a base-64 digit (the first 32 are the base-32 digits). */
+const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_';
+const VALUE = new Uint8Array(128);
+for (let i = 0; i < DIGITS.length; i++) VALUE[DIGITS.charCodeAt(i)] = i;
+/** The flags of point `i` of a way's `scenic` string. */
+export const scenicFlags = (scenic: string, i: number): number => VALUE[scenic.charCodeAt(i)] || 0;
 
 interface Shape {
   bit: number;
@@ -130,10 +149,11 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
   if (!ways.length || !feats.length) return;
 
   /* Lines to be near (water's edge, coastline), in a grid; areas to be inside (woods, open country), by extent. */
-  const near: number[] = []; // lat1, lon1, lat2, lon2, reach, bit, index of name (or -1)
+  const near: number[] = []; // lat1, lon1, lat2, lon2, reach, bit, index of name (or -1), reach of LOUD (or 0)
   const names: string[] = [];
   const nameIndex = new Map<string, number>();
   const grid = new Map<number, number[]>();
+  const farGrid = new Map<number, number[]>();
   const shapes: Shape[] = [];
   const coarse = new Map<number, Shape[]>();
   const COARSE = 0.02;
@@ -162,18 +182,20 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
       for (const l of f.lines)
         for (let i = 0; i + 3 < l.length; i += 2) {
           const at = near.length;
-          near.push(l[i], l[i + 1], l[i + 2], l[i + 3], reach, bit, ni);
+          near.push(l[i], l[i + 1], l[i + 2], l[i + 3], reach, bit, ni, f.loud ?? 0);
           // Note the edge in every cell it passes through.
+          const scale = reach > 125 ? FAR : 1;
+          const into = scale > 1 ? farGrid : grid;
           const steps = Math.max(1, Math.ceil(Math.max(Math.abs(l[i + 2] - l[i]) / CELL_LAT, Math.abs(l[i + 3] - l[i + 1]) / CELL_LON) * 2));
           let last = -1;
           for (let k = 0; k <= steps; k++) {
-            const c = cell(l[i] + ((l[i + 2] - l[i]) * k) / steps, l[i + 1] + ((l[i + 3] - l[i + 1]) * k) / steps);
+            const c = cell(l[i] + ((l[i + 2] - l[i]) * k) / steps, l[i + 1] + ((l[i + 3] - l[i + 1]) * k) / steps, scale);
             if (c === last) continue;
             last = c;
-            const list = grid.get(c);
+            const list = into.get(c);
             if (list) {
               if (list[list.length - 1] !== at) list.push(at);
-            } else grid.set(c, [at]);
+            } else into.set(c, [at]);
           }
         }
       continue;
@@ -214,19 +236,23 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
       const lon = c[2 * i + 1];
       let f = 0;
       let named = -1;
-      if (near.length) {
-        const home = cell(lat, lon);
+      for (const [g, scale] of [[grid, 1], [farGrid, FAR]] as const) {
+        if (!g.size) continue;
+        const home = cell(lat, lon, scale);
         for (let a = -1; a <= 1; a++)
           for (let b = -1; b <= 1; b++) {
-            const list = grid.get(home + a * 1048576 + b);
+            const list = g.get(home + a * 1048576 + b);
             if (!list) continue;
             for (const at of list) {
               const bit = near[at + 5];
               const ni = near[at + 6];
-              // Already known to be beside water here: only a name could add anything.
-              if (f & bit && (ni < 0 || named === ni || named === -2)) continue;
-              if (projectOnSegment(lat, lon, near[at], near[at + 1], near[at + 2], near[at + 3]).dist > near[at + 4]) continue;
+              const loud = near[at + 7];
+              // Already known to be beside water here: only a name (or, of a road, how close it is) could add anything.
+              if (f & bit && (ni < 0 || named === ni || named === -2) && (!loud || f & LOUD)) continue;
+              const d = projectOnSegment(lat, lon, near[at], near[at + 1], near[at + 2], near[at + 3]).dist;
+              if (d > near[at + 4]) continue;
               f |= bit;
+              if (d <= loud) f |= LOUD;
               if (ni >= 0 && named !== ni) {
                 (tally ??= new Map()).set(ni, (tally.get(ni) ?? 0) + 1);
                 named = named === -1 ? ni : -2; // two names at one point is plenty
@@ -245,7 +271,7 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
     }
     if (any) {
       let s = '';
-      for (let i = 0; i < n; i++) s += flags[i].toString(32);
+      for (let i = 0; i < n; i++) s += DIGITS[flags[i]];
       w.scenic = s;
     } else delete w.scenic;
     let top = -1;
@@ -260,18 +286,19 @@ export function mergeScenic(a: string | undefined, b: string | undefined): strin
   if (!a || !b) return a ?? b;
   if (a === b || a.length !== b.length) return a;
   let s = '';
-  for (let i = 0; i < a.length; i++) s += (parseInt(a[i], 32) | parseInt(b[i], 32)).toString(32);
+  for (let i = 0; i < a.length; i++) s += DIGITS[scenicFlags(a, i) | scenicFlags(b, i)];
   return s;
 }
 
 /** How much nicer (as a cut in routing cost, 0–1) a point with these flags is to walk past. */
 export function scenicAppeal(flags: number): number {
-  if (!(flags & ~GRIM)) return 0;
+  if (!(flags & ~(GRIM | LOUD))) return 0;
   const wet = flags & COAST ? 0.3 : flags & WATER ? 0.26 : 0;
   const green = flags & WOOD ? 0.13 : flags & OPEN ? 0.11 : 0;
   const nice = Math.min(0.36, wet + green * (wet ? 0.5 : 1));
   // A canal through an industrial estate is still a canal, but less of one.
-  return flags & GRIM ? nice / 2 : nice;
+  // …and a wood beside a motorway is hardly a wood at all.
+  return flags & LOUD ? nice / 4 : flags & GRIM ? nice / 2 : nice;
 }
 
 export interface ScenicLengths {
@@ -279,8 +306,10 @@ export interface ScenicLengths {
   coast: number;
   wood: number;
   open: number;
-  /** Metres through industry and car parks or beside a motorway. */
+  /** Metres through industry and car parks, or within earshot of a motorway or main road. */
   grim: number;
+  /** Metres of that right beside a motorway or dual carriageway. */
+  loud: number;
 }
 
 /** A named river, lake or beach and how far a walk runs beside it. */
@@ -295,12 +324,12 @@ export interface WaterBeside {
  * between what its two ends have.
  */
 export function scenicAlong(coords: number[], scenic: string | undefined, i0: number, i1: number): ScenicLengths & { appeal: number; length: number } {
-  const out = { water: 0, coast: 0, wood: 0, open: 0, grim: 0, appeal: 0, length: 0 };
+  const out = { water: 0, coast: 0, wood: 0, open: 0, grim: 0, loud: 0, appeal: 0, length: 0 };
   if (!scenic) return out;
   let weighted = 0;
-  let prev = parseInt(scenic[i0], 32) || 0;
+  let prev = scenicFlags(scenic, i0);
   for (let i = i0; i < i1; i++) {
-    const next = parseInt(scenic[i + 1], 32) || 0;
+    const next = scenicFlags(scenic, i + 1);
     const d = fastDist(coords[2 * i], coords[2 * i + 1], coords[2 * i + 2], coords[2 * i + 3]);
     out.length += d;
     if (prev | next) {
@@ -312,6 +341,7 @@ export function scenicAlong(coords: number[], scenic: string | undefined, i0: nu
         if (f & WOOD) out.wood += half;
         if (f & OPEN) out.open += half;
         if (f & GRIM) out.grim += half;
+        if (f & LOUD) out.loud += half;
       }
       weighted += ((scenicAppeal(prev) + scenicAppeal(next)) / 2) * d;
     }

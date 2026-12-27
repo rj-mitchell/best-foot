@@ -24,16 +24,24 @@ export const MIN_FACTOR = 0.5;
 const FOOT_OK = new Set(['yes', 'designated', 'permissive', 'public', 'official']);
 const BLOCKED = new Set(['no', 'private', 'customers', 'delivery', 'agricultural', 'forestry', 'military']);
 
+/**
+ * How much longer a metre of each class of road feels than a metre of
+ * footpath, with no pavement. The busier and faster the traffic, the worse.
+ */
 const ROAD_FACTOR: Record<string, number> = {
   living_street: 1.2,
-  residential: 1.45,
-  unclassified: 1.7,
-  road: 1.8,
-  tertiary: 2.5,
-  secondary: 3.6,
-  primary: 5,
-  trunk: 9,
+  residential: 1.5,
+  unclassified: 1.8,
+  road: 1.9,
+  tertiary: 3,
+  secondary: 5,
+  primary: 8,
+  trunk: 12,
 };
+
+/** A pavement makes a road safe, not quiet: it takes off less the busier the road. */
+const paved = (base: number) => Math.max(1.3, base * 0.55 + 0.35);
+
 
 function hasSidewalk(t: Record<string, string>): boolean {
   const s = t.sidewalk;
@@ -107,7 +115,7 @@ export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: bool
       if (base === undefined) return null;
       kind = hw === 'tertiary' || hw === 'secondary' || hw === 'primary' || hw === 'trunk' ? 'road' : 'lane';
       factor = base;
-      if (hasSidewalk(tags)) factor = Math.max(1.3, factor * 0.6);
+      if (hasSidewalk(tags)) factor = paved(base);
       else if (hw === 'trunk' && !footAllowed) factor *= 2;
     }
   }

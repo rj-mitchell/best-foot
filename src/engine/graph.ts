@@ -53,6 +53,8 @@ const SCENIC_PULL: Record<GraphWay['kind'], number> = { path: 1, track: 1, lane:
 
 /** How much longer a metre of grim surroundings feels. */
 const GRIM_PUSH = 0.6;
+/** …and how much more again right beside a motorway or dual carriageway. */
+const LOUD_PUSH = 1.4;
 
 function polylineLength(c: number[], i0: number, i1: number): number {
   let d = 0;
@@ -158,7 +160,7 @@ export class Graph {
           let sway = 1;
           if (gw.scenic) {
             const sc = scenicAlong(w.coords, gw.scenic, i0, i);
-            sway = (1 - sc.appeal * SCENIC_PULL[gw.kind] * taste.weight) * (1 + (GRIM_PUSH * taste.weight * sc.grim) / (sc.length || 1));
+            sway = (1 - sc.appeal * SCENIC_PULL[gw.kind] * taste.weight) * (1 + (taste.weight * (GRIM_PUSH * sc.grim + LOUD_PUSH * sc.loud)) / (sc.length || 1));
           }
           g.addEdge({ u, v, len, cost: len * Math.max(MIN_FACTOR, gw.factor * sway), way: wi, i0, i1: i });
         }
@@ -178,7 +180,7 @@ export class Graph {
     const all = scenicAlong(w.coords, w.scenic, e.i0, e.i1);
     // Half of an edge cut in two by a snapped point: its share of the whole.
     const k = e.geom && all.length ? e.len / all.length : 1;
-    return { water: all.water * k, coast: all.coast * k, wood: all.wood * k, open: all.open * k, grim: all.grim * k };
+    return { water: all.water * k, coast: all.coast * k, wood: all.wood * k, open: all.open * k, grim: all.grim * k, loud: all.loud * k };
   }
 
   private addEdge(e: Edge, register = true): number {

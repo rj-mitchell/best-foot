@@ -643,3 +643,19 @@ a { color: var(--green-dark); }
   color: var(--muted);
 }
 .offline-line { margin: 8px 0 0; }
+
+/* Car parks and stations near the chosen start */
+.start-nearby { margin-top: 8px; }
+.start-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.start-chip {
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 13.5px;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.start-chip:hover { background: var(--green-tint); }

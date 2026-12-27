@@ -108,7 +108,7 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
   return (
     <div class="panel">
       <h2 class="panel-title">Where from?</h2>
-      <StartPicker start={s.start} near={near} onPick={(p) => update({ start: p })} onClear={() => update({ start: null })} />
+      <StartPicker start={s.start} near={near} units={units} onPick={(p) => update({ start: p })} onClear={() => update({ start: null })} />
 
       <h2 class="panel-title">How far?</h2>
       <div class="segmented" role="group" aria-label="Choose by distance or time">

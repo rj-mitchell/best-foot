@@ -66,7 +66,10 @@ const GRIM_LANDUSE = 'industrial|landfill|quarry|railway|construction|brownfield
 
 export function buildQuery(b: BBox): string {
   const box = `${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)}`;
-  return `[out:json][timeout:50][maxsize:268435456][bbox:${box}];
+  // A motorway is heard from further off than anything else is seen: look for those a little beyond the edge.
+  const far = `${(b.south - 0.003).toFixed(5)},${(b.west - 0.0054).toFixed(5)},${(b.north + 0.003).toFixed(5)},${(b.east + 0.0054).toFixed(5)}`;
+  // (A box set for the whole query would clip them, so each statement is given its own below.)
+  const q = `[out:json][timeout:50][maxsize:268435456];
 (
   way[highway~"^(${ROAD_CLASSES})$"][footway!~"^(sidewalk|crossing)$"];
   way[highway=service][service!~"^(driveway|parking_aisle|drive-through|emergency_access)$"];
@@ -108,7 +111,7 @@ out tags bb qt;
   way[amenity=parking](if: length() > 100);
   way[man_made~"^(wastewater_plant|works)$"];
   way[power~"^(plant|substation)$"](if: length() > 100);
-  way[highway~"^(motorway|motorway_link)$"];
+  way[highway~"^(motorway|motorway_link)$"](${far});
 );
 out tags geom qt;
 (
@@ -117,6 +120,7 @@ out tags geom qt;
   rel[leisure~"^(nature_reserve|park)$"];
 );
 out geom qt;`;
+  return q.replace(/^(  (?:way|node|nwr|wr|rel)\[.*?)(\(\d[^()]*\))?;$/gm, (_, statement, own) => `${statement}${own ?? `(${box})`};`);
 }
 
 /*

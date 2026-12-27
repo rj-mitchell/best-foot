@@ -1,6 +1,6 @@
 /** Messages between the page and the engine worker. */
 import type { BBox, LatLon } from '../engine/geo';
-import type { RouteResult, SuggestRequest, SuggestResponse } from '../engine/planner';
+import type { RouteResult, StartPoint, SuggestRequest, SuggestResponse } from '../engine/planner';
 import type { TransitInfo } from '../engine/transit';
 
 export interface TrailFeatureProps {
@@ -24,6 +24,8 @@ export interface Methods {
   route: { args: { waypoints: LatLon[]; paceKmh: number }; result: RouteResult };
   transit: { args: { from: LatLon; to: LatLon; when: string }; result: TransitInfo };
   trails: { args: { bbox: BBox }; result: TrailsGeoJSON };
+  /** Car parks and stations near a point. */
+  starts: { args: { near: LatLon }; result: StartPoint[] };
   /** Start downloading the paths a search from here would need. */
   warm: { args: { start: LatLon; meters: number }; result: void };
 }

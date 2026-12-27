@@ -1,23 +1,45 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { LatLon } from '../../engine/geo';
 import { inBritishIsles } from '../../engine/geo';
+import type { StartPoint } from '../../engine/planner';
+import { call } from '../api';
+import { fmtShort, type Units } from '../format';
 import { describePoint, searchPlaces, type Place } from '../geocode';
 
 interface Props {
   start: (LatLon & { label: string }) | null;
   /** Bias search results towards what the map is showing. */
   near: () => LatLon | null;
+  units: Units;
   onPick: (p: LatLon & { label: string }) => void;
   onClear: () => void;
 }
 
-export function StartPicker({ start, near, onPick, onClear }: Props) {
+export function StartPicker({ start, near, units, onPick, onClear }: Props) {
   const [text, setText] = useState('');
   const [hits, setHits] = useState<Place[]>([]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  /** Car parks and stations near the chosen start: where a walk more likely begins than at a summit or village centre. */
+  const [nearby, setNearby] = useState<StartPoint[]>([]);
+  const startLat = start?.lat;
+  const startLon = start?.lon;
+
+  useEffect(() => {
+    setNearby([]);
+    if (startLat == null || startLon == null || !inBritishIsles({ lat: startLat, lon: startLon })) return;
+    let stale = false;
+    call('starts', { near: { lat: startLat, lon: startLon } })
+      .then((found) => {
+        if (!stale) setNearby(found.filter((f) => f.distance > 80));
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [startLat, startLon]);
 
   useEffect(() => {
     const q = text.trim();
@@ -33,12 +55,12 @@ export function StartPicker({ start, near, onPick, onClear }: Props) {
         if (!ctl.signal.aborted) {
           setHits(res);
           setOpen(true);
-          setError(res.length ? null : 'No UK places match that.');
+          setError(res.length ? null : 'No places in Britain or Ireland match that.');
         }
       } catch (e) {
         if (!ctl.signal.aborted) setError('Place search is unavailable — tap the map to choose a start instead.');
       }
-    }, 280);
+    }, 350);
     return () => clearTimeout(timer);
   }, [text]);
 
@@ -65,16 +87,39 @@ export function StartPicker({ start, near, onPick, onClear }: Props) {
 
   if (start) {
     return (
-      <div class="start-chosen">
-        <span class="dot dot-start" aria-hidden="true" />
-        <div class="start-label">
-          <span class="muted small">Starting from</span>
-          <b>{start.label}</b>
+      <>
+        <div class="start-chosen">
+          <span class="dot dot-start" aria-hidden="true" />
+          <div class="start-label">
+            <span class="muted small">Starting from</span>
+            <b>{start.label}</b>
+          </div>
+          <button class="btn btn-quiet" onClick={onClear}>
+            Change
+          </button>
         </div>
-        <button class="btn btn-quiet" onClick={onClear}>
-          Change
-        </button>
-      </div>
+        {nearby.length > 0 && (
+          <div class="start-nearby">
+            <span class="muted small">Or start from a car park or station nearby:</span>
+            <div class="start-chips">
+              {nearby.map((n) => (
+                <button
+                  key={`${n.lat},${n.lon}`}
+                  class="start-chip"
+                  onClick={() => onPick({ lat: n.lat, lon: n.lon, label: n.name === 'Car park' ? `Car park near ${start.label.replace(/^Car park near /, '')}` : n.name })}
+                >
+                  <span aria-hidden="true">{n.kind === 'station' ? '🚉' : '🅿'}</span> {n.name}
+                  <span class="muted">
+                    {' '}
+                    · {fmtShort(n.distance, units)}
+                    {n.free === true ? ' · free' : n.free === false ? ' · pay' : ''}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 

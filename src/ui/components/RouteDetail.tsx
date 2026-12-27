@@ -381,7 +381,8 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
           )}
           {(shown.scenic?.grim ?? 0) > 300 && (
             <div class="muted small">
-              About {fmtShort(shown.scenic!.grim, units)} passes industry, car parks or a main road — the route keeps this as short as it can.
+              About {fmtShort(shown.scenic!.grim, units)} is by industry, car parks or within earshot of a busy road
+              {(shown.scenic!.loud ?? 0) > 150 ? ` (${fmtShort(shown.scenic!.loud, units)} of it right beside one)` : ''} — the route keeps this as short as it can.
             </div>
           )}
         </section>

@@ -49,6 +49,16 @@ export interface NearbyPlace extends Poi {
   dist: number;
 }
 
+/** Somewhere people usually set off from. */
+export interface StartPoint extends LatLon {
+  kind: 'parking' | 'station';
+  name: string;
+  /** Metres from the point asked about. */
+  distance: number;
+  /** Whether parking is free, where the map says. */
+  free?: boolean;
+}
+
 export interface RouteResult {
   id: string;
   title: string;
@@ -331,6 +341,41 @@ export class Planner {
   }
 
   /**
+   * The usual places to set off from near a point: railway stations and car
+   * parks, nearest first. Car parks side by side count once.
+   */
+  async startsNear(p: LatLon, radius = 2000): Promise<StartPoint[]> {
+    const tiles = await this.deps.tiles.ensure(bboxAround(p, radius));
+    const seen = new Set<string>();
+    const all: StartPoint[] = [];
+    for (const t of tiles)
+      for (const poi of t.pois) {
+        if ((poi.kind !== 'parking' && poi.kind !== 'station') || seen.has(poi.id)) continue;
+        seen.add(poi.id);
+        const distance = fastDist(p.lat, p.lon, poi.lat, poi.lon);
+        if (distance > radius) continue;
+        const fee = poi.info?.fee;
+        all.push({
+          kind: poi.kind,
+          name: poi.name ?? (poi.kind === 'station' ? 'Station' : 'Car park'),
+          lat: poi.lat,
+          lon: poi.lon,
+          distance,
+          ...(fee === 'no' ? { free: true } : fee && fee !== 'no' ? { free: false } : {}),
+        });
+      }
+    all.sort((a, b) => a.distance - b.distance);
+    const out: StartPoint[] = [];
+    const most = { parking: 4, station: 2 };
+    for (const s of all) {
+      if (out.filter((o) => o.kind === s.kind).length >= most[s.kind]) continue;
+      if (s.kind === 'parking' && out.some((o) => o.kind === 'parking' && fastDist(o.lat, o.lon, s.lat, s.lon) < 200)) continue;
+      out.push(s);
+    }
+    return out;
+  }
+
+  /**
    * Start downloading the path data a search from `start` for `meters` would
    * need, so it is already there (or on its way) when the search is run.
    */
@@ -566,7 +611,10 @@ export class Planner {
       if (!loops.length) notes.push('No circular walk of that length was found from here — try a different distance.');
     }
     const loopGraph = g;
-    let pickedLoops = takeDiverse(loops, loopGraph, 4, 0.55);
+    // Walks that spend a good part of their length right beside a motorway are shown only for want of others.
+    const quiet = loops.filter((l) => (l.r.scenic?.loud ?? 0) < 0.06 * l.r.length);
+    let pickedLoops = takeDiverse(quiet, loopGraph, 4, 0.55);
+    if (pickedLoops.length < 2) pickedLoops = takeDiverse(loops, loopGraph, 4, 0.55);
     // Only show there-and-back walks when there are few real circuits.
     const circuits = pickedLoops.filter((l) => l.c.shape !== 'out-and-back');
     if (circuits.length >= 2) pickedLoops = circuits;

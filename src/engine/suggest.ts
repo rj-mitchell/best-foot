@@ -226,7 +226,12 @@ function interestAlong(highlights: Highlight[]): number {
   return total;
 }
 
-function scoreCandidate(c: Omit<Candidate, 'score'>, target: number): number {
+/**
+ * What a walk scores, term by term (each already weighted, so they add up to
+ * the score). Kept apart from the sum so that it is possible to see why one
+ * walk was preferred to another.
+ */
+export function scoreTerms(c: Omit<Candidate, 'score'>, target: number): Record<string, number> {
   const s = c.stats;
   const L = s.length;
   const distFit = 1 - Math.min(1, Math.abs(L - target) / (0.25 * target));
@@ -238,25 +243,39 @@ function scoreCandidate(c: Omit<Candidate, 'score'>, target: number): number {
   // Places of interest, with less and less added by each one more.
   const interest = 1 - Math.exp(-interestAlong(c.highlights) / 2.2);
   const refresh = c.highlights.some((h) => isRefreshment(h.kind)) ? 1 : 0;
-  let score =
-    0.3 * distFit +
-    0.26 * natural +
-    0.08 * waymarked +
-    0.22 * taste.weight * scenery +
-    (0.07 + 0.13 * taste.weight) * interest +
-    0.03 * refresh -
-    0.3 * taste.weight * Math.min(1, s.scenic.grim / L / 0.25) -
-    0.3 * (s.byKind.road / L) -
-    0.15 * (s.unverified / L) -
-    0.1 * (s.demanding / L);
+  const terms: Record<string, number> = {
+    length: 0.3 * distFit,
+    offRoad: 0.3 * natural,
+    waymarked: 0.08 * waymarked,
+    scenery: 0.22 * taste.weight * scenery,
+    interest: (0.07 + 0.13 * taste.weight) * interest,
+    refreshment: 0.03 * refresh,
+    grim: -0.3 * taste.weight * Math.min(1, s.scenic.grim / L / 0.25),
+    // Right beside a motorway is worse than anything else on the list: a tenth of the walk there costs as much as the wrong length.
+    motorway: -0.3 * taste.weight * Math.min(1, s.scenic.loud / L / 0.1),
+    busyRoad: -0.45 * (s.byKind.road / L),
+    unverified: -0.15 * (s.unverified / L),
+    demanding: -0.1 * (s.demanding / L),
+  };
   if (c.shape === 'linear') {
-    score += 0.2;
+    terms.shape = 0.2;
   } else {
     const round = Math.min(1, (4 * Math.PI * enclosedArea(c.coords)) / (L * L) / 0.35);
-    score += 0.16 * fresh + 0.1 * round;
-    if (c.shape === 'out-and-back') score -= 0.12;
+    terms.fresh = 0.16 * fresh;
+    terms.shape = 0.1 * round - (c.shape === 'out-and-back' ? 0.12 : 0);
   }
+  return terms;
+}
+
+function scoreCandidate(c: Omit<Candidate, 'score'>, target: number): number {
+  let score = 0;
+  for (const v of Object.values(scoreTerms(c, target))) score += v;
   return score;
+}
+
+/** A walk made some other way (a planned route, a well-known walk), rated as a suggestion would be. */
+export function rateWalk(g: Graph, walk: Walk, target: number, shape?: Shape): Candidate | null {
+  return finish(g, walk, target, shape);
 }
 
 function finish(

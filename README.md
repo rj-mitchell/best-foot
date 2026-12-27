@@ -26,11 +26,17 @@ everything runs in the browser, on open data.
   descent, a difficulty grade, an elevation profile, what is underfoot (paths /
   tracks / lanes / roads), the named trails it follows and what you pass on the
   way.
+- **Start where walks start.** Search understands "Edale station" and "Malham
+  car park" (the map lists them as plain "Edale" and "Malham"), and puts
+  stations, car parks, villages and hills ahead of bus stops and shops of the
+  same name. Once a start is chosen, the nearest car parks and stations are
+  offered as one-tap alternatives.
 - **Scenery first.** Walks are drawn towards rivers, lakes, the coast, woodland
   and open country, and to things worth seeing — a castle or a waterfall most,
   but a standing stone, a village church, a holy well or a trig point too. They
-  are steered away from industrial estates, car parks, quarries and paths
-  beside motorways. Each walk says how much of it is beside water, in woods or
+  are steered away from industrial estates, car parks, quarries and busy
+  roads: the busier the road the more it costs to walk along, and a motorway
+  is given a wide berth, not just kept off. Each walk says how much of it is beside water, in woods or
   in open country, and which river or lake it follows.
 - **Stop on the way.** Ask for a pub, a café or either, and walks are built to
   call at one partway round. Every walk shows its best place for a break.
@@ -185,11 +191,17 @@ final list favours walks that differ from each other.
 point of every path is checked against the map's rivers, canals, named
 streams, lakes,
 coastline, woods, heaths, parks and nature reserves, and against industrial
-land, car parks and trunk roads, and gets a flag for each it is beside or
-inside. The shapes are then discarded and only the flags are stored (one
+land, car parks and main roads, and gets a flag for each it is beside or
+inside. Traffic counts by how far it carries: within 25 m of an A-road, 100 m
+of a trunk road and 300 m of a motorway, with a second, heavier mark close in
+(40 m of a trunk road, 120 m of a motorway). The shapes are then discarded and only the flags are stored (one
 character a point). Routing treats a scenic metre as up to a third shorter
-than it is and a grim one as 60% longer, so routes bend towards one and away
-from the other without going wildly out of their way. **Places of interest**
+than it is, a grim one as 60% longer and one right beside a motorway as
+three times as long, so routes bend towards one and away from the other
+without going wildly out of their way. That is on top of the cost of the way
+itself: a metre along an unpaved A-road counts as eight of footpath, a B-road
+five, a country lane just under two, and a pavement takes off less the busier
+the road. **Places of interest**
 are weighted from about 1 (castle, waterfall, viewpoint, summit) down to 0.15
 (a memorial), more if there is an encyclopedia article about them; the better
 ones are tried as turning points, and what a walk passes counts towards its
@@ -264,6 +276,10 @@ Attribution for whichever layers are showing is displayed on the map.
 - **Not for navigation in poor conditions.** Terrain difficulty is only
   roughly reflected (routes over ground tagged as demanding are flagged).
   Carry a proper map in the hills.
+- **Place search is by name.** A car park with no name on the map cannot be
+  searched for (pick the place, then one of the car parks offered nearby), and
+  a station whose name is one very common word ("Hope") may need its county
+  adding.
 - **Britain and Ireland only.** Great Britain, Ireland and the Isle of Man.
   The Channel Islands are not covered. Bus and train times outside Great
   Britain depend on what the open timetable feeds hold.

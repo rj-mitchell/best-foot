@@ -202,7 +202,7 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
   let unverified = 0;
   let demanding = 0;
   let repeated = 0;
-  const scenic: ScenicLengths = { water: 0, coast: 0, wood: 0, open: 0, grim: 0 };
+  const scenic: ScenicLengths = { water: 0, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 };
   const beside = new Map<string, number>();
   const seen = new Set<string>();
   const trail = new Map<number, number>();
@@ -227,6 +227,7 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
       scenic.wood += sc.wood;
       scenic.open += sc.open;
       scenic.grim += sc.grim;
+      scenic.loud += sc.loud;
       if (w.beside && !again) beside.set(w.beside, (beside.get(w.beside) ?? 0) + sc.water + sc.coast);
     }
   }

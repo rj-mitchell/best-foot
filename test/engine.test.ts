@@ -70,7 +70,13 @@ describe('walking profile', () => {
 describe('overpass data', () => {
   it('builds a query for the box', () => {
     const q = buildQuery({ south: 54.5, west: -3.2, north: 54.6, east: -3.1 });
-    expect(q).toContain('[bbox:54.50000,-3.20000,54.60000,-3.10000]');
+    // Every statement is kept to the box…
+    const box = '(54.50000,-3.20000,54.60000,-3.10000)';
+    const statements = q.split('\n').filter((l) => /^  (way|node|nwr|wr|rel)\[/.test(l));
+    expect(statements.length).toBeGreaterThan(30);
+    const beyond = statements.filter((l) => !l.endsWith(box + ';'));
+    // …except motorways, which are looked for a little past its edge.
+    expect(beyond).toEqual(['  way[highway~"^(motorway|motorway_link)$"](54.49700,-3.20540,54.60300,-3.09460);']);
     expect(q).toContain('route~"^(hiking|foot)$"');
   });
 

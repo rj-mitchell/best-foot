@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { LatLon } from '../../engine/geo';
-import { inUK } from '../../engine/geo';
+import { inBritishIsles } from '../../engine/geo';
 import { describePoint, searchPlaces, type Place } from '../geocode';
 
 interface Props {
@@ -50,7 +50,7 @@ export function StartPicker({ start, near, onPick, onClear }: Props) {
       async (pos) => {
         const p = { lat: pos.coords.latitude, lon: pos.coords.longitude };
         setBusy(false);
-        if (!inUK(p)) return setError('Trails only covers the UK for now.');
+        if (!inBritishIsles(p)) return setError('Trails only covers Britain and Ireland for now.');
         onPick({ ...p, label: 'My location' });
         const label = await describePoint(p);
         if (label) onPick({ ...p, label: `My location (${label.replace(/^Near /, 'near ')})` });

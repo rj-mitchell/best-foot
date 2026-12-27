@@ -131,9 +131,12 @@ export function tilesForBBox(b: BBox, z: number): Tile[] {
   return out;
 }
 
-/** Rough check that a point is in or near the UK (the app's supported area). */
-export function inUK(p: LatLon): boolean {
-  return p.lat > 49.8 && p.lat < 60.95 && p.lon > -8.7 && p.lon < 1.85;
+/**
+ * Rough check that a point is in or near the British Isles: Great Britain,
+ * Ireland and the Isle of Man, which is the area the app covers.
+ */
+export function inBritishIsles(p: LatLon): boolean {
+  return p.lat > 49.8 && p.lat < 60.95 && p.lon > -10.8 && p.lon < 1.85;
 }
 
 /**

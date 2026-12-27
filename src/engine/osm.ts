@@ -6,7 +6,7 @@ import { haversine, tileBBox, tileKey, tilesForBBox, type BBox, type Tile } from
 import { isRefreshment, type KV, type OsmRoute, type OsmWay, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
 export const TILE_ZOOM = 12;
-const TILE_VERSION = 4;
+export const TILE_VERSION = 4;
 const TILE_MAX_AGE_MS = 45 * 24 * 3600 * 1000;
 /** Largest block of tiles requested from Overpass in one query (per side). */
 const CHUNK = 3;
@@ -75,7 +75,41 @@ foreach.r->.x(.x out tags; way(r.x)(${box}); out ids;);
 out tags bb qt;`;
 }
 
-interface OverpassElement {
+/*
+ * The same selection as `buildQuery`, as plain tests on an object's tags. Used
+ * to build tiles from a country extract (scripts/build-tiles.ts), so that
+ * ready-made tiles hold exactly what a query would have returned. Change one
+ * and change the other.
+ */
+const ROAD_RE = new RegExp(`^(${ROAD_CLASSES})$`);
+
+/** Would `buildQuery` fetch a way with these tags as something to walk on? */
+export function isWalkWay(t: Record<string, string>): boolean {
+  if (!t.highway) return false;
+  if (ROAD_RE.test(t.highway) && !/^(sidewalk|crossing)$/.test(t.footway ?? '')) return true;
+  if (t.highway !== 'service') return false;
+  if (!/^(driveway|parking_aisle|drive-through|emergency_access)$/.test(t.service ?? '')) return true;
+  return !!(t.foot || t.designation);
+}
+
+/** Would `buildQuery` fetch an object of this type with these tags as a place? */
+export function isPlace(type: 'node' | 'way' | 'relation', t: Record<string, string>): boolean {
+  const named = !!t.name;
+  if (type === 'node') {
+    if (named && /^(peak|saddle)$/.test(t.natural ?? '')) return true;
+    if (named && /^(city|town|village|hamlet|suburb|locality)$/.test(t.place ?? '')) return true;
+  } else if (named && /^(water|wood)$/.test(t.natural ?? '')) return true;
+  if (named && /^(viewpoint|attraction)$/.test(t.tourism ?? '')) return true;
+  if (/^(pub|cafe|restaurant|biergarten|ice_cream|parking|toilets|drinking_water)$/.test(t.amenity ?? '')) return true;
+  if (named && /^(convenience|supermarket|bakery|farm|general|deli)$/.test(t.shop ?? '')) return true;
+  if (t.tourism === 'picnic_site') return true;
+  if (named && t.waterway === 'waterfall') return true;
+  if (named && /^(castle|ruins|monument|archaeological_site|fort)$/.test(t.historic ?? '')) return true;
+  if (named && /^(station|halt)$/.test(t.railway ?? '')) return true;
+  return false;
+}
+
+export interface OverpassElement {
   type: 'node' | 'way' | 'relation';
   id: number;
   tags?: Record<string, string>;
@@ -401,7 +435,32 @@ export function splitIntoTiles(area: ParsedArea, tiles: Tile[], now: number): Ti
   });
 }
 
-/** Loads map tiles of path data, from cache where possible. */
+/** What a set of ready-made tiles says about itself (written by scripts/build-tiles.ts). */
+interface ReadyManifest {
+  version: number;
+  zoom: number;
+  /** When the set was built, ms since 1970. */
+  built: number;
+  /** Tile x → the y of every tile that has anything in it. */
+  tiles: Record<string, number[]>;
+}
+
+/** Read a tile file, which may or may not still be gzipped by the time the browser hands it over. */
+async function readTileFile(res: Response): Promise<Omit<TileData, 'fetchedAt'>> {
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf[0] !== 0x1f || buf[1] !== 0x8b) return JSON.parse(new TextDecoder().decode(buf));
+  const plain = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(plain).json();
+}
+
+/**
+ * Loads map tiles of path data, from cache where possible.
+ *
+ * Tiles come from one of two places. If the app's host carries a ready-made
+ * set for the whole country (`readyUrl`), each tile is one small file: quick,
+ * and nothing to queue for. Otherwise, or if that fails, the public Overpass
+ * servers are asked to work the area out, which is much slower.
+ */
 export class TileStore {
   private mem = new Map<string, TileData>();
   private inflight = new Map<string, Promise<void>>();
@@ -412,11 +471,22 @@ export class TileStore {
   /** Downloads in progress that someone is waiting to see the result of. */
   private watchers = new Set<Progress>();
 
+  private fetchFn: FetchLike;
+  private readyUrl?: string;
+  private manifest: ReadyManifest | null = null;
+  private manifestAsked?: Promise<ReadyManifest | null>;
+  private manifestBusy = false;
+  private manifestTriedAt = 0;
+
   constructor(
     private kv: KV,
     fetchFn: FetchLike = fetch,
     endpoints: string[] = OVERPASS_ENDPOINTS,
+    /** Folder holding `manifest.json` and `12/<x>/<y>.json.gz`, if the host has ready-made tiles. */
+    readyUrl?: string,
   ) {
+    this.fetchFn = (url, init) => fetchFn(url, init);
+    this.readyUrl = readyUrl?.replace(/\/+$/, '');
     this.client = new OverpassClient(fetchFn, endpoints);
     this.client.onBusy = () => {
       for (const tell of this.watchers) tell('The map servers are busy — still trying…');
@@ -449,15 +519,79 @@ export class TileStore {
     return this.ensureTiles(tilesForBBox(bbox, TILE_ZOOM), progress);
   }
 
+  /** The list of ready-made tiles, if the host has a set this version of the app can read. */
+  private readyManifest(): Promise<ReadyManifest | null> {
+    if (!this.readyUrl) return Promise.resolve(null);
+    // Asked once and remembered. If there was none (offline, or no set on this host),
+    // look again now and then rather than on every search.
+    const recent = Date.now() - this.manifestTriedAt < 120_000;
+    if (this.manifestAsked && (this.manifestBusy || this.manifest || recent)) return this.manifestAsked;
+    this.manifestBusy = true;
+    this.manifestAsked = (async () => {
+      let found: ReadyManifest | null = null;
+      try {
+        const res = await this.fetchFn(`${this.readyUrl}/manifest.json`, { cache: 'no-cache' });
+        const m = res.ok ? ((await res.json()) as ReadyManifest) : null;
+        if (m && m.version === TILE_VERSION && m.zoom === TILE_ZOOM && m.tiles && m.built) found = m;
+      } catch {
+        // Not there, or not JSON: carry on without.
+      }
+      this.manifest = found;
+      this.manifestTriedAt = Date.now();
+      this.manifestBusy = false;
+      return found;
+    })();
+    return this.manifestAsked;
+  }
+
+  /** Fetch tiles from the ready-made set. Returns the ones that could not be had that way. */
+  private async fetchReady(tiles: Tile[], m: ReadyManifest): Promise<Tile[]> {
+    const failed: Tile[] = [];
+    const queue = [...tiles];
+    const one = async (t: Tile) => {
+      const key = tileKey(t);
+      if (!m.tiles[t.x]?.includes(t.y)) {
+        // Nothing to walk on here (open sea, mostly): known without asking.
+        this.mem.set(key, { key, version: TILE_VERSION, fetchedAt: m.built, ways: [], routes: [], pois: [] });
+        return;
+      }
+      const res = await this.fetchFn(`${this.readyUrl}/${TILE_ZOOM}/${t.x}/${t.y}.json.gz`);
+      if (!res.ok) throw new Error(`Tile ${key}: ${res.status}`);
+      const body = await readTileFile(res);
+      if (body.key !== key || body.version !== TILE_VERSION) throw new Error(`Tile ${key} is not what was asked for`);
+      const td: TileData = { ...body, fetchedAt: m.built };
+      this.mem.set(key, td);
+      void this.kv.set('tile:' + key, td).catch(() => undefined);
+    };
+    const workers = Array.from({ length: Math.min(6, queue.length) }, async () => {
+      for (let t = queue.shift(); t; t = queue.shift()) {
+        const key = tileKey(t);
+        const p = this.inflight.get(key) ?? one(t);
+        this.inflight.set(key, p);
+        try {
+          await p;
+        } catch {
+          failed.push(t);
+        } finally {
+          if (this.inflight.get(key) === p) this.inflight.delete(key);
+        }
+      }
+    });
+    await Promise.all(workers);
+    return failed.filter((t) => !this.mem.has(tileKey(t)));
+  }
+
   /** Make sure the given tiles are loaded; returns them. */
   async ensureTiles(tiles: Tile[], progress?: Progress): Promise<TileData[]> {
     const cached = await Promise.all(tiles.map((t) => this.fromCache(tileKey(t))));
-    const now = Date.now();
-    const missing = tiles.filter((_, i) => !cached[i]);
-    const stale = tiles.filter((_, i) => cached[i] && now - cached[i]!.fetchedAt > TILE_MAX_AGE_MS);
+    let missing = tiles.filter((_, i) => !cached[i]);
 
     if (missing.length) {
       progress?.('Downloading paths and trails…');
+      const m = await this.readyManifest();
+      if (m) missing = await this.fetchReady(missing, m);
+    }
+    if (missing.length) {
       if (progress) this.watchers.add(progress);
       try {
         await this.fetchTiles(missing, progress);
@@ -465,10 +599,27 @@ export class TileStore {
         if (progress) this.watchers.delete(progress);
       }
     }
-    // Refresh old tiles in the background; a failure just keeps the old copy.
-    if (stale.length) void this.fetchTiles(stale).catch(() => undefined);
+    // Bring old copies up to date in the background; a failure just keeps the old copy.
+    void this.refresh(tiles.map((t, i) => (cached[i] ? { tile: t, fetchedAt: cached[i]!.fetchedAt } : null)));
 
     return tiles.map((t) => this.mem.get(tileKey(t))!).filter(Boolean);
+  }
+
+  private async refresh(have: ({ tile: Tile; fetchedAt: number } | null)[]): Promise<void> {
+    try {
+      const m = await this.readyManifest();
+      if (m) {
+        // Ready-made tiles are out of date when a newer set has been built.
+        const old = have.filter((h) => h && h.fetchedAt < m.built).map((h) => h!.tile);
+        if (old.length) await this.fetchReady(old, m);
+        return;
+      }
+      const now = Date.now();
+      const old = have.filter((h) => h && now - h.fetchedAt > TILE_MAX_AGE_MS).map((h) => h!.tile);
+      if (old.length) await this.fetchTiles(old);
+    } catch {
+      // Still have the copy we started with.
+    }
   }
 
   private async withSlot<T>(fn: () => Promise<T>): Promise<T> {

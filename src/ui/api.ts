@@ -19,6 +19,15 @@ worker.onmessage = (ev: MessageEvent<Reply>) => {
   else p.reject(new Error(msg.message));
 };
 
+// If the engine fails to start or falls over, say so rather than leave every request waiting.
+worker.onerror = (ev) => {
+  const error = new Error(`The route engine stopped unexpectedly${ev.message ? ` (${ev.message})` : ''}. Reload the page to try again.`);
+  for (const p of pending.values()) p.reject(error);
+  pending.clear();
+  broken = error;
+};
+let broken: Error | null = null;
+
 export function call<M extends keyof Methods>(
   method: M,
   args: Methods[M]['args'],
@@ -26,6 +35,7 @@ export function call<M extends keyof Methods>(
   /** Called with part of the answer when the engine has some of it ready early. */
   first?: (soFar: Methods[M]['result']) => void,
 ): Promise<Methods[M]['result']> {
+  if (broken) return Promise.reject(broken);
   const id = nextId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject, progress, first: first as (v: unknown) => void });

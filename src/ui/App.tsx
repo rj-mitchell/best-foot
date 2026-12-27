@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { inUK, type BBox, type LatLon } from '../engine/geo';
+import { inBritishIsles, type BBox, type LatLon } from '../engine/geo';
 import type { RouteResult } from '../engine/planner';
 import { call } from './api';
 import { FindPanel, type FindState } from './components/FindPanel';
@@ -78,7 +78,7 @@ export function App() {
       onTap: (p) => {
         const st = live.current;
         if (st.following || st.detail) return;
-        if (!inUK(p)) return flash('Trails only covers the UK for now.');
+        if (!inBritishIsles(p)) return flash('Trails only covers Britain and Ireland for now.');
         if (st.tab === 'plan') return setWaypoints((w) => [...w, p]);
         if (st.find.status === 'idle' || st.find.status === 'error') {
           update({ start: { ...p, label: 'Dropped pin' } });
@@ -195,7 +195,7 @@ export function App() {
   const warmLon = settings.start?.lon;
   const warmMeters = settings.targetKind === 'time' ? settings.hours * settings.paceKmh * 900 : settings.km * 1000;
   useEffect(() => {
-    if (warmLat == null || warmLon == null || !inUK({ lat: warmLat, lon: warmLon })) return;
+    if (warmLat == null || warmLon == null || !inBritishIsles({ lat: warmLat, lon: warmLon })) return;
     // Not on a connection the person has asked to go easy on.
     if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
     const t = setTimeout(() => void call('warm', { start: { lat: warmLat, lon: warmLon }, meters: warmMeters }).catch(() => undefined), 700);
@@ -522,7 +522,7 @@ export function App() {
                 <a href="https://openfreemap.org" target="_blank" rel="noopener">
                   OpenFreeMap
                 </a>
-                . UK only for now.
+                . Britain and Ireland only for now.
               </footer>
             )}
           </div>

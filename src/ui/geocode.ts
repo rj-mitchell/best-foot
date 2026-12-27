@@ -1,5 +1,5 @@
-/** Place search for choosing a starting point (UK only). */
-import { inUK, type LatLon } from '../engine/geo';
+/** Place search for choosing a starting point (Britain and Ireland only). */
+import { inBritishIsles, type LatLon } from '../engine/geo';
 import { TRANSITOUS } from '../engine/transit';
 
 export interface Place extends LatLon {
@@ -27,7 +27,7 @@ export async function searchPlaces(text: string, near: LatLon | null, signal?: A
   const out: Place[] = [];
   const seen = new Set<string>();
   for (const h of hits) {
-    if (!inUK(h) || (h.country && h.country !== 'GB' && h.country !== 'IM')) continue;
+    if (!inBritishIsles(h) || (h.country && !['GB', 'IM', 'IE'].includes(h.country))) continue;
     const areas = (h.areas ?? [])
       .filter((a) => a.adminLevel >= 4 && a.name !== h.name)
       .sort((a, b) => b.adminLevel - a.adminLevel)

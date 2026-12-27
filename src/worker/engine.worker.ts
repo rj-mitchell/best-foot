@@ -19,7 +19,15 @@ const pngLoader: PngLoader = async (url) => {
   return { width: img.width, height: img.height, data: img.data };
 };
 
-const planner = new Planner({ tiles: new TileStore(new IdbKV()), elevation: new Elevation(pngLoader) });
+// Ready-made path tiles are looked for in a "tiles" folder beside the app, unless the build says
+// where else they are. Once built, this script sits in the app's assets folder, one level down.
+const appRoot = import.meta.env.DEV ? new URL('/', self.location.href) : new URL('..', self.location.href);
+const readyTiles = (import.meta.env.VITE_TILES_URL as string | undefined) || new URL('tiles', appRoot).href;
+
+const planner = new Planner({
+  tiles: new TileStore(new IdbKV(), fetch, undefined, readyTiles),
+  elevation: new Elevation(pngLoader),
+});
 
 /** Paths and tracks of the given tiles as map-ready lines. */
 function trailsGeoJSON(tiles: TileData[]): TrailsGeoJSON {

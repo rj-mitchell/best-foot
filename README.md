@@ -1,6 +1,6 @@
 # Trails
 
-A walking app for the UK. It shows footpaths and hiking trails on a map, plans
+A walking app for Britain and Ireland. It shows footpaths and hiking trails on a map, plans
 routes along them, and suggests walks from wherever you are for the time or
 distance you have — including one-way walks with the bus or train back.
 
@@ -73,18 +73,28 @@ home screen both need HTTPS).
 
 ### Deploying
 
-The app is hosted on Cloudflare Pages as the project `trails`. From a machine
-logged in to Cloudflare:
+The app is hosted on Cloudflare Pages as the project `trails`.
+
+`.github/workflows/deploy.yml` does the whole job: it tests and builds the app,
+builds the ready-made path tiles (below), and deploys both. It runs on every
+push to the repository's default branch and once a month, so the paths keep up
+with OpenStreetMap. Until two repository secrets are set it only tests and
+builds; with them it deploys. They are `CLOUDFLARE_API_TOKEN` (a
+token with the Cloudflare Pages edit permission) and `CLOUDFLARE_ACCOUNT_ID`.
+
+By hand, from a machine logged in to Cloudflare:
 
 ```
 npm run build
+scripts/build-tiles.sh dist/tiles     # optional: see below
 npx wrangler pages deploy dist --project-name trails --branch main
 ```
 
 Where that upload step is not available (it needs a second, short-lived
-credential that some locked-down environments cannot pass on), the app can be
-deployed as a Pages worker that serves its own files, using only an API token
-with the Cloudflare Pages edit permission:
+credential that some locked-down environments cannot pass on), the app alone
+can be deployed as a Pages worker that serves its own files, using only an API
+token with the Cloudflare Pages edit permission. This way cannot carry the path
+tiles, so the app falls back to the public map servers:
 
 ```
 node scripts/pages-worker.mjs dist /tmp/pagesite
@@ -93,6 +103,28 @@ curl -X POST "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/pages/pr
   -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
   --form-string 'manifest={}' --form-string 'branch=main' -F '_worker.bundle=@/tmp/_worker.bundle'
 ```
+
+### Ready-made path tiles
+
+Left to itself the app asks public Overpass servers to work out the paths of
+each area it is shown. Those servers are shared and often full, which is where
+nearly all of a slow first search goes. The fix is to do that work once for
+the whole country:
+
+```
+scripts/build-tiles.sh <output dir>
+```
+
+downloads OpenStreetMap extracts for the UK and Ireland (plus the Isle of Man),
+keeps what the app uses, and cuts it into one small file per map tile with a
+`manifest.json` listing them: about 11,000 files and 830 MB in all,
+in around a quarter of an hour. It needs `osmium-tool`. The tiles hold exactly
+what a live query would have returned, because both go through the same code.
+
+The app looks for the set in a `tiles` folder beside itself (or at
+`VITE_TILES_URL`, set at build time). If it finds one, each tile is a single
+quick download and tiles of open sea are known to be empty without asking. If
+not, or if a tile cannot be fetched, it falls back to the public servers.
 
 Try the engine without the UI:
 
@@ -106,7 +138,8 @@ STOP=pub HILLS=gentle npx tsx scripts/try-suggest.ts 54.6006 -3.1347 10   # with
 
 ```
 src/engine/    route finding and data handling; no browser APIs, runs in Node too
-  osm.ts         downloads paths, trails and points of interest; caches by map tile
+  osm.ts         fetches paths, trails and points of interest (ready-made tiles, or
+                 public map servers); caches by map tile
   profile.ts     which ways are walkable and how pleasant (footpath … main road)
   graph.ts       the path network as a graph; snapping points to it
   route.ts       shortest-path search, statistics for a walk
@@ -119,7 +152,7 @@ src/engine/    route finding and data handling; no browser APIs, runs in Node to
 src/worker/    runs the engine in a Web Worker so the map stays smooth
 src/ui/        the interface (Preact) and the map (MapLibre GL)
 test/          engine tests and a recorded extract around Keswick
-scripts/       command-line helpers for trying the engine and refreshing the fixture
+scripts/       building path tiles; helpers for trying the engine and refreshing the fixture
 ```
 
 **Circular walks** are built by picking turning points in each compass
@@ -146,7 +179,7 @@ used for, so they are worth reading before publishing it widely.
 
 | What | Source | Notes |
 | --- | --- | --- |
-| Paths, trails, places | [OpenStreetMap](https://www.openstreetmap.org/copyright) via public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) servers | © OpenStreetMap contributors, ODbL. Shared volunteer-run servers — see limitations. |
+| Paths, trails, places | [OpenStreetMap](https://www.openstreetmap.org/copyright): ready-made tiles built from [OpenStreetMap France extracts](https://download.openstreetmap.fr/extracts/), or public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) servers | © OpenStreetMap contributors, ODbL. Shared volunteer-run servers — see limitations. |
 | Bus and train times, place search | [Transitous](https://transitous.org) | Free for **non-commercial, open-source** projects; heavy use (hundreds of journey requests a day) needs their agreement. Data sources: [transitous.org/sources](https://transitous.org/sources/). |
 | Outdoor base map | [OpenFreeMap](https://openfreemap.org) | © OpenMapTiles, OpenStreetMap contributors. |
 | Topographic base map | [OpenTopoMap](https://opentopomap.org) | CC-BY-SA. |
@@ -158,12 +191,15 @@ Attribution for whichever layers are showing is displayed on the map.
 
 ## Limitations
 
-- **Map data servers can be slow or busy.** The first search in a new area
-  downloads its paths from public Overpass servers, which usually takes
-  5–30 seconds and occasionally fails when they are overloaded; the app retries
-  and says so. Areas already visited are stored on the device for 45 days and
-  load instantly. A dependable public service would need its own pre-built
-  extract of Great Britain, or a caching proxy.
+- **Without ready-made tiles, map data can be slow.** A host that carries the
+  path tiles serves each area in about a second. One that does not leaves the
+  app to public Overpass servers: usually 5–20 seconds for the first search in
+  a new area, longer when they are busy, and occasionally a failure, which the
+  app reports. Either way, areas already visited are kept on the device and
+  load at once, and circular walks are shown as soon as they are ready, before
+  the one-way walks.
+- **Ready-made tiles are as old as their last build** (monthly, with the
+  deploy workflow), so a path added to OpenStreetMap last week may be missing.
 - **Rights of way.** OpenStreetMap records most, but not all, public rights of
   way, and coverage of who may walk on farm tracks and private drives is
   patchy. Where a walk uses tracks with no recorded right of way, the app says
@@ -180,14 +216,13 @@ Attribution for whichever layers are showing is displayed on the map.
 - **Not for navigation in poor conditions.** There is no offline base map, and
   terrain difficulty is only roughly reflected (routes over ground tagged as
   demanding are flagged). Carry a proper map in the hills.
-- **UK only.** Place search and suggestions are limited to the UK; Northern
-  Ireland works where OpenStreetMap and timetable coverage allow.
+- **Britain and Ireland only.** Great Britain, Ireland and the Isle of Man.
+  The Channel Islands are not covered. Bus and train times outside Great
+  Britain depend on what the open timetable feeds hold.
 
 ## Ideas for later
 
 - Offline maps for a chosen area.
 - Sharing a walk with someone else by link.
 - Live departures where operators publish them.
-- A pre-built path network for Great Britain to remove the dependency on
-  public Overpass servers and make searches instant.
 - Using official rights-of-way data from councils where it is openly licensed.

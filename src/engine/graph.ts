@@ -51,6 +51,23 @@ export interface Snap {
 /** How far scenery sways the choice of route on each kind of ground. */
 const SCENIC_PULL: Record<GraphWay['kind'], number> = { path: 1, track: 1, lane: 0.6, road: 0.3 };
 
+/** Peaks of known height, each with how far it is to the nearest higher one (see Poi.dominance). */
+function withDominance(pois: Poi[]): Poi[] {
+  const peaks = pois.filter((p) => p.kind === 'peak' && p.ele !== undefined);
+  if (!peaks.length) return pois;
+  const far = new Map<string, number>();
+  for (const p of peaks) {
+    let d = 10000;
+    for (const q of peaks) {
+      if (q.ele! <= p.ele! || q === p) continue;
+      const x = fastDist(p.lat, p.lon, q.lat, q.lon);
+      if (x < d) d = x;
+    }
+    far.set(p.id, d);
+  }
+  return pois.map((p) => (far.has(p.id) ? { ...p, dominance: far.get(p.id) } : p));
+}
+
 /** How far from its centre a place of each size is taken to be built up. */
 const SETTLEMENT_RADIUS: Record<string, number> = { city: 2500, town: 1000, suburb: 600, village: 450, hamlet: 150 };
 const ROAD = /^(unclassified|tertiary|secondary|primary|trunk)(_link)?$/;
@@ -106,7 +123,7 @@ export class Graph {
   static build(osmWays: OsmWay[], routes: OsmRoute[], pois: Poi[] = []): Graph {
     const g = new Graph();
     g.routes = routes;
-    g.pois = pois;
+    g.pois = withDominance(pois);
 
     const wayRoutes = new Map<number, number[]>();
     routes.forEach((r, ri) => {

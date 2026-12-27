@@ -57,6 +57,12 @@ export interface Poi extends LatLon {
   name?: string;
   /** Elevation in metres for peaks, when tagged. */
   ele?: number;
+  /**
+   * For a peak of known height: metres to the nearest higher one on the map in
+   * hand. Tells the top of a hill from the shoulders on the way up it. Worked
+   * out when the paths are joined up (Graph.build), not stored.
+   */
+  dominance?: number;
   /** place=* value (town, village, hamlet, …) for kind "place". */
   place?: string;
   /** Extent of area features (lakes, woods): [south, west, north, east]. */

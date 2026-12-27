@@ -14,6 +14,8 @@ export interface WayClass {
   unverified: boolean;
   /** Hard going: sac_scale beyond ordinary hill walking. */
   demanding: boolean;
+  /** A path open to paying visitors only (a waterfall trail, the grounds of a house). */
+  paid: boolean;
 }
 
 /** The lowest any way's own factor goes… */
@@ -82,8 +84,16 @@ export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: bool
     );
   const footAllowed = (foot !== undefined && FOOT_OK.has(foot)) || publicDesignation;
 
-  if (foot !== undefined && BLOCKED.has(foot) && !publicDesignation) return null;
-  if (access !== undefined && BLOCKED.has(access) && !footAllowed) return null;
+  // Paths for paying visitors are walks in their own right (Ingleton's waterfalls): allowed, and said to be so.
+  // Drives and yards for customers are not.
+  const paid =
+    /^(path|footway|steps|bridleway|pedestrian)$/.test(hw) &&
+    !footAllowed &&
+    (foot === 'customers' || (access === 'customers' && foot === undefined));
+  if (!paid) {
+    if (foot !== undefined && BLOCKED.has(foot) && !publicDesignation) return null;
+    if (access !== undefined && BLOCKED.has(access) && !footAllowed) return null;
+  }
   if (tags.motorroad === 'yes') return null;
   const sac = tags.sac_scale ?? '';
   if (sac === 'demanding_alpine_hiking' || sac === 'difficult_alpine_hiking') return null;
@@ -154,6 +164,7 @@ export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: bool
   if (vis === 'bad' || vis === 'horrible' || vis === 'no') factor *= 1.35;
   if (tags.ford === 'yes') factor *= 1.25;
   if (foot === 'discouraged') factor *= 2;
+  if (paid) factor *= 1.3;
 
-  return { kind, factor: Math.max(WAY_MIN, factor), rightOfWay, unverified, demanding };
+  return { kind, factor: Math.max(WAY_MIN, factor), rightOfWay, unverified, demanding, paid };
 }

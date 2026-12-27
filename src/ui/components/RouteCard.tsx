@@ -40,7 +40,8 @@ function sceneryShort(route: RouteResult, units: Units): string[] {
     [sc.coast, 'coast'],
     [sc.water, 'by water'],
     [sc.wood, 'woodland'],
-    [sc.open, 'open country'],
+    // High ground and open country are mostly the same ground: say whichever there is more of.
+    (sc.high ?? 0) > sc.open ? [sc.high ?? 0, 'high ground'] : [sc.open, 'open country'],
   ];
   return parts
     .filter(([m]) => m / L >= 0.1 && m >= 400)
@@ -78,6 +79,8 @@ export function RouteCard({ route, colour, units, selected, depart, onSelect, on
           <span class={`badge badge-${route.shape}`}>{SHAPE_LABEL[route.shape]}</span>
           <GradeBadge route={route} />
           {route.demanding > 200 && <span class="badge badge-hard">Rough ground</span>}
+          {route.easier && <span class="badge badge-easier">Gentlest</span>}
+          {(route.paid ?? 0) > 150 && <span class="badge badge-hard">Entry fee</span>}
         </div>
         <div class="card-title">{route.title}</div>
         <div class="card-stats">

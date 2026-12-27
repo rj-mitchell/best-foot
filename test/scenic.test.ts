@@ -36,6 +36,10 @@ describe('scenery', () => {
     expect(scenicClass({ waterway: 'river' })).toMatchObject({ cls: 'water', area: false });
     expect(scenicClass({ waterway: 'river', tunnel: 'culvert' })).toBeNull();
     expect(scenicClass({ natural: 'coastline' })?.cls).toBe('coast');
+    // A beach may be on a lake; the sea's own has the coastline along it.
+    expect(scenicClass({ natural: 'beach' })?.cls).toBe('water');
+    // Open hill country, however it is mapped.
+    for (const natural of ['heath', 'fell', 'moor', 'grassland', 'bare_rock', 'scree']) expect(scenicClass({ natural })?.cls).toBe('open');
     expect(scenicClass({ landuse: 'forest' })?.cls).toBe('wood');
     expect(scenicClass({ leisure: 'nature_reserve' })?.cls).toBe('open');
     expect(scenicClass({ landuse: 'industrial' })?.cls).toBe('grim');

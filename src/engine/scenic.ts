@@ -50,7 +50,8 @@ export interface ScenicFeature {
  */
 export function scenicClass(t: Record<string, string>): { cls: ScenicClass; area: boolean; reach?: number; loud?: number } | null {
   if (t.natural === 'coastline') return { cls: 'coast', area: false };
-  if (t.natural === 'beach') return { cls: 'coast', area: true };
+  // A beach is as often on a lake as on the sea, and the sea's has the coastline along it anyway.
+  if (t.natural === 'beach') return { cls: 'water', area: true };
   if (t.waterway === 'river' || t.waterway === 'canal') {
     // Culverted and tunnelled water can't be seen.
     if ((t.tunnel && t.tunnel !== 'no') || t.covered === 'yes') return null;
@@ -67,7 +68,7 @@ export function scenicClass(t: Record<string, string>): { cls: ScenicClass; area
     return { cls: 'water', area: true };
   }
   if (t.natural === 'wood' || t.landuse === 'forest') return { cls: 'wood', area: true };
-  if (t.natural === 'heath' || t.leisure === 'nature_reserve' || t.leisure === 'park') return { cls: 'open', area: true };
+  if (OPEN_GROUND.test(t.natural ?? '') || t.leisure === 'nature_reserve' || t.leisure === 'park') return { cls: 'open', area: true };
   if (GRIM_LANDUSE.test(t.landuse ?? '') || /^(wastewater_plant|works)$/.test(t.man_made ?? '') || /^(plant|substation)$/.test(t.power ?? ''))
     return { cls: 'grim', area: true };
   if (t.amenity === 'parking' && t.parking !== 'underground') return { cls: 'grim', area: true };
@@ -83,6 +84,8 @@ export function scenicClass(t: Record<string, string>): { cls: ScenicClass; area
   return null;
 }
 
+/** Unenclosed country: moor, fell, rough grass, limestone pavement and scree. */
+const OPEN_GROUND = /^(heath|fell|moor|grassland|bare_rock|scree)$/;
 const GRIM_LANDUSE = /^(industrial|landfill|quarry|railway|construction|brownfield|depot)$/;
 
 /**
@@ -104,7 +107,7 @@ export const REACH_MOTORWAY = 300;
 const REACH_STREAM = 25;
 const REACH_LINE = 45; // rivers and canals are drawn down their middle
 const REACH_SHORE = 70;
-const REACH_COAST = 120;
+const REACH_COAST = 200; // a cliff-top path is on the coast, though the tideline is well below it
 /** Areas smaller than this across (m) are garden ponds and roadside copses. */
 const MIN_SPAN: Record<ScenicClass, number> = { water: 120, coast: 60, wood: 180, open: 180, grim: 50 };
 
@@ -313,6 +316,8 @@ export interface ScenicLengths {
   grim: number;
   /** Metres of that right beside a motorway or dual carriageway. */
   loud: number;
+  /** Metres on high ground, well above the valley floor: worked out from the lie of the land, when heights are to hand. */
+  high?: number;
 }
 
 /** A named river, lake or beach and how far a walk runs beside it. */

@@ -4,6 +4,7 @@
  * routes ending at public transport stops.
  */
 import { angleDiff, bearing, fastDist, type LatLon } from './geo';
+import type { Profile } from './elevation';
 import { Graph } from './graph';
 import {
   joinWalks,
@@ -33,6 +34,10 @@ export interface Candidate {
   score: number;
   /** For linear walks: index into the stop list passed to generateLinear. */
   stop?: number;
+  /** Heights along the walk, once they have been looked up. */
+  profile?: Profile;
+  /** Which way of building walks produced this one: for working out why a walk was or was not offered. */
+  how?: string;
 }
 
 export interface Highlight extends Poi {
@@ -191,7 +196,13 @@ export function interestOf(p: Poi): number {
       w = SOLID.test(sub) ? 0.6 : 0.3;
       break;
     case 'attraction':
-      w = SOLID.test(sub) ? 0.5 : 0.4;
+      // "Attraction" covers a model village and Gordale Scar alike; one with an article about it is a sight.
+      w = p.info?.wikipedia ? 0.6 : SOLID.test(sub) ? 0.5 : 0.4;
+      break;
+    case 'place':
+      // A named spot with an article of its own, and nobody living there, is a landmark: Malham Cove,
+      // Striding Edge. (Every village has an article, and is no more worth a detour for it.)
+      w = p.place === 'locality' && p.info?.wikipedia ? 0.7 : 0;
       break;
     case 'wood':
       w = 0.15;
@@ -199,6 +210,26 @@ export function interestOf(p: Poi): number {
   }
   // An article, that is: a bare catalogue entry is no sign of note, since every listed barn has one.
   if (w && p.info?.wikipedia) w = Math.min(1.2, w * 1.3 + 0.1);
+  return w;
+}
+
+/**
+ * How much of a destination a place is: its interest, and for a summit, more
+ * if it is the top of its hill and not a shoulder on the way up. Roughly 0.85
+ * and over is somewhere people set out to reach.
+ */
+export function fameOf(p: Poi): number {
+  if (!p.name) return 0;
+  const w = interestOf(p);
+  const article = !!p.info?.wikipedia;
+  if (p.kind === 'peak') {
+    // Every hillock is the highest thing near it: without an article, only a mountain that stands well clear counts.
+    const dom = p.dominance ?? 0;
+    const top = article || ((p.ele ?? 0) >= 600 && dom >= 2000) ? Math.min(1, dom / 5000) : 0;
+    return w + 0.3 * top;
+  }
+  // Anyone can mark a viewpoint on the map.
+  if (p.kind === 'viewpoint' && !article) return Math.min(w, 0.7);
   return w;
 }
 
@@ -228,6 +259,33 @@ function interestAlong(highlights: Highlight[]): number {
 }
 
 /**
+ * The one best thing a walk goes to, from 0 (nothing out of the ordinary) to 1
+ * (a famous summit, waterfall or castle). Walks are known by their best
+ * moment, which a tally of everything passed does not capture. What stands at
+ * the very start or finish is not somewhere the walk goes.
+ */
+function headline(highlights: Highlight[], L: number, oneWay: boolean): number {
+  const goal = goalOf(highlights, L, oneWay);
+  return goal ? Math.max(0, Math.min(1, (fameOf(goal) - 0.6) / 0.8)) : 0;
+}
+
+/** Where a walk goes: the best-known place on it that is not just its start or finish. */
+export function goalOf(highlights: Highlight[], L: number, oneWay: boolean): Highlight | null {
+  const edge = Math.min(400, 0.06 * L);
+  let best: Highlight | null = null;
+  let most = 0;
+  for (const h of highlights) {
+    if (h.at < edge || (!oneWay && h.at > L - edge)) continue;
+    const w = fameOf(h);
+    if (w > most) {
+      most = w;
+      best = h;
+    }
+  }
+  return best;
+}
+
+/**
  * What a walk scores, term by term (each already weighted, so they add up to
  * the score). Kept apart from the sum so that it is possible to see why one
  * walk was preferred to another.
@@ -239,8 +297,11 @@ export function scoreTerms(c: Omit<Candidate, 'score'>, target: number): Record<
   const natural = (s.byKind.path + 0.9 * s.byKind.track + 0.3 * s.byKind.lane) / L;
   const fresh = 1 - s.repeated / L;
   const waymarked = Math.min(1, s.trails.reduce((a, t) => a + t.length, 0) / L);
+  // High ground counts as open country whatever the map calls it, where it is not road or forest.
+  const high = Math.min(((s.scenic.high ?? 0) * (s.byKind.path + s.byKind.track)) / L, L - s.scenic.wood);
+  const open = Math.max(s.scenic.open, high);
   // Scenery: the share of the walk beside water or on the coast, and (for less) in woods and open country.
-  const scenery = Math.min(1, (s.scenic.coast + s.scenic.water + 0.55 * s.scenic.wood + 0.5 * s.scenic.open) / L / 0.7);
+  const scenery = Math.min(1, (s.scenic.coast + s.scenic.water + 0.55 * s.scenic.wood + 0.5 * open) / L / 0.7);
   // Places of interest, with less and less added by each one more.
   const interest = 1 - Math.exp(-interestAlong(c.highlights) / 2.2);
   const refresh = c.highlights.some((h) => isRefreshment(h.kind)) ? 1 : 0;
@@ -250,6 +311,8 @@ export function scoreTerms(c: Omit<Candidate, 'score'>, target: number): Record<
     waymarked: 0.08 * waymarked,
     scenery: 0.22 * taste.weight * scenery,
     interest: (0.07 + 0.13 * taste.weight) * interest,
+    // Once round a lake is somewhere to go as much as a summit is.
+    headline: 0.1 * taste.weight * Math.max(headline(c.highlights, L, c.shape === 'linear'), c.how === 'round a lake' ? 0.7 : 0),
     refreshment: 0.03 * refresh,
     grim: -0.3 * taste.weight * Math.min(1, s.scenic.grim / L / 0.25),
     // Right beside a motorway is worse than anything else on the list: a tenth of the walk there costs as much as the wrong length.
@@ -257,6 +320,7 @@ export function scoreTerms(c: Omit<Candidate, 'score'>, target: number): Record<
     busyRoad: -0.45 * (s.byKind.road / L),
     unverified: -0.15 * (s.unverified / L),
     demanding: -0.1 * (s.demanding / L),
+    paid: -0.1 * (s.paid / L),
   };
   if (c.shape === 'linear') {
     terms.shape = 0.2;
@@ -274,6 +338,11 @@ function scoreCandidate(c: Omit<Candidate, 'score'>, target: number): number {
   return score;
 }
 
+/** Score a candidate afresh, after something about it (its heights, say) has become known. */
+export function rescore(c: Candidate, target: number): void {
+  c.score = scoreCandidate(c, target);
+}
+
 /** A walk made some other way (a planned route, a well-known walk), rated as a suggestion would be. */
 export function rateWalk(g: Graph, walk: Walk, target: number, shape?: Shape): Candidate | null {
   return finish(g, walk, target, shape);
@@ -285,8 +354,10 @@ function finish(
   target: number,
   forced?: Shape,
   stop?: number,
+  /** The walk goes out of its way on purpose (up to a summit and back): leave it be. */
+  keepSpurs = false,
 ): Candidate | null {
-  const walk = forced === 'out-and-back' || forced === 'linear' ? raw : stripSpurs(raw);
+  const walk = keepSpurs || forced === 'out-and-back' || forced === 'linear' ? raw : stripSpurs(raw);
   if (walk.edges.length < 2) return null;
   const stats = walkStats(g, walk);
   const frac = stats.repeated / stats.length;
@@ -380,13 +451,23 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
   // Vertices next to something worth walking to make attractive turning points: the more
   // interesting, the stronger the pull. (Snapping can add vertices, so it has to happen before any search.)
   const pull = new Map<number, number>();
+  const pullId = new Map<number, string>();
+  /** Places people set out to reach, by the junction nearest each: how much of a destination it is. */
+  const fame = new Map<number, number>();
   for (const p of g.pois) {
     if (p.box) continue; // lakes, beaches and edges are followed, not turned at
     const w = interestOf(p);
     if (w < 0.3 || fastDist(sLat, sLon, p.lat, p.lon) > 0.55 * D) continue;
     const sn = g.snap(p, 80);
-    if (sn && w > (pull.get(sn.vertex) ?? 0)) pull.set(sn.vertex, w);
+    if (!sn) continue;
+    if (w > (pull.get(sn.vertex) ?? 0)) pull.set(sn.vertex, w);
+    const f = fameOf(p);
+    if (f >= FAMOUS && f > (fame.get(sn.vertex) ?? 0)) {
+      fame.set(sn.vertex, f);
+      pullId.set(sn.vertex, p.id);
+    }
   }
+  const lakes = lakesToCircle(g, sLat, sLon, D);
   // The best few are tried as turning points whatever else is on offer.
   const poiVertex = new Set(spread(g, s, pull.keys(), (v) => -pull.get(v)!, 14).filter((v) => pull.get(v)! >= 0.55));
   const viaVertex = snapVia(g, opts.via, (p) => fastDist(sLat, sLon, p.lat, p.lon) <= 0.5 * D);
@@ -418,8 +499,8 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
     const tree1 = search(g, a, { maxLen: 0.5 * D, penalty: pen });
     const ba = bearingOf(a);
     const la = tree0.len[a];
-    // Best second turning point on each side of the outward leg.
-    const side: (Pick | null)[] = [null, null];
+    // Second turning points on each side of the outward leg, best first.
+    const side: Pick[][] = [[], []];
     for (let x = 0; x < g.vertexCount; x++) {
       if (g.adj[x].length < 3 && !viaVertex.has(x)) continue;
       const l1 = tree1.len[x];
@@ -432,11 +513,19 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
       const sep = angleDiff(ba, bx);
       if (sep < 35 || sep > 140) continue;
       const q = approach(tree1, x) * bonus(x) + Math.abs(est - D) / D + Math.abs(sep - 75) / 400;
-      const k = (bx - ba + 360) % 360 < 180 ? 0 : 1;
-      if (!side[k] || q < side[k]!.q) side[k] = { v: x, q };
+      side[(bx - ba + 360) % 360 < 180 ? 0 : 1].push({ v: x, q });
     }
-    for (const pick of side) {
-      if (!pick) continue;
+    // From a sight worth the walk, a second way round on each side is tried too: the best of the rest that is somewhere else.
+    const picks: Pick[] = [];
+    for (const list of side) {
+      if (!list.length) continue;
+      list.sort((m, n) => m.q - n.q);
+      picks.push(list[0]);
+      if (!poiVertex.has(a)) continue;
+      const other = list.find((x) => fastDist(g.vlat[x.v], g.vlon[x.v], g.vlat[list[0].v], g.vlon[list[0].v]) > 0.12 * D);
+      if (other) picks.push(other);
+    }
+    for (const pick of picks) {
       const p2 = tracePath(g, tree1, pick.v);
       if (!p2) continue;
       const pen2 = new Map(pen);
@@ -444,7 +533,7 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
       const p3 = shortestPath(g, pick.v, s, { penalty: pen2, maxLen: 0.7 * D });
       if (!p3) continue;
       const c = finish(g, joinWalks(p1, p2, p3), D);
-      if (c) out.push(c);
+      if (c) out.push({ ...c, how: 'two turns' });
     }
   }
 
@@ -470,16 +559,319 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
     const back = shortestPath(g, a, s, { penalty: pen, maxLen: 0.8 * D });
     if (back) {
       const c = finish(g, joinWalks(p1, back), D);
-      if (c) out.push(c);
+      if (c) out.push({ ...c, how: 'one turn' });
     }
     // A straight there-and-back, in case nothing better exists (or the goal is worth it).
     const rev: Walk = { vertices: [...p1.vertices].reverse(), edges: [...p1.edges].reverse() };
     const oab = finish(g, joinWalks(p1, rev), D, 'out-and-back');
-    if (oab) out.push(oab);
+    if (oab) out.push({ ...oab, how: 'there and back' });
   }
 
-  return out.filter((c) => c.stats.length >= 0.78 * D && c.stats.length <= 1.25 * D);
+  /* --- loops that string together the best two or three things to see --- */
+  const tops = [...fame.entries()]
+    .filter(([v]) => reachable(v) && tree0.len[v] >= 0.08 * D && tree0.len[v] <= 0.5 * D)
+    .sort((m, n) => n[1] - m[1]);
+  const sights: number[] = [];
+  for (const [v] of tops) {
+    if (sights.length >= 7) break;
+    if (sights.every((o) => fastDist(g.vlat[o], g.vlon[o], g.vlat[v], g.vlon[v]) > Math.max(300, 0.05 * D))) sights.push(v);
+  }
+  if (sights.length >= 2) {
+    opts.tick?.();
+    const from = new Map(sights.map((v) => [v, search(g, v, { maxLen: 0.55 * D })]));
+    const hop = (a: number, b: number) => from.get(a)!.len[b];
+    const chains: { seq: number[]; q: number }[] = [];
+    const consider = (seq: number[]) => {
+      let est = tree0.len[seq[0]] + tree0.len[seq[seq.length - 1]];
+      for (let i = 1; i < seq.length; i++) est += hop(seq[i - 1], seq[i]);
+      if (!isFinite(est) || est < 0.8 * D || est > 1.08 * D) return;
+      let worth = 0;
+      for (const v of seq) worth += fame.get(v)!;
+      chains.push({ seq, q: worth - 3 * (Math.abs(est - D) / D) });
+    };
+    for (const a of sights)
+      for (const b of sights) {
+        if (a === b) continue;
+        // One way round is enough: the other is the same walk backwards.
+        if (a < b) consider([a, b]);
+        for (const c of sights) if (c !== a && c !== b && a < c) consider([a, b, c]);
+      }
+    chains.sort((m, n) => n.q - m.q);
+    for (const { seq } of chains.slice(0, 10)) {
+      opts.tick?.();
+      const first = tracePath(g, tree0, seq[0]);
+      if (!first) continue;
+      const legs = [first];
+      const pen = new Map<number, number>();
+      penalise(g, pen, first);
+      let ok = true;
+      for (let i = 1; i <= seq.length && ok; i++) {
+        const leg = shortestPath(g, seq[i - 1], i < seq.length ? seq[i] : s, { penalty: pen, maxLen: 0.7 * D });
+        if (!leg) ok = false;
+        else {
+          legs.push(leg);
+          penalise(g, pen, leg);
+        }
+      }
+      const c = ok ? finish(g, joinWalks(...legs), D) : null;
+      if (c) out.push({ ...c, how: 'sights' });
+    }
+  }
+
+  /* --- once round a lake --- */
+  for (const lake of lakes) {
+    opts.tick?.();
+    const pts = lake.shore.filter(reachable);
+    if (pts.length < 3) continue;
+    // Start round from the nearest point, and go both ways.
+    let near = 0;
+    for (let i = 1; i < pts.length; i++) if (tree0.len[pts[i]] < tree0.len[pts[near]]) near = i;
+    for (const dir of [1, -1]) {
+      const seq = pts.map((_, i) => pts[(near + dir * i + pts.length) % pts.length]);
+      const first = tracePath(g, tree0, seq[0]);
+      if (!first) continue;
+      const legs = [first];
+      const pen = new Map(lake.away);
+      penalise(g, pen, first);
+      let ok = true;
+      for (let i = 1; i <= seq.length && ok; i++) {
+        const leg = shortestPath(g, seq[i - 1], i < seq.length ? seq[i] : s, { penalty: pen, maxLen: 0.8 * D });
+        if (!leg) ok = false;
+        else {
+          legs.push(leg);
+          penalise(g, pen, leg);
+        }
+      }
+      const c = ok ? finish(g, joinWalks(...legs), D) : null;
+      // A lake with a motorway along one side is not worth a walk of its own.
+      if (c && !c.stats.scenic.loud) out.push({ ...c, how: 'round a lake' });
+    }
+  }
+
+  /* --- so near and yet so far: a walk that passes close to something famous goes to it --- */
+  const famous = [...fame.keys()];
+  const reach = Math.max(400, Math.min(800, 0.08 * D));
+  const around = new Map<number, SearchTree>();
+  const fitted = out.filter((c) => c.stats.length >= 0.78 * D && c.stats.length <= 1.25 * D);
+  if (!famous.length) return fitted;
+  const final: Candidate[] = [];
+  for (let c of fitted) {
+    for (let round = 0; round < 3; round++) {
+      const went = detour(g, c, famous, pullId, fame, reach, around, D);
+      if (!went) break;
+      // A little further is no reason to offer the walk without it; a lot further is a different walk, offered as well.
+      // A walk round a lake is kept as it is too: it may be the one easy walk here.
+      if (c.how === 'round a lake' || went.stats.length - c.stats.length > 0.1 * D || went.stats.length > 1.15 * D) {
+        if (went.stats.length <= 1.25 * D) final.push(went);
+        break;
+      }
+      c = went;
+    }
+    final.push(c);
+  }
+  return final;
 }
+
+/** How much of a destination a place must be (see `fameOf`) to be worth going out of the way for. */
+const FAMOUS = 0.85;
+
+/**
+ * The walk remade to call at the best famous place it passes within `reach`
+ * metres of without visiting, or null if there is none. It leaves the walk
+ * where that costs least, which for a summit off to one side means there and back.
+ */
+function detour(
+  g: Graph,
+  c: Candidate,
+  famous: number[],
+  idOf: Map<number, string>,
+  worth: Map<number, number>,
+  reach: number,
+  trees: Map<number, SearchTree>,
+  D: number,
+): Candidate | null {
+  const verts = c.walk.vertices;
+  const on = new Set(verts);
+  const seen = new Set(c.highlights.map((h) => h.id));
+  let goal = -1;
+  let goalAt = -1;
+  let goalWorth = 0;
+  for (const t of famous) {
+    if (on.has(t) || seen.has(idOf.get(t)!) || worth.get(t)! <= goalWorth) continue;
+    let best = Infinity;
+    for (let i = 0; i < c.coords.length && best > reach; i += 2) {
+      const d = fastDist(g.vlat[t], g.vlon[t], c.coords[i], c.coords[i + 1]);
+      if (d < best) best = d;
+    }
+    if (best > reach) continue;
+    goal = t;
+    goalWorth = worth.get(t)!;
+  }
+  if (goal < 0) return null;
+  // The junction on the walk nearest to it.
+  let nearest = Infinity;
+  for (let i = 0; i < verts.length; i++) {
+    const d = fastDist(g.vlat[goal], g.vlon[goal], g.vlat[verts[i]], g.vlon[verts[i]]);
+    if (d < nearest) {
+      nearest = d;
+      goalAt = i;
+    }
+  }
+  let tree = trees.get(goal);
+  if (!tree) trees.set(goal, (tree = search(g, goal, { maxLen: 3.5 * reach })));
+  // Distance along the walk to each of its vertices.
+  const along = new Float64Array(verts.length);
+  for (let i = 1; i < verts.length; i++) along[i] = along[i - 1] + g.edges[c.walk.edges[i - 1]].len;
+  const span = 3 * reach;
+  let lo = goalAt;
+  let hi = goalAt;
+  while (lo > 0 && along[goalAt] - along[lo - 1] <= span) lo--;
+  while (hi < verts.length - 1 && along[hi + 1] - along[goalAt] <= span) hi++;
+  // Junctions can be far apart on a hill path: always look one each way.
+  if (lo === goalAt && lo > 0) lo--;
+  if (hi === goalAt && hi < verts.length - 1) hi++;
+  let bi = -1;
+  let bj = -1;
+  let extra = Infinity;
+  for (let i = lo; i <= hi; i++) {
+    const out = tree.len[verts[i]];
+    if (!isFinite(tree.cost[verts[i]])) continue;
+    for (let j = i; j <= hi; j++) {
+      if (!isFinite(tree.cost[verts[j]])) continue;
+      const e = out + tree.len[verts[j]] - (along[j] - along[i]);
+      if (e < extra - 1) {
+        extra = e;
+        bi = i;
+        bj = j;
+      }
+    }
+  }
+  if (bi < 0 || c.stats.length + extra > 1.25 * D) return null;
+  const up = tracePath(g, tree, verts[bi]);
+  const down = tracePath(g, tree, verts[bj]);
+  if (!up || !down) return null;
+  const walk = joinWalks(
+    { vertices: verts.slice(0, bi + 1), edges: c.walk.edges.slice(0, bi) },
+    { vertices: [...up.vertices].reverse(), edges: [...up.edges].reverse() },
+    down,
+    { vertices: verts.slice(bj), edges: c.walk.edges.slice(bj) },
+  );
+  const made = finish(g, walk, D, c.shape === 'out-and-back' ? 'out-and-back' : undefined, c.stop, true);
+  // Only worth having if the place is now actually on the way.
+  return made && made.highlights.some((h) => h.id === idOf.get(goal)) ? { ...made, how: `${c.how}, detour` } : null;
+}
+
+interface Lake {
+  /** Junctions on the shore path, in order round the water. */
+  shore: number[];
+  /** What it costs, round this lake, to leave the water's edge: a multiplier for each path near it that is not beside water. */
+  away: Map<number, number>;
+}
+
+/**
+ * Lakes, tarns and reservoirs of a size to walk round within the distance,
+ * and pairs of neighbouring ones that could be walked round together
+ * (Grasmere and Rydal Water). All the map keeps of a lake is the box it fits
+ * in, so its shore is found from the paths: looking out from the middle of
+ * the box in eight directions, the nearest path that runs beside water.
+ */
+function lakesToCircle(g: Graph, sLat: number, sLon: number, D: number): Lake[] {
+  type Box = [number, number, number, number];
+  const gapTo = (b: Box, lat: number, lon: number) => fastDist(lat, lon, Math.min(b[2], Math.max(b[0], lat)), Math.min(b[3], Math.max(b[1], lon)));
+  const lakes: Box[] = [];
+  for (const p of g.pois) {
+    if (p.kind !== 'water' || !p.box || !p.name || /^(river|canal|stream)$/.test(p.sub ?? '')) continue;
+    const [bs, bw, bn, be] = p.box;
+    if (Math.max(fastDist(bs, bw, bn, bw), fastDist(bs, bw, bs, be)) < 300) continue;
+    if (gapTo(p.box, sLat, sLon) > 0.5 * D) continue;
+    lakes.push(p.box);
+  }
+  if (!lakes.length) return [];
+
+  /** Shore points of one lake, and the paths about it that are not on the shore. */
+  const about = (box: Box): { pts: number[]; away: number[] } => {
+    const [bs, bw, bn, be] = box;
+    const cLat = (bs + bn) / 2;
+    const cLon = (bw + be) / 2;
+    const mLat = 250 / 111000;
+    const mLon = 250 / (111320 * Math.cos((cLat * Math.PI) / 180));
+    const best = new Array<number>(8).fill(-1);
+    const bestD = new Array<number>(8).fill(Infinity);
+    const away: number[] = [];
+    const seen = new Set<number>();
+    for (let v = 0; v < g.vertexCount; v++) {
+      const lat = g.vlat[v];
+      const lon = g.vlon[v];
+      if (lat < bs - mLat || lat > bn + mLat || lon < bw - mLon || lon > be + mLon) continue;
+      let beside = false;
+      for (const ei of g.adj[v]) {
+        const wet = (g.scenicOf(ei)?.water ?? 0) >= 0.5 * g.edges[ei].len;
+        if (wet) beside = true;
+        else if (!seen.has(ei)) {
+          seen.add(ei);
+          away.push(ei);
+        }
+      }
+      if (!beside) continue;
+      const d = fastDist(cLat, cLon, lat, lon);
+      const k = Math.floor(((Math.atan2(lat - cLat, (lon - cLon) * Math.cos((cLat * Math.PI) / 180)) + Math.PI) / (2 * Math.PI)) * 8) % 8;
+      if (d < bestD[k]) {
+        bestD[k] = d;
+        best[k] = v;
+      }
+    }
+    return { pts: best.filter((v) => v >= 0), away };
+  };
+
+  const found: { d: number; lake: Lake }[] = [];
+  const consider = (box: Box, parts: { pts: number[]; away: number[] }[]) => {
+    const [bs, bw, bn, be] = box;
+    const h = fastDist(bs, bw, bn, bw);
+    const w = fastDist(bs, bw, bs, be);
+    // A lake is rounder than its box, but the path round it wanders.
+    const round = 1.7 * (h + w);
+    const d = gapTo(box, sLat, sLon);
+    if (round + 2 * d < 0.6 * D || round + 2 * d > 1.3 * D) return;
+    const cLat = (bs + bn) / 2;
+    const cLon = (bw + be) / 2;
+    const angle = (v: number) => Math.atan2(g.vlat[v] - cLat, (g.vlon[v] - cLon) * Math.cos((cLat * Math.PI) / 180));
+    let pts = parts.flatMap((x) => x.pts);
+    if (parts.length > 1) {
+      // Of two lakes' shores, the outer side of each: looking out from between them, the furthest point each way.
+      const far = new Array<number>(8).fill(-1);
+      for (const v of pts) {
+        const k = Math.floor(((angle(v) + Math.PI) / (2 * Math.PI)) * 8) % 8;
+        if (far[k] < 0 || fastDist(cLat, cLon, g.vlat[v], g.vlon[v]) > fastDist(cLat, cLon, g.vlat[far[k]], g.vlon[far[k]])) far[k] = v;
+      }
+      pts = far.filter((v) => v >= 0);
+    }
+    pts = [...new Set(pts)].sort((x, y) => angle(x) - angle(y));
+    if (pts.length < 3) return;
+    const away = new Map<number, number>();
+    for (const part of parts) for (const e of part.away) away.set(e, AWAY);
+    found.push({ d, lake: { shore: pts, away } });
+  };
+
+  const each = lakes.map(about);
+  lakes.forEach((box, i) => consider(box, [each[i]]));
+  for (let i = 0; i < lakes.length; i++)
+    for (let j = i + 1; j < lakes.length; j++) {
+      const a = lakes[i];
+      const b = lakes[j];
+      // How far apart the two are, as near as their boxes say.
+      const dLat = Math.max(0, Math.max(a[0], b[0]) - Math.min(a[2], b[2]));
+      const dLon = Math.max(0, Math.max(a[1], b[1]) - Math.min(a[3], b[3]));
+      if (fastDist(a[0], a[1], a[0] + dLat, a[1] + dLon) > 1200) continue;
+      consider([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], [each[i], each[j]]);
+    }
+  return found
+    .sort((x, y) => x.d - y.d)
+    .slice(0, 4)
+    .map((f) => f.lake);
+}
+
+/** Going round a lake, a metre off the shore path counts as this many on it. */
+const AWAY = 2;
 
 export interface StopPoint extends LatLon {
   name: string;

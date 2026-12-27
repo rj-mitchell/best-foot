@@ -158,6 +158,7 @@ export function sceneryLine(route: RouteResult, units: Units, min = 0.06): strin
     [sc.water, 'beside water'],
     [sc.wood, 'in woodland'],
     [sc.open, 'in open country or parkland'],
+    [sc.high ?? 0, 'on high ground, well above the valley'],
   ];
   const lines = parts.filter(([m]) => m / L >= min && m >= 300).map(([m, label]) => `${fmtDist(m, units, 1)} ${label}`);
   // Say which river or lake, on the first line that is about water.
@@ -232,6 +233,8 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
         <span class={`badge badge-${route.shape}`}>{SHAPE_LABEL[route.shape]}</span>
         <GradeBadge route={shown} />
         {shown.demanding > 200 && <span class="badge badge-hard">Rough ground</span>}
+        {route.easier && <span class="badge badge-easier">Gentlest</span>}
+        {(shown.paid ?? 0) > 150 && <span class="badge badge-hard">Entry fee</span>}
       </div>
       <h2 class="detail-title">{route.title}</h2>
 
@@ -366,6 +369,12 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
         )}
         {shown.demanding > 200 && (
           <div class="warn">{fmtShort(shown.demanding, units)} is mapped as steep or scrambly mountain ground.</div>
+        )}
+        {(shown.paid ?? 0) > 150 && (
+          <div class="warn">
+            {fmtShort(shown.paid!, units)} is on paths open to paying visitors only: expect an entry charge, and check it is open
+            before you set off.
+          </div>
         )}
       </section>
 

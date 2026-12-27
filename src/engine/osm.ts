@@ -7,7 +7,7 @@ import { markScenic, scenicClass, scenicName, type ScenicFeature } from './sceni
 import { isRefreshment, type KV, type OsmRoute, type OsmWay, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
 export const TILE_ZOOM = 12;
-export const TILE_VERSION = 5;
+export const TILE_VERSION = 6;
 const TILE_MAX_AGE_MS = 45 * 24 * 3600 * 1000;
 /** Largest block of tiles requested from Overpass in one query (per side). */
 const CHUNK = 3;
@@ -105,7 +105,7 @@ out tags bb qt;
   way[natural=coastline];
   way[natural=beach](if: length() > 120);
   way[natural=water](if: length() > 240);
-  way[natural~"^(wood|heath)$"](if: length() > 360);
+  way[natural~"^(wood|heath|fell|moor|grassland|bare_rock|scree)$"](if: length() > 360);
   way[landuse=forest](if: length() > 360);
   way[leisure~"^(nature_reserve|park)$"](if: length() > 360);
   way[landuse~"^(${GRIM_LANDUSE})$"](if: length() > 100);
@@ -116,7 +116,7 @@ out tags bb qt;
 );
 out tags geom qt;
 (
-  rel[natural~"^(water|wood|heath|beach)$"];
+  rel[natural~"^(water|wood|heath|fell|moor|grassland|bare_rock|scree|beach)$"];
   rel[landuse~"^(forest|${GRIM_LANDUSE})$"];
   rel[leisure~"^(nature_reserve|park)$"];
 );

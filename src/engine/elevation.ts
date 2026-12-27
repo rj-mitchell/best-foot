@@ -91,6 +91,8 @@ export class Elevation {
 }
 
 export interface Profile {
+  /** Where each sample is: flat [lat, lon, …]. */
+  pts: number[];
   /** Distance along the route in metres for each sample. */
   dist: number[];
   /** Smoothed height in metres for each sample. */
@@ -169,7 +171,79 @@ export async function profileOf(elev: Elevation, coords: number[]): Promise<Prof
     if (ele[i] < min) min = ele[i];
     if (ele[i] > max) max = ele[i];
   }
-  return { dist, ele, ascent, descent, min, max };
+  return { pts, dist, ele, ascent, descent, min, max };
+}
+
+/** Looks up the lowest ground near a point; see `valleyFloor`. */
+export type Floor = (lat: number, lon: number) => number;
+
+/**
+ * The lowest ground within about `radius` metres of anywhere in a box: the
+ * valley floor (or the sea) that high ground is measured from. Null when no
+ * heights can be had.
+ */
+export async function valleyFloor(
+  elev: Elevation,
+  box: { south: number; west: number; north: number; east: number },
+  radius = 1500,
+  step = 250,
+): Promise<Floor | null> {
+  const dLat = step / 111000;
+  const dLon = step / (111000 * Math.cos((((box.south + box.north) / 2) * Math.PI) / 180));
+  const r = Math.round(radius / step);
+  const south = box.south - r * dLat;
+  const west = box.west - r * dLon;
+  const rows = Math.min(160, Math.ceil((box.north - box.south) / dLat) + 2 * r + 1);
+  const cols = Math.min(160, Math.ceil((box.east - box.west) / dLon) + 2 * r + 1);
+  const pts: number[] = [];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) pts.push(south + y * dLat, west + x * dLon);
+  const raw = await elev.sample(pts);
+  let any = false;
+  const h = new Float32Array(rows * cols);
+  for (let i = 0; i < h.length; i++) {
+    if (isNaN(raw[i])) h[i] = Infinity;
+    else {
+      h[i] = raw[i];
+      any = true;
+    }
+  }
+  if (!any) return null;
+  // The lowest within the radius: along the rows, then down the columns.
+  const along = new Float32Array(rows * cols);
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      let m = Infinity;
+      for (let k = Math.max(0, x - r); k <= Math.min(cols - 1, x + r); k++) if (h[y * cols + k] < m) m = h[y * cols + k];
+      along[y * cols + x] = m;
+    }
+  const low = new Float32Array(rows * cols);
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      let m = Infinity;
+      for (let k = Math.max(0, y - r); k <= Math.min(rows - 1, y + r); k++) if (along[k * cols + x] < m) m = along[k * cols + x];
+      low[y * cols + x] = m;
+    }
+  return (lat, lon) => {
+    const y = Math.min(rows - 1, Math.max(0, Math.round((lat - south) / dLat)));
+    const x = Math.min(cols - 1, Math.max(0, Math.round((lon - west) / dLon)));
+    return low[y * cols + x];
+  };
+}
+
+/** Ground this far (m) above the valley floor starts to count as high, and this far above counts in full. */
+const HIGH_FROM = 40;
+const HIGH_FULL = 150;
+
+/** Metres of a profiled route on high ground: the higher above the valley floor, the more each metre counts. */
+export function highGround(prof: Profile, floor: Floor): number {
+  let total = 0;
+  for (let i = 1; i < prof.ele.length; i++) {
+    const base = floor(prof.pts[2 * i], prof.pts[2 * i + 1]);
+    if (!isFinite(base)) continue;
+    const up = Math.min(1, Math.max(0, (prof.ele[i] - base - HIGH_FROM) / (HIGH_FULL - HIGH_FROM)));
+    total += up * (prof.dist[i] - prof.dist[i - 1]);
+  }
+  return total;
 }
 
 /**

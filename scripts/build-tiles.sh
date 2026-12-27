@@ -39,7 +39,7 @@ filters=(
   # Scenery, good and bad: water, coast, woodland, open country; industry and car parks
   # (see scenicClass in src/engine/scenic.ts).
   w/waterway=river,canal,stream
-  nwr/natural=water,wood,heath,beach,coastline,cave_entrance,arch,spring,cape,cliff
+  nwr/natural=water,wood,heath,fell,moor,grassland,bare_rock,scree,beach,coastline,cave_entrance,arch,spring,cape,cliff
   wr/landuse=forest,industrial,landfill,quarry,railway,construction,brownfield,depot
   wr/man_made=wastewater_plant,works
   wr/power=plant,substation

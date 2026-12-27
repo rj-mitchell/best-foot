@@ -36,11 +36,22 @@ everything runs in the browser, on open data.
   but a standing stone, a village church, a holy well or a trig point too. They
   are steered away from industrial estates, car parks, quarries and busy
   roads: the busier the road the more it costs to walk along, and a motorway
-  is given a wide berth, not just kept off. Each walk says how much of it is beside water, in woods or
-  in open country, and which river or lake it follows.
+  is given a wide berth, not just kept off. Each walk says how much of it is
+  beside water, in woods, in open country or on high ground, and which river
+  or lake it follows.
+- **Walks that go somewhere.** A walk that would pass close to a famous
+  summit, waterfall or castle goes to it; where there are two or three such
+  things within reach, walks are built to take them in together; a lake of
+  the right size gets a walk round it; and one of the walks on offer goes to
+  the best-known place within reach, if a good walk does.
+- **An easy one too.** Where the walks on offer are all hilly, one of the four
+  is the gentlest decent walk of that length, and is marked as such.
 - **Stop on the way.** Ask for a pub, a café or either, and walks are built to
   call at one partway round. Every walk shows its best place for a break.
 - **Flatter or hillier.** Lean the suggestions towards gentle or hilly walks.
+- **Pay-to-enter trails.** Paths open only to paying visitors (a waterfall
+  trail, the grounds of a house) can be part of a walk; the walk is then marked
+  "Entry fee" and says how much of it is on them.
 - **Places along the way.** Summits, lakes, beaches, waterfalls, viewpoints,
   castles and ruins, churches, standing stones, lighthouses, caves, crags,
   villages, pubs, cafés, restaurants, village shops, drinking water, picnic
@@ -182,17 +193,34 @@ scripts/       building path tiles; helpers for trying the engine and refreshing
 **Circular walks** are built by picking turning points in each compass
 direction at a suitable distance, joining start → A → B → start along the most
 pleasant paths while penalising re-use of ground already walked, then trimming
-dead-end spurs. Candidates are scored on how close they are to the target, how
-much is off-road, how little is repeated, how round the shape is, how much
-follows waymarked trails, how much is scenic and what there is to see; the
-final list favours walks that differ from each other.
+dead-end spurs. Three more kinds are added to those: loops through the best
+two or three things to see within reach, a circuit of any lake of a suitable
+size, and, for any walk that passes within a few hundred metres of somewhere
+famous without visiting it, the same walk with the detour (which replaces the
+original when it adds less than a tenth to the length). Candidates are scored
+on how close they are to the target, how much is off-road, how little is
+repeated, how round the shape is, how much follows waymarked trails, how much
+is scenic, what there is to see, and the single best thing they go to; the
+final list favours walks that differ from each other. Two places in it can
+then change hands. If none of the walks goes to the best-known place that any
+candidate reaches, the best walk that does takes the place of the one most
+like it (or of the last), provided it scores nearly as well. And if all of
+the list is hilly (the typical walk climbs 35 m or more a kilometre) with no
+easy walk in it, the last place goes to the best easy one (25 m a kilometre or
+less) or, failing that, the best with about half the climb of the others.
+
+**A lake's shore** has to be found before it can be walked round, because the
+map data keeps only the box a lake fits in. Looking out from the middle of
+that box in eight directions, the nearest path that runs beside water is
+taken to be the shore path; the circuit joins those points, with paths away
+from the water counted as twice their length so that it keeps to the shore.
+Two lakes close together (Grasmere and Rydal Water) are also tried as one.
 
 **Scenery** is worked out once per area, when its map data is read. Every
 point of every path is checked against the map's rivers, canals, named
-streams, lakes, coastline, woods, heaths, parks and nature reserves, and
-against industrial
-land, car parks and main roads, and gets a flag for each it is beside or
-inside. Traffic counts by how far it carries: within 25–50 m of a main road,
+streams, lakes and their beaches, coastline, woods, heath, moor, fell, rough
+grassland, bare rock, parks and nature reserves, and against industrial land, car parks and
+main roads, and gets a flag for each it is beside or inside. Traffic counts by how far it carries: within 25–50 m of a main road,
 100 m of a trunk dual carriageway and 300 m of a motorway, with a second,
 heavier mark close in (40 m of the dual carriageway, 120 m of the motorway). The
 shapes are then discarded and only the flags are stored (one character a
@@ -207,10 +235,24 @@ under a 30 mph limit, where the map rarely records them. These numbers are
 how far round a walker would go to avoid the road; making them much larger
 was tried, and sent walks five kilometres round to avoid one of quiet B-road.
 
+**High ground** stands in for a view, which the map does not record and
+mostly does not hint at (little of the Peak District or the Brecon Beacons is
+drawn as moorland). Once candidate walks exist, the heights along each are
+compared with the lowest ground within a mile: 40 m above it starts to count
+and 150 m counts in full, so a ridge, an edge or a cliff top scores and the
+middle of a plateau does not. It counts as open country does, on paths and
+tracks only, and not under trees.
+
 **Places of interest** are weighted from about 1 (castle, waterfall, viewpoint, summit) down to 0.15
 (a memorial), more if there is an encyclopedia article about them; the better
 ones are tried as turning points, and what a walk passes counts towards its
-score with diminishing returns.
+score with diminishing returns. The best single thing on a walk counts again
+on its own, unless it is where the walk starts: a walk is remembered for its
+summit, not for the six memorials it also passed. For that purpose a summit
+counts for more the further it is from any higher one (up to 5 km), which
+tells the top of a mountain from the shoulders on the way up; and a named
+spot with an article of its own and no houses (Malham Cove) counts as a
+landmark.
 
 **A stop on the way** makes suitable pubs or cafés into turning points, so
 loops go out to one and come back another way, and one-way walks go via one
@@ -255,6 +297,13 @@ Attribution for whichever layers are showing is displayed on the map.
   patchy. Where a walk uses tracks with no recorded right of way, the app says
   how much and warns they may be private. Scotland's access rights differ and are treated the same
   way for now. Always follow signs on the ground.
+- **Famous is a guess.** The app takes a place to be well known if
+  OpenStreetMap links it to a Wikipedia article, and a summit to be better
+  known the further it stands from higher ground. That finds Helvellyn and
+  Durdle Door; it will miss a celebrated place that nobody has linked, and it
+  rates an obscure hill with an article above a loved one without.
+- **Entry fees.** Paths for paying visitors are recognised only where the map
+  marks them so; prices and opening times are not known to the app.
 - **Opening hours are patchy.** They come from OpenStreetMap, where only some
   pubs and cafés have them recorded (around one in five near Keswick). Where they are missing the app says so and assumes the place may be
   open; where they are written in a form it cannot read, it shows them as

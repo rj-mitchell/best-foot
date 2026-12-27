@@ -3,19 +3,22 @@
  * climb and time, and looks up public transport for one-way routes.
  */
 import { bboxAround, bboxOfPoints, bearing, fastDist, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
-import { Elevation, profileOf, walkingMinutes } from './elevation';
+import { Elevation, highGround, profileOf, valleyFloor, walkingMinutes } from './elevation';
 import { openAt } from './hours';
 import { Graph } from './graph';
 import { TILE_ZOOM, TileStore, type FetchLike } from './osm';
-import { joinWalks, shortestPath, walkCoords, walkStats, type Walk } from './route';
+import { joinWalks, shortestPath, walkCoords, walkStats, type Walk, type WalkStats } from './route';
 import type { ScenicLengths, WaterBeside } from './scenic';
 import {
+  fameOf,
   findHighlights,
   generateLinear,
+  goalOf,
   interestOf,
   generateLoops,
   overlap,
   pickDiverse,
+  rescore,
   type Candidate,
   type Highlight,
   type Shape,
@@ -74,6 +77,10 @@ export interface RouteResult {
   rightOfWay: number;
   unverified: number;
   demanding: number;
+  /** Metres on paths open to paying visitors only. Absent on walks saved by older versions. */
+  paid?: number;
+  /** Offered as the gentle one among hillier walks. */
+  easier?: boolean;
   repeated: number;
   trails: { name: string; length: number }[];
   /** Metres beside water, on the coast, in woods, in open country, and somewhere grim. Absent on walks saved by older versions. */
@@ -179,14 +186,15 @@ function nameRank(h: Highlight): number {
   const rank = kindRank(h);
   // What somebody has written an encyclopedia article about is what people know a walk by:
   // Malham Cove names the walk, not the barn beside the path. (Every village has one, so not those.)
-  const known = h.kind !== 'place' && h.info?.wikipedia;
+  const known = (h.kind !== 'place' || h.place === 'locality') && h.info?.wikipedia;
   return rank > 0 && known ? rank + 1.5 : rank;
 }
 
 function kindRank(h: Highlight): number {
   switch (h.kind) {
     case 'peak':
-      return 6 + Math.min(2, (h.ele ?? 0) / 500);
+      // The top of the hill before the shoulders on the way up it.
+      return 6 + Math.min(2, (h.ele ?? 0) / 500) + Math.min(1, (h.dominance ?? 0) / 5000);
     case 'waterfall':
       return 5.5;
     case 'water': {
@@ -194,7 +202,7 @@ function kindRank(h: Highlight): number {
       return /basin|pond|reservoir no|lagoon|sewage/i.test(h.name ?? '') ? 0 : size > 900 ? 5.8 : 3.6;
     }
     case 'place':
-      return h.place === 'village' || h.place === 'town' ? 4.6 : h.place === 'hamlet' ? 4.2 : h.place === 'locality' ? 2.6 : 2;
+      return h.place === 'village' || h.place === 'town' ? 4.6 : h.place === 'hamlet' ? 4.2 : h.place === 'locality' ? (h.info?.wikipedia ? 4.5 : 2.6) : 2;
     case 'historic':
       // A castle names a walk; a war memorial doesn't.
       // Nor does a ruined barn, when there is a crag or a waterfall to name it after.
@@ -334,6 +342,31 @@ function usefulServices(services: ServiceSummary[]): ServiceSummary[] {
     .slice(0, 3);
 }
 
+/**
+ * With walks of these climbs (metres per kilometre) on offer, how gentle one
+ * more would have to be to be worth adding as the easy option: the limits to
+ * try, strictest first. None if the country is not hilly or one of the walks
+ * already is easy.
+ */
+export function gentleLimit(rates: number[]): number[] {
+  /** Metres climbed per kilometre from which a walk is a hill walk: 350 m in a 10 km round. */
+  const HILLY = 35;
+  /** And the most that anyone would call an easy one. */
+  const EASY = 25;
+  const sorted = [...rates].sort((a, b) => a - b);
+  const usual = sorted[sorted.length >> 1];
+  if (!(usual >= HILLY)) return [];
+  // Among mountains, a walk with half the climb of the others is the easy one, even if it is not easy.
+  const fair = Math.max(12, 0.55 * usual);
+  const out: number[] = [];
+  if (sorted[0] > Math.min(EASY, fair)) out.push(Math.min(EASY, fair));
+  if (fair > EASY && sorted[0] > fair) out.push(fair);
+  return out;
+}
+
+/** How much of a destination (see `fameOf`) a place must be for one of the walks on offer to have to go there. */
+const STAR = 1.2;
+
 let nextId = 1;
 
 export class Planner {
@@ -406,17 +439,44 @@ export class Planner {
     return this.graph;
   }
 
+  /**
+   * Look up the heights along each candidate, and score it again now that its
+   * high ground is known: how much of it is well above the valley floor.
+   */
+  private async withHeights(cands: Candidate[], target: number): Promise<Candidate[]> {
+    if (!cands.length) return cands;
+    const box = { south: 90, west: 180, north: -90, east: -180 };
+    for (const c of cands)
+      for (let i = 0; i < c.coords.length; i += 2) {
+        if (c.coords[i] < box.south) box.south = c.coords[i];
+        if (c.coords[i] > box.north) box.north = c.coords[i];
+        if (c.coords[i + 1] < box.west) box.west = c.coords[i + 1];
+        if (c.coords[i + 1] > box.east) box.east = c.coords[i + 1];
+      }
+    const floor = await valleyFloor(this.deps.elevation, box).catch(() => null);
+    await Promise.all(
+      cands.map(async (c) => {
+        const prof = await profileOf(this.deps.elevation, c.coords).catch(() => null);
+        if (!prof) return;
+        c.profile = prof;
+        if (floor) c.stats.scenic.high = highGround(prof, floor);
+        rescore(c, target);
+      }),
+    );
+    return cands;
+  }
+
   private async toResult(
     g: Graph,
     shape: Shape | 'custom',
     walk: Walk,
     paceKmh: number,
-    pre?: { coords: number[]; highlights: Highlight[] },
+    pre?: { coords: number[]; highlights: Highlight[]; stats?: WalkStats; profile?: Candidate['profile'] },
   ): Promise<RouteResult> {
-    const stats = walkStats(g, walk);
+    const stats = pre?.stats ?? walkStats(g, walk);
     const coords = pre?.coords ?? walkCoords(g, walk);
     const highlights = pre?.highlights ?? findHighlights(g.pois, coords);
-    const prof = await profileOf(this.deps.elevation, coords).catch(() => null);
+    const prof = pre?.profile ?? (await profileOf(this.deps.elevation, coords).catch(() => null));
     const ascent = prof?.ascent ?? 0;
     const n = coords.length;
     return {
@@ -433,6 +493,7 @@ export class Planner {
       rightOfWay: stats.rightOfWay,
       unverified: stats.unverified,
       demanding: stats.demanding,
+      paid: stats.paid,
       repeated: stats.repeated,
       trails: stats.trails.filter((t) => t.length > 0.06 * stats.length).slice(0, 4),
       scenic: stats.scenic,
@@ -599,10 +660,12 @@ export class Planner {
 
     /* ---- circular walks ---- */
     let loops: Scored[] = [];
+    let allLoops: Candidate[] = [];
     if (req.loops) {
       progress('Looking for circular walks…');
       const pool = choosy ? 16 : 10;
-      let cands = pickDiverse(g, favourStops(generateLoops(g, snap.vertex, D, { via: viaFor(g) })), pool, 0.75);
+      allLoops = favourStops(await this.withHeights(generateLoops(g, snap.vertex, D, { via: viaFor(g) }), D));
+      let cands = pickDiverse(g, allLoops, pool, 0.75);
       loops = await measure(cands, g);
       if (byTime && loops.length) {
         // Hills change how far you get in the time: rescale the distance once and retry.
@@ -613,7 +676,8 @@ export class Planner {
           bbox = loopBox(req.start, D);
           g = await this.graphFor(bbox, progress);
           snap = g.snap(req.start, 600)!;
-          cands = pickDiverse(g, favourStops(generateLoops(g, snap.vertex, D, { via: viaFor(g) })), pool, 0.75);
+          allLoops = favourStops(await this.withHeights(generateLoops(g, snap.vertex, D, { via: viaFor(g) }), D));
+          cands = pickDiverse(g, allLoops, pool, 0.75);
           loops = await measure(cands, g);
         }
       }
@@ -628,6 +692,80 @@ export class Planner {
     // Only show there-and-back walks when there are few real circuits.
     const circuits = pickedLoops.filter((l) => l.c.shape !== 'out-and-back');
     if (circuits.length >= 2) pickedLoops = circuits;
+
+    // One of the walks should go to the best-known place within reach, if a good walk does:
+    // from Glenridding that is Helvellyn, however well its neighbours score.
+    if (pickedLoops.length >= 2) {
+      const goal = (c: Candidate) => goalOf(c.highlights, c.stats.length, false);
+      // (Not if that means walking beside a motorway to get there.)
+      const inRange = allLoops.filter((c) => Math.abs(c.stats.length - D) <= 0.22 * D && c.stats.scenic.loud < 0.02 * c.stats.length);
+      let star: Highlight | null = null;
+      for (const c of inRange) {
+        const h = goal(c);
+        if (h && (!star || fameOf(h) > fameOf(star))) star = h;
+      }
+      const have = Math.max(...pickedLoops.map((l) => fameOf(goal(l.c) ?? ({ kind: 'place' } as Highlight))));
+      if (star && fameOf(star) >= STAR && fameOf(star) > have + 0.08) {
+        const id = star.id;
+        const shown = new Set(loops.map((l) => l.c));
+        const more = inRange
+          .filter((c) => !shown.has(c) && goal(c)?.id === id)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 4);
+        const best = rank([
+          ...loops.filter((l) => !pickedLoops.includes(l) && goal(l.c)?.id === id),
+          ...(await measure(more, loopGraph)).filter((l) => fit(l.r) <= 0.22),
+        ]).find((l) => l.final >= pickedLoops[0].final - 0.2);
+        if (best) {
+          // It takes the place of the walk most like it, or of the last. The best walk of all
+          // gives way only to one that is as good as makes no difference.
+          let swap = -1;
+          let most = 0.55;
+          pickedLoops.forEach((o, i) => {
+            const ov = overlap(loopGraph, best.c, o.c);
+            if (ov > most) {
+              most = ov;
+              swap = i;
+            }
+          });
+          if (swap === 0 && best.final < pickedLoops[0].final - 0.08) swap = -2;
+          if (swap >= 0) pickedLoops[swap] = best;
+          else if (swap === -1 && pickedLoops.length < 4) pickedLoops.push(best);
+          else if (swap === -1) pickedLoops[pickedLoops.length - 1] = best;
+          pickedLoops = rank(pickedLoops);
+        }
+      }
+    }
+
+    // Where the walks on offer are all hilly, one of them should be the easy way round: the
+    // valley or the lakeshore is what many people came for.
+    if (hills === 'any' && pickedLoops.length >= 2) {
+      const steep = (r: { ascent: number; length: number }) => (r.ascent / Math.max(1, r.length)) * 1000;
+      const shown = new Set(loops.map((l) => l.c));
+      for (const gentle of gentleLimit(pickedLoops.map((l) => steep(l.r)))) {
+        const flatter = allLoops
+          .filter(
+            (c) =>
+              !shown.has(c) &&
+              c.profile &&
+              c.shape !== 'out-and-back' &&
+              steep({ ascent: c.profile.ascent, length: c.stats.length }) <= gentle &&
+              c.stats.scenic.loud < 0.02 * c.stats.length,
+          )
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 6);
+        const easy = rank([
+          ...loops.filter((l) => !pickedLoops.includes(l) && l.c.shape !== 'out-and-back' && steep(l.r) <= gentle),
+          ...(await measure(flatter, loopGraph)).filter((l) => fit(l.r) <= 0.22 && steep(l.r) <= gentle),
+        ]).find((l) => l.final >= pickedLoops[0].final - 0.5 && pickedLoops.slice(0, 3).every((o) => overlap(loopGraph, l.c, o.c) <= 0.6));
+        if (easy) {
+          easy.r.easier = true;
+          if (pickedLoops.length >= 4) pickedLoops.pop();
+          pickedLoops.push(easy);
+          break;
+        }
+      }
+    }
     const usedNames = new Set<string>();
     const titles = new Set<string>();
     for (const s of pickedLoops) {
@@ -656,7 +794,9 @@ export class Planner {
           linGraph = await this.graphForTiles(plot.tiles, progress);
           const ls = linGraph.snap(req.start, 600);
           if (ls) {
-            const cands = favourStops(generateLinear(linGraph, ls.vertex, D, inBand, { via: viaFor(linGraph) }));
+            const cands = favourStops(
+              await this.withHeights(generateLinear(linGraph, ls.vertex, D, inBand, { via: viaFor(linGraph) }), D),
+            );
             // Prefer direct, quick rides back when routes are otherwise similar.
             for (const c of cands) {
               const s = inBand[c.stop!];

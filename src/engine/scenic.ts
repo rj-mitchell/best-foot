@@ -74,8 +74,11 @@ export function scenicClass(t: Record<string, string>): { cls: ScenicClass; area
   // Traffic noise: the busier the road, the further it carries.
   if (/^(motorway|trunk|primary)(_link)?$/.test(t.highway ?? '') && !(t.tunnel && t.tunnel !== 'no')) {
     if (t.highway!.startsWith('motorway')) return { cls: 'grim', area: false, reach: REACH_MOTORWAY, loud: 120 };
-    if (t.highway!.startsWith('trunk')) return { cls: 'grim', area: false, reach: 100, loud: 40 };
-    return { cls: 'grim', area: false, reach: 25 };
+    // A trunk road built as a dual carriageway is half way to a motorway; any other main road is heard only from close by.
+    const trunk = t.highway!.startsWith('trunk');
+    const dual = t.oneway === 'yes' || t.oneway === '-1' || t.dual_carriageway === 'yes';
+    if (trunk && dual) return { cls: 'grim', area: false, reach: 100, loud: 40 };
+    return { cls: 'grim', area: false, reach: trunk ? 50 : 25 };
   }
   return null;
 }

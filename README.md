@@ -189,20 +189,25 @@ final list favours walks that differ from each other.
 
 **Scenery** is worked out once per area, when its map data is read. Every
 point of every path is checked against the map's rivers, canals, named
-streams, lakes,
-coastline, woods, heaths, parks and nature reserves, and against industrial
+streams, lakes, coastline, woods, heaths, parks and nature reserves, and
+against industrial
 land, car parks and main roads, and gets a flag for each it is beside or
-inside. Traffic counts by how far it carries: within 25 m of an A-road, 100 m
-of a trunk road and 300 m of a motorway, with a second, heavier mark close in
-(40 m of a trunk road, 120 m of a motorway). The shapes are then discarded and only the flags are stored (one
-character a point). Routing treats a scenic metre as up to a third shorter
+inside. Traffic counts by how far it carries: within 25–50 m of a main road,
+100 m of a trunk dual carriageway and 300 m of a motorway, with a second,
+heavier mark close in (40 m of the dual carriageway, 120 m of the motorway). The
+shapes are then discarded and only the flags are stored (one character a
+point). Routing treats a scenic metre as up to a third shorter
 than it is, a grim one as 60% longer and one right beside a motorway as
 three times as long, so routes bend towards one and away from the other
 without going wildly out of their way. That is on top of the cost of the way
-itself: a metre along an unpaved A-road counts as eight of footpath, a B-road
-five, a country lane just under two, and a pavement takes off less the busier
-the road. **Places of interest**
-are weighted from about 1 (castle, waterfall, viewpoint, summit) down to 0.15
+itself: a metre along an A-road with no pavement counts as five and a half of
+footpath, a B-road nearly four, a country lane under two. A pavement takes
+off less the busier the road, and one is assumed in towns and villages and
+under a 30 mph limit, where the map rarely records them. These numbers are
+how far round a walker would go to avoid the road; making them much larger
+was tried, and sent walks five kilometres round to avoid one of quiet B-road.
+
+**Places of interest** are weighted from about 1 (castle, waterfall, viewpoint, summit) down to 0.15
 (a memorial), more if there is an encyclopedia article about them; the better
 ones are tried as turning points, and what a walk passes counts towards its
 score with diminishing returns.

@@ -53,6 +53,21 @@ describe('walking profile', () => {
   });
 
   it('refuses private ways unless a right of way is recorded', () => {
+    // Busier roads cost more, a pavement helps less the busier the road, and a street is not an open road.
+    const f = (tags: Record<string, string>, builtUp = false) => classifyWay(tags, false, builtUp)!.factor;
+    expect(f({ highway: 'primary' })).toBeGreaterThan(f({ highway: 'secondary' }));
+    expect(f({ highway: 'secondary' })).toBeGreaterThan(f({ highway: 'tertiary' }));
+    expect(f({ highway: 'tertiary' })).toBeGreaterThan(f({ highway: 'unclassified' }));
+    expect(f({ highway: 'primary', sidewalk: 'both' })).toBeLessThan(f({ highway: 'primary' }));
+    expect(f({ highway: 'primary', sidewalk: 'both' })).toBeGreaterThan(f({ highway: 'secondary', sidewalk: 'both' }));
+    // A pavement drawn separately is still a pavement.
+    expect(f({ highway: 'secondary', 'sidewalk:both': 'separate' })).toBe(f({ highway: 'secondary', sidewalk: 'both' }));
+    // In a village, or under a 30 limit, a pavement is assumed unless the map says there is none.
+    expect(f({ highway: 'secondary' }, true)).toBe(f({ highway: 'secondary', sidewalk: 'both' }));
+    expect(f({ highway: 'secondary', maxspeed: '30 mph' })).toBe(f({ highway: 'secondary', sidewalk: 'both' }));
+    expect(f({ highway: 'secondary', maxspeed: '60 mph' })).toBe(f({ highway: 'secondary' }));
+    expect(f({ highway: 'secondary', sidewalk: 'no' }, true)).toBeGreaterThan(f({ highway: 'secondary' }, true));
+    expect(f({ highway: 'secondary', sidewalk: 'no' }, true)).toBeLessThan(f({ highway: 'secondary', sidewalk: 'no' }));
     expect(classifyWay({ highway: 'track', access: 'private' }, false)).toBeNull();
     expect(classifyWay({ highway: 'footway', foot: 'no' }, false)).toBeNull();
     expect(classifyWay({ highway: 'track', access: 'private', designation: 'public_footpath' }, false)).not.toBeNull();

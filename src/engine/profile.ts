@@ -26,35 +26,52 @@ const BLOCKED = new Set(['no', 'private', 'customers', 'delivery', 'agricultural
 
 /**
  * How much longer a metre of each class of road feels than a metre of
- * footpath, with no pavement. The busier and faster the traffic, the worse.
+ * footpath, with no pavement: in effect, how far round by path a walker would
+ * go to avoid it. The busier and faster the traffic, the worse. (Larger
+ * numbers were tried and sent walks 5 km round to avoid 1 km of quiet B-road.)
  */
 const ROAD_FACTOR: Record<string, number> = {
   living_street: 1.2,
-  residential: 1.5,
-  unclassified: 1.8,
-  road: 1.9,
-  tertiary: 3,
-  secondary: 5,
-  primary: 8,
-  trunk: 12,
+  residential: 1.45,
+  unclassified: 1.7,
+  road: 1.8,
+  tertiary: 2.6,
+  secondary: 3.8,
+  primary: 5.5,
+  trunk: 9,
 };
 
 /** A pavement makes a road safe, not quiet: it takes off less the busier the road. */
-const paved = (base: number) => Math.max(1.3, base * 0.55 + 0.35);
+const paved = (base: number) => Math.max(1.3, base * 0.5 + 0.35);
+
+/** A speed limit as mapped ("30 mph", or plain km/h), in mph; Infinity if there is none to read. */
+function mph(v: string | undefined): number {
+  const m = /^(\d+)\s*(mph)?$/.exec(v ?? '');
+  return m ? (m[2] ? Number(m[1]) : Number(m[1]) / 1.609) : Infinity;
+}
 
 
 function hasSidewalk(t: Record<string, string>): boolean {
-  const s = t.sidewalk;
-  if (s && s !== 'no' && s !== 'none' && s !== 'separate') return true;
-  for (const k of ['sidewalk:left', 'sidewalk:right', 'sidewalk:both']) {
+  // "separate" means the pavement is drawn as a path of its own. Those are not
+  // fetched (they would count as footpaths), so the road stands in for them.
+  for (const k of ['sidewalk', 'sidewalk:left', 'sidewalk:right', 'sidewalk:both']) {
     const v = t[k];
-    if (v && v !== 'no' && v !== 'none' && v !== 'separate') return true;
+    if (v && v !== 'no' && v !== 'none') return true;
   }
   return false;
 }
 
-/** Classify a way for walking. Returns null if it must not be used. */
-export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: boolean): WayClass | null {
+/** Whether the map says outright that a road has no pavement. */
+function noSidewalk(t: Record<string, string>): boolean {
+  return t.sidewalk === 'no' || t.sidewalk === 'none' || t['sidewalk:both'] === 'no';
+}
+
+/**
+ * Classify a way for walking. Returns null if it must not be used.
+ * `builtUp` says the way is in a town or village, where a road is a street
+ * whether or not anyone has recorded its pavement.
+ */
+export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: boolean, builtUp = false): WayClass | null {
   const hw = (tags.highway ?? '').replace(/_link$/, '');
   const foot = tags.foot;
   const access = tags.access;
@@ -115,7 +132,10 @@ export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: bool
       if (base === undefined) return null;
       kind = hw === 'tertiary' || hw === 'secondary' || hw === 'primary' || hw === 'trunk' ? 'road' : 'lane';
       factor = base;
-      if (hasSidewalk(tags)) factor = paved(base);
+      // Pavements are recorded for a minority of streets: where traffic is slow or there are houses about, assume one.
+      const street = builtUp || mph(tags.maxspeed) <= 30;
+      if (hasSidewalk(tags) || (street && !noSidewalk(tags))) factor = paved(base);
+      else if (street) factor = Math.max(1.3, base * 0.75);
       else if (hw === 'trunk' && !footAllowed) factor *= 2;
     }
   }

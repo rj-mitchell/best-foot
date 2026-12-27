@@ -176,6 +176,14 @@ function placesNear(pois: Poi[], p: LatLon, maxM: number, max: number): NearbyPl
 
 /** How well a feature names a walk; 0 means never use it. */
 function nameRank(h: Highlight): number {
+  const rank = kindRank(h);
+  // What somebody has written an encyclopedia article about is what people know a walk by:
+  // Malham Cove names the walk, not the barn beside the path. (Every village has one, so not those.)
+  const known = h.kind !== 'place' && h.info?.wikipedia;
+  return rank > 0 && known ? rank + 1.5 : rank;
+}
+
+function kindRank(h: Highlight): number {
   switch (h.kind) {
     case 'peak':
       return 6 + Math.min(2, (h.ele ?? 0) / 500);
@@ -189,13 +197,15 @@ function nameRank(h: Highlight): number {
       return h.place === 'village' || h.place === 'town' ? 4.6 : h.place === 'hamlet' ? 4.2 : h.place === 'locality' ? 2.6 : 2;
     case 'historic':
       // A castle names a walk; a war memorial doesn't.
-      return h.sub === 'memorial' ? 0 : 2.8 + 1.8 * Math.min(1, interestOf(h));
+      // Nor does a ruined barn, when there is a crag or a waterfall to name it after.
+      return h.sub === 'memorial' ? 0 : /barn|building|farm|boundary|milestone/.test(h.sub ?? '') ? 2.2 : 2.8 + 1.8 * Math.min(1, interestOf(h));
     case 'beach':
       return 5;
     case 'church':
       return h.sub === 'cathedral' ? 4.4 : 2.4;
     case 'feature':
-      return 2.2 + 2 * interestOf(h);
+      // Crags, caves and gorges are the landscape itself.
+      return 3 + 2 * interestOf(h);
     case 'wood':
       return 3.4;
     case 'viewpoint':

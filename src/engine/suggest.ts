@@ -197,7 +197,8 @@ export function interestOf(p: Poi): number {
       w = 0.15;
       break;
   }
-  if (w && p.info && (p.info.wikipedia || p.info.wikidata)) w = Math.min(1.2, w * 1.3 + 0.1);
+  // An article, that is: a bare catalogue entry is no sign of note, since every listed barn has one.
+  if (w && p.info?.wikipedia) w = Math.min(1.2, w * 1.3 + 0.1);
   return w;
 }
 

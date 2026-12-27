@@ -51,6 +51,10 @@ export interface Snap {
 /** How far scenery sways the choice of route on each kind of ground. */
 const SCENIC_PULL: Record<GraphWay['kind'], number> = { path: 1, track: 1, lane: 0.6, road: 0.3 };
 
+/** How far from its centre a place of each size is taken to be built up. */
+const SETTLEMENT_RADIUS: Record<string, number> = { city: 2500, town: 1000, suburb: 600, village: 450, hamlet: 150 };
+const ROAD = /^(unclassified|tertiary|secondary|primary|trunk)(_link)?$/;
+
 /** How much longer a metre of grim surroundings feels. */
 const GRIM_PUSH = 0.6;
 /** …and how much more again right beside a motorway or dual carriageway. */
@@ -113,11 +117,25 @@ export class Graph {
       }
     });
 
+    // Towns and villages, for telling a street from a road: [lat, lon, radius in metres].
+    const settlements: number[] = [];
+    for (const p of pois) {
+      const r = p.kind === 'place' ? SETTLEMENT_RADIUS[p.place ?? ''] : undefined;
+      if (r) settlements.push(p.lat, p.lon, r);
+    }
+    const builtUp = (w: OsmWay): boolean => {
+      if (!settlements.length || !ROAD.test(w.tags.highway ?? '')) return false;
+      const mid = (w.coords.length >> 2) << 1;
+      for (let i = 0; i < settlements.length; i += 3)
+        if (fastDist(w.coords[mid], w.coords[mid + 1], settlements[i], settlements[i + 1]) < settlements[i + 2]) return true;
+      return false;
+    };
+
     // Keep walkable ways only.
     const kept: OsmWay[] = [];
     for (const w of osmWays) {
       const onRoute = wayRoutes.get(w.id) ?? [];
-      const cls = classifyWay(w.tags, onRoute.length > 0);
+      const cls = classifyWay(w.tags, onRoute.length > 0, builtUp(w));
       if (!cls) continue;
       kept.push(w);
       g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, scenic: w.scenic, beside: w.beside, routes: onRoute, edges: [], ...cls });

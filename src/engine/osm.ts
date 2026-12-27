@@ -38,6 +38,7 @@ const KEEP_TAGS = new Set([
   'sidewalk:left',
   'sidewalk:right',
   'sidewalk:both',
+  'maxspeed',
   'name',
   'ref',
   'prow_ref',

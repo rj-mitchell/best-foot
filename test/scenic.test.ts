@@ -43,6 +43,9 @@ describe('scenery', () => {
     expect(scenicClass({ amenity: 'parking', parking: 'underground' })).toBeNull();
     expect(scenicClass({ highway: 'motorway' })).toMatchObject({ cls: 'grim', area: false, reach: 300, loud: 120 });
     expect(scenicClass({ highway: 'primary' })).toMatchObject({ cls: 'grim', reach: 25 });
+    expect(scenicClass({ highway: 'trunk' })).toEqual({ cls: 'grim', area: false, reach: 50 });
+    expect(scenicClass({ highway: 'trunk', oneway: 'yes' })).toMatchObject({ reach: 100, loud: 40 });
+    expect(scenicClass({ highway: 'primary', oneway: 'yes' })).toEqual({ cls: 'grim', area: false, reach: 25 });
     expect(scenicClass({ highway: 'secondary' })).toBeNull();
     expect(scenicClass({ highway: 'residential' })).toBeNull();
     expect(scenicClass({ landuse: 'farmland' })).toBeNull();
@@ -155,7 +158,9 @@ describe('places of interest', () => {
     expect(interestOf(place('church'))).toBeGreaterThan(0);
     expect(interestOf(place('pub'))).toBe(0);
     // Something with an encyclopedia article counts for more than the same thing without.
-    expect(interestOf(place('church', undefined, { wikidata: 'Q1' }))).toBeGreaterThan(interestOf(place('church')));
+    expect(interestOf(place('church', undefined, { wikipedia: 'en:St Mary' }))).toBeGreaterThan(interestOf(place('church')));
+    // A bare catalogue entry is not an article: every listed barn has one.
+    expect(interestOf(place('church', undefined, { wikidata: 'Q1' }))).toBe(interestOf(place('church')));
   });
 
   it('reads landmarks, large and small, and what a pub serves, from the map', () => {

@@ -5,18 +5,22 @@
  *
  *   osmium tags-filter extract.osm.pbf <filters> -o filtered.osm.pbf
  *   osmium add-locations-to-ways --ignore-missing-nodes filtered.osm.pbf -o located.osm.pbf
- *   osmium cat located.osm.pbf -f opl,add_metadata=false,locations_on_ways=true \
+ *   (osmium cat located.osm.pbf -t relation -f opl,add_metadata=false; \
+ *    osmium cat located.osm.pbf -t node -t way -f opl,add_metadata=false,locations_on_ways=true) \
  *     | npx tsx scripts/build-tiles.ts <output dir> [data date, ISO]
+ *
+ * Relations have to come first: a lake or a wood drawn as a ring of several
+ * ways is only known to be one by its relation, and its ways are needed whole.
  *
  * (scripts/build-tiles.sh runs all three steps.) Writes
  * <output dir>/12/<x>/<y>.json.gz for every tile with anything in it, and
  * <output dir>/manifest.json listing them.
  *
- * Works in two passes to keep memory modest: first every way and place is
- * dropped into a bucket for its part of the country, then each bucket is cut
- * into tiles with the same code the app uses on downloaded data.
+ * Works in two passes to keep memory modest: first every way, place and piece
+ * of scenery is dropped into a bucket for its part of the country, then each
+ * bucket is cut into tiles with the same code the app uses on downloaded data.
  */
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { gzipSync } from 'node:zlib';
@@ -30,6 +34,7 @@ import {
   TILE_ZOOM,
   type OverpassElement,
 } from '../src/engine/osm';
+import { markScenic, scenicClass, scenicName, type ScenicFeature } from '../src/engine/scenic';
 import type { OsmRoute, OsmWay, Poi } from '../src/engine/types';
 
 const [outDir, dataDate] = process.argv.slice(2);
@@ -67,7 +72,7 @@ function flush() {
   pending.clear();
   pendingBytes = 0;
 }
-function drop(kind: 'w' | 'p', item: OsmWay | Poi, south: number, west: number, north: number, east: number) {
+function drop(kind: 'w' | 'p' | 's', item: OsmWay | Poi | ScenicFeature, south: number, west: number, north: number, east: number) {
   const line = kind + JSON.stringify(item) + '\n';
   const x0 = lonToTileX(west, TILE_ZOOM) >> BUCKET_SHIFT;
   const x1 = lonToTileX(east, TILE_ZOOM) >> BUCKET_SHIFT;
@@ -91,39 +96,30 @@ function dropPoi(el: OverpassElement) {
   counts.places++;
 }
 
-/* ---------- the extent of every way, for places mapped as groups of ways ---------- */
-let cap = 1 << 22;
-let wayIds = new Float64Array(cap);
-let wayBoxes = new Float64Array(cap * 4);
-let wayCount = 0;
-function remember(id: number, s: number, w: number, n: number, e: number) {
-  if (wayCount === cap) {
-    cap *= 2;
-    const ids = new Float64Array(cap);
-    ids.set(wayIds);
-    wayIds = ids;
-    const boxes = new Float64Array(cap * 4);
-    boxes.set(wayBoxes);
-    wayBoxes = boxes;
-  }
-  wayIds[wayCount] = id;
-  wayBoxes.set([s, w, n, e], wayCount * 4);
-  wayCount++;
+/* ---------- things drawn as a group of ways (a lake with islands, a big wood) ---------- */
+interface Group {
+  /** The relation as a place (its extent is filled in as its ways arrive). */
+  place?: OverpassElement;
+  scenery?: ScenicFeature;
+  south: number;
+  west: number;
+  north: number;
+  east: number;
 }
-function boxOfWay(id: number): [number, number, number, number] | null {
-  let lo = 0;
-  let hi = wayCount - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (wayIds[mid] === id) return [wayBoxes[mid * 4], wayBoxes[mid * 4 + 1], wayBoxes[mid * 4 + 2], wayBoxes[mid * 4 + 3]];
-    if (wayIds[mid] < id) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return null;
+const groups: Group[] = [];
+/** Way id → the groups it belongs to. */
+const groupsOfWay = new Map<number, number[]>();
+/** Scenery reaches a little past its own edge (a path beside a river), so it goes in neighbouring buckets too. */
+const MARGIN = 0.002;
+const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
+function dropScenery(f: ScenicFeature, south: number, west: number, north: number, east: number) {
+  drop('s', f, south - MARGIN, west - MARGIN * 1.6, north + MARGIN, east + MARGIN * 1.6);
+  counts.scenery++;
 }
 
 /* ---------- pass 1 ---------- */
-const counts = { ways: 0, places: 0, routes: 0, lines: 0 };
+const counts = { ways: 0, places: 0, routes: 0, scenery: 0, lines: 0 };
+let waysSeen = false;
 const routes: OsmRoute[] = [];
 /** Way id → the waymarked routes that use it. */
 const routesOfWay = new Map<number, number[]>();
@@ -177,9 +173,23 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
         if (nlon > east) east = nlon;
       }
     if (south > north) continue;
-    remember(id, south, west, north, east);
+    waysSeen = true;
+    const line: number[] = [];
+    const mine = groupsOfWay.get(id);
+    const tags = tagField.length < 2 ? {} : tagsOf(tagField);
+    const sc = tagField.length < 2 ? null : scenicClass(tags);
+    if (mine || sc) for (const g of geometry) if (g) line.push(r6(g.lat), r6(g.lon));
+    if (mine)
+      for (const gi of mine) {
+        const g = groups[gi];
+        if (south < g.south) g.south = south;
+        if (north > g.north) g.north = north;
+        if (west < g.west) g.west = west;
+        if (east > g.east) g.east = east;
+        if (g.scenery && line.length >= 4) g.scenery.lines.push(line);
+      }
     if (tagField.length < 2) continue;
-    const tags = tagsOf(tagField);
+    if (sc && line.length >= 4) dropScenery({ ...sc, ...(scenicName(tags) ? { name: scenicName(tags) } : {}), lines: [line] }, south, west, north, east);
     if (isWalkWay(tags)) {
       const way = parseOverpass({ elements: [{ type: 'way', id, tags, nodes, geometry }] }).ways[0];
       if (way) {
@@ -205,25 +215,35 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
         counts.routes++;
       }
     }
-    if (isPlace('relation', tags)) {
-      let south = 90;
-      let north = -90;
-      let west = 180;
-      let east = -180;
-      for (const w of ways) {
-        const b = boxOfWay(w);
-        if (!b) continue;
-        if (b[0] < south) south = b[0];
-        if (b[2] > north) north = b[2];
-        if (b[1] < west) west = b[1];
-        if (b[3] > east) east = b[3];
+    const place = isPlace('relation', tags);
+    const sc = scenicClass(tags);
+    if ((place || sc) && ways.length) {
+      if (waysSeen) throw new Error('A relation arrived after the ways: feed relations first (see the top of this file).');
+      const gi = groups.push({
+        place: place ? { type: 'relation', id, tags } : undefined,
+        scenery: sc ? { ...sc, ...(scenicName(tags) ? { name: scenicName(tags) } : {}), lines: [] } : undefined,
+        south: 90,
+        west: 180,
+        north: -90,
+        east: -180,
+      }) - 1;
+      for (const w of new Set(ways)) {
+        const list = groupsOfWay.get(w);
+        if (list) list.push(gi);
+        else groupsOfWay.set(w, [gi]);
       }
-      if (south <= north) dropPoi({ type: 'relation', id, tags, bounds: { minlat: south, minlon: west, maxlat: north, maxlon: east } });
     }
   }
 }
+for (const g of groups) {
+  if (g.south > g.north) continue;
+  if (g.place) dropPoi({ ...g.place, bounds: { minlat: g.south, minlon: g.west, maxlat: g.north, maxlon: g.east } });
+  if (g.scenery?.lines.length) dropScenery(g.scenery, g.south, g.west, g.north, g.east);
+}
+groups.length = 0;
+groupsOfWay.clear();
 flush();
-say(`read ${counts.lines} objects: ${counts.ways} ways, ${counts.places} places, ${counts.routes} waymarked routes`);
+say(`read ${counts.lines} objects: ${counts.ways} ways, ${counts.places} places, ${counts.routes} waymarked routes, ${counts.scenery} pieces of scenery`);
 
 /* ---------- pass 2 ---------- */
 const built = Date.now();
@@ -236,16 +256,20 @@ for (const [n, name] of buckets.entries()) {
   const [bx, by] = name.split('_').map(Number);
   const ways = new Map<number, OsmWay>();
   const pois = new Map<string, Poi>();
-  for (const line of readFileSync(join(tmp, name), 'utf8').split('\n')) {
+  const scenery: ScenicFeature[] = [];
+  for await (const line of createInterface({ input: createReadStream(join(tmp, name)), crlfDelay: Infinity })) {
     if (!line) continue;
     if (line[0] === 'w') {
       const w = JSON.parse(line.slice(1)) as OsmWay;
       ways.set(w.id, w);
+    } else if (line[0] === 's') {
+      scenery.push(JSON.parse(line.slice(1)) as ScenicFeature);
     } else {
       const p = JSON.parse(line.slice(1)) as Poi;
       pois.set(p.id, p);
     }
   }
+  markScenic([...ways.values()], scenery);
   // The waymarked routes that use any way here, with just those ways listed.
   const here = new Map<number, OsmRoute>();
   for (const id of ways.keys())

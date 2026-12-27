@@ -2,6 +2,7 @@
 import { Graph } from './graph';
 import { fastDist } from './geo';
 import { MIN_FACTOR } from './profile';
+import type { ScenicLengths, WaterBeside } from './scenic';
 import type { Kind } from './types';
 
 class MinHeap {
@@ -188,6 +189,10 @@ export interface WalkStats {
   repeated: number;
   /** Waymarked routes followed, longest share first. */
   trails: { name: string; length: number }[];
+  /** Metres beside water, on the coast, in woodland, in open country or parkland — and somewhere grim. */
+  scenic: ScenicLengths;
+  /** Named rivers, lakes and beaches walked beside, longest first. */
+  waters: WaterBeside[];
 }
 
 export function walkStats(g: Graph, walk: Walk): WalkStats {
@@ -197,6 +202,8 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
   let unverified = 0;
   let demanding = 0;
   let repeated = 0;
+  const scenic: ScenicLengths = { water: 0, coast: 0, wood: 0, open: 0, grim: 0 };
+  const beside = new Map<string, number>();
   const seen = new Set<string>();
   const trail = new Map<number, number>();
   for (const ei of walk.edges) {
@@ -209,14 +216,25 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
     if (w.demanding) demanding += e.len;
     // Split edges share their parent's stretch of way, so key on geometry not edge id.
     const key = e.geom ? `${e.way}:${e.u}:${e.v}` : `${e.way}:${e.i0}`;
-    if (seen.has(key)) repeated += e.len;
+    const again = seen.has(key);
+    if (again) repeated += e.len;
     else seen.add(key);
     for (const r of w.routes) trail.set(r, (trail.get(r) ?? 0) + e.len);
+    const sc = g.scenicOf(ei);
+    if (sc) {
+      scenic.water += sc.water;
+      scenic.coast += sc.coast;
+      scenic.wood += sc.wood;
+      scenic.open += sc.open;
+      scenic.grim += sc.grim;
+      if (w.beside && !again) beside.set(w.beside, (beside.get(w.beside) ?? 0) + sc.water + sc.coast);
+    }
   }
   const trails = [...trail.entries()]
     .map(([r, l]) => ({ name: g.routes[r].name, length: l }))
     .sort((a, b) => b.length - a.length);
-  return { length, byKind, rightOfWay, unverified, demanding, repeated, trails };
+  const waters = [...beside.entries()].map(([name, l]) => ({ name, length: l })).sort((a, b) => b.length - a.length);
+  return { length, byKind, rightOfWay, unverified, demanding, repeated, trails, scenic, waters };
 }
 
 /** Flat [lat, lon, …] line for a walk. */

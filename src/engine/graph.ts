@@ -3,13 +3,18 @@
  * plain shape points collapsed so that vertices are only junctions and ends.
  */
 import { fastDist, projectOnSegment, type LatLon } from './geo';
-import { classifyWay, type WayClass } from './profile';
+import { MIN_FACTOR, classifyWay, type WayClass } from './profile';
+import { mergeScenic, scenicAlong, taste, type ScenicLengths } from './scenic';
 import type { OsmRoute, OsmWay, Poi, TileData } from './types';
 
 export interface GraphWay extends WayClass {
   id: number;
   tags: Record<string, string>;
   coords: number[];
+  /** Scenery at each point of `coords` (see scenic.ts), if any. */
+  scenic?: string;
+  /** The named water it runs beside, if any. */
+  beside?: string;
   /** Indices into Graph.routes of waymarked routes using this way. */
   routes: number[];
   /** Edge ids cut from this way, in order along it. */
@@ -43,6 +48,12 @@ export interface Snap {
   lon: number;
 }
 
+/** How far scenery sways the choice of route on each kind of ground. */
+const SCENIC_PULL: Record<GraphWay['kind'], number> = { path: 1, track: 1, lane: 0.6, road: 0.3 };
+
+/** How much longer a metre of grim surroundings feels. */
+const GRIM_PUSH = 0.6;
+
 function polylineLength(c: number[], i0: number, i1: number): number {
   let d = 0;
   for (let i = i0; i < i1; i++) d += fastDist(c[2 * i], c[2 * i + 1], c[2 * i + 2], c[2 * i + 3]);
@@ -71,7 +82,11 @@ export class Graph {
     const routes = new Map<number, OsmRoute>();
     const pois = new Map<string, Poi>();
     for (const t of tiles) {
-      for (const w of t.ways) ways.set(w.id, w);
+      for (const w of t.ways) {
+        // The same way can arrive from two downloads, each knowing only the scenery in its own area.
+        const have = ways.get(w.id);
+        ways.set(w.id, have && (have.scenic !== w.scenic || have.beside !== w.beside) ? { ...w, scenic: mergeScenic(have.scenic, w.scenic), beside: have.beside ?? w.beside } : w);
+      }
       for (const r of t.routes) {
         const have = routes.get(r.id);
         if (have) have.ways = [...new Set([...have.ways, ...r.ways])];
@@ -103,7 +118,7 @@ export class Graph {
       const cls = classifyWay(w.tags, onRoute.length > 0);
       if (!cls) continue;
       kept.push(w);
-      g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, routes: onRoute, edges: [], ...cls });
+      g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, scenic: w.scenic, beside: w.beside, routes: onRoute, edges: [], ...cls });
     }
 
     // A node becomes a vertex if it ends a way or is used more than once.
@@ -136,13 +151,34 @@ export class Graph {
         const u = vertex(n[i0], w.coords[2 * i0], w.coords[2 * i0 + 1]);
         const v = vertex(n[i], w.coords[2 * i], w.coords[2 * i + 1]);
         const len = polylineLength(w.coords, i0, i);
-        if (len > 0) g.addEdge({ u, v, len, cost: len * g.ways[wi].factor, way: wi, i0, i1: i });
+        if (len > 0) {
+          // Water, coast, woods and open country draw the route towards them — most on paths, least on roads.
+          const gw = g.ways[wi];
+          // and industry, car parks and motorways push it away, whatever is underfoot.
+          let sway = 1;
+          if (gw.scenic) {
+            const sc = scenicAlong(w.coords, gw.scenic, i0, i);
+            sway = (1 - sc.appeal * SCENIC_PULL[gw.kind] * taste.weight) * (1 + (GRIM_PUSH * taste.weight * sc.grim) / (sc.length || 1));
+          }
+          g.addEdge({ u, v, len, cost: len * Math.max(MIN_FACTOR, gw.factor * sway), way: wi, i0, i1: i });
+        }
         i0 = i;
       }
     });
 
     g.computeComponents();
     return g;
+  }
+
+  /** Metres of each kind of scenery along an edge. */
+  scenicOf(ei: number): ScenicLengths | null {
+    const e = this.edges[ei];
+    const w = this.ways[e.way];
+    if (!w.scenic) return null;
+    const all = scenicAlong(w.coords, w.scenic, e.i0, e.i1);
+    // Half of an edge cut in two by a snapped point: its share of the whole.
+    const k = e.geom && all.length ? e.len / all.length : 1;
+    return { water: all.water * k, coast: all.coast * k, wood: all.wood * k, open: all.open * k, grim: all.grim * k };
   }
 
   private addEdge(e: Edge, register = true): number {
@@ -261,8 +297,9 @@ export class Graph {
     const tail = [lat, lon, ...c.slice(2 * seg + 2, 2 * e.i1 + 2)];
     const base = { way: wi, i0: e.i0, i1: e.i1, parent: ei };
     const rest = e.len - before;
-    const a = this.addEdge({ ...base, u: e.u, v: x, len: before, cost: before * w.factor, geom: head }, false);
-    const b = this.addEdge({ ...base, u: x, v: e.v, len: rest, cost: rest * w.factor, geom: tail }, false);
+    const perMetre = e.cost / e.len;
+    const a = this.addEdge({ ...base, u: e.u, v: x, len: before, cost: before * perMetre, geom: head }, false);
+    const b = this.addEdge({ ...base, u: x, v: e.v, len: rest, cost: rest * perMetre, geom: tail }, false);
     (e.kids ??= []).push(a, b);
     return x;
   }

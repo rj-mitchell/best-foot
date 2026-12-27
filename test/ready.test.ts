@@ -144,17 +144,21 @@ describe('building tiles from an extract', () => {
   it('turns OpenStreetMap objects into the tiles the app reads', () => {
     const out = mkdtempSync(join(tmpdir(), 'tiles-'));
     try {
-      // Two paths sharing a node, a driveway, a pub, a lake made of two ways, and a waymarked route.
+      // Two paths sharing a node, a driveway, a pub, a lake made of two ways, a waymarked route — and
+      // some scenery: a river beside the first path and a wood around the end of the second.
+      // Relations come first, as scripts/build-tiles.sh feeds them.
       const opl = [
-        'n1 Tamenity=pub,name=The%20%Dog%20%&%20%Gun,opening_hours=Mo-Su%20%11:00-23:00 x-3.1341 y54.6012',
+        'r30 Tname=Derwent%20%Water,natural=water,type=multipolygon Mw20@outer,w21@outer',
+        'r31 Tname=Cumbria%20%Way,route=hiking,type=route,network=rwn Mw10@,w11@,n1@',
+        'n1 Tamenity=pub,name=The%20%Dog%20%&%20%Gun,opening_hours=Mo-Su%20%11:00-23:00,cuisine=pub x-3.1341 y54.6012',
         'n2 Tnatural=peak x-3.14 y54.61',
         'w10 Thighway=path,name=Lake%20%Path,source=survey Nn100x-3.1350y54.6000,n101x-3.1340y54.6010',
         'w11 Thighway=footway,designation=public_footpath Nn101x-3.1340y54.6010,n102x-3.1330y54.6020,n998xy,n999',
         'w12 Thighway=service,service=driveway Nn103x-3.1320y54.6000,n104x-3.1310y54.6000',
         'w20 T Nn200x-3.150y54.560,n201x-3.140y54.570',
         'w21 T Nn201x-3.140y54.570,n202x-3.130y54.590',
-        'r30 Tname=Derwent%20%Water,natural=water,type=multipolygon Mw20@outer,w21@outer',
-        'r31 Tname=Cumbria%20%Way,route=hiking,type=route,network=rwn Mw10@,w11@,n1@',
+        'w40 Twaterway=river,name=River%20%Greta Nn400x-3.1352y54.6000,n401x-3.1342y54.6010',
+        'w41 Tnatural=wood Nn410x-3.1345y54.6015,n411x-3.1315y54.6015,n412x-3.1315y54.6035,n413x-3.1345y54.6035,n410x-3.1345y54.6015',
         '',
       ].join('\n');
       const run = spawnSync('npx', ['tsx', 'scripts/build-tiles.ts', out, '2027-01-01'], { input: opl, encoding: 'utf8' });
@@ -167,17 +171,26 @@ describe('building tiles from an extract', () => {
       expect(tile.key).toBe(`${TILE_ZOOM}/${x}/${y}`);
       expect(tile.fetchedAt).toBeUndefined();
       expect(tile.ways.map((w: { id: number }) => w.id)).toEqual([10, 11]);
-      expect(tile.ways[0]).toEqual({ id: 10, nodes: [100, 101], coords: [54.6, -3.135, 54.601, -3.134], tags: { highway: 'path', name: 'Lake Path' } });
+      // Beside the river all the way (1 = water at each point).
+      expect(tile.ways[0]).toEqual({ id: 10, nodes: [100, 101], coords: [54.6, -3.135, 54.601, -3.134], tags: { highway: 'path', name: 'Lake Path' }, scenic: '11', beside: 'River Greta' });
       // Nodes outside the extract are dropped from the way that referred to them.
       expect(tile.ways[1].nodes).toEqual([101, 102]);
+      // …and the second path leaves the river for the wood (2 = woodland).
+      expect(tile.ways[1].scenic).toBe('12');
       expect(tile.routes).toEqual([{ id: 31, name: 'Cumbria Way', network: 'rwn', ways: [10, 11] }]);
       const pub = tile.pois.find((p: { kind: string }) => p.kind === 'pub');
-      expect(pub).toMatchObject({ id: 'n1', name: 'The Dog & Gun', hours: 'Mo-Su 11:00-23:00' });
+      expect(pub).toMatchObject({ id: 'n1', name: 'The Dog & Gun', hours: 'Mo-Su 11:00-23:00', info: { cuisine: 'pub' } });
       const lake = tile.pois.find((p: { kind: string }) => p.kind === 'water');
       expect(lake).toMatchObject({ id: 'r30', name: 'Derwent Water', box: [54.56, -3.15, 54.59, -3.13] });
       expect(tile.pois).toHaveLength(2);
+
+      // Fed the other way round, a lake's ways would be gone before anything said they made a lake.
+      const lines = opl.split('\n');
+      const wrong = spawnSync('npx', ['tsx', 'scripts/build-tiles.ts', out], { input: [...lines.slice(2), ...lines.slice(0, 2)].join('\n'), encoding: 'utf8' });
+      expect(wrong.status).not.toBe(0);
+      expect(wrong.stderr).toMatch(/relations first/);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
-  }, 30000);
+  }, 60000);
 });

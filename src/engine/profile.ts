@@ -6,7 +6,7 @@ import type { Kind } from './types';
 
 export interface WayClass {
   kind: Kind;
-  /** Cost multiplier applied to length; lower is more attractive. Never below MIN_FACTOR. */
+  /** Cost multiplier applied to length; lower is more attractive. */
   factor: number;
   /** A recorded public right of way, permissive path, or explicitly foot-accessible. */
   rightOfWay: boolean;
@@ -16,7 +16,10 @@ export interface WayClass {
   demanding: boolean;
 }
 
-export const MIN_FACTOR = 0.8;
+/** The lowest any way's own factor goes… */
+const WAY_MIN = 0.8;
+/** …and the lowest any stretch can cost per metre once scenery is counted too (see Graph.build). */
+export const MIN_FACTOR = 0.5;
 
 const FOOT_OK = new Set(['yes', 'designated', 'permissive', 'public', 'official']);
 const BLOCKED = new Set(['no', 'private', 'customers', 'delivery', 'agricultural', 'forestry', 'military']);
@@ -124,5 +127,5 @@ export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: bool
   if (tags.ford === 'yes') factor *= 1.25;
   if (foot === 'discouraged') factor *= 2;
 
-  return { kind, factor: Math.max(MIN_FACTOR, factor), rightOfWay, unverified, demanding };
+  return { kind, factor: Math.max(WAY_MIN, factor), rightOfWay, unverified, demanding };
 }

@@ -31,6 +31,24 @@ export function offRoadPct(route: RouteResult): number {
   return Math.round(((route.byKind.path + route.byKind.track) / (route.length || 1)) * 100);
 }
 
+/** The scenery worth mentioning on a card: at most two, biggest first. */
+function sceneryShort(route: RouteResult, units: Units): string[] {
+  const sc = route.scenic;
+  if (!sc) return [];
+  const L = route.length || 1;
+  const parts: [number, string][] = [
+    [sc.coast, 'coast'],
+    [sc.water, 'by water'],
+    [sc.wood, 'woodland'],
+    [sc.open, 'open country'],
+  ];
+  return parts
+    .filter(([m]) => m / L >= 0.1 && m >= 400)
+    .sort((a, b) => b[0] - a[0])
+    .slice(0, 2)
+    .map(([m, label]) => `${fmtDist(m, units, 1)} ${label}`);
+}
+
 interface Props {
   route: RouteResult;
   colour: string;
@@ -51,6 +69,7 @@ export function RouteCard({ route, colour, units, selected, depart, onSelect, on
   const svc = route.transit?.services[0];
   const stop = route.refreshment;
   const light = depart ? daylight(route.start, depart, route.minutes) : null;
+  const scenery = sceneryShort(route, units);
   return (
     <li class={`card ${selected ? 'card-selected' : ''}`} style={{ '--route': colour }}>
       <button class="card-main" onClick={selected ? onOpen : onSelect} aria-pressed={selected}>
@@ -68,6 +87,7 @@ export function RouteCard({ route, colour, units, selected, depart, onSelect, on
           <span>{offRoadPct(route)}% off-road</span>
         </div>
         <KindBar route={route} />
+        {scenery.length > 0 && <div class="card-scenery">{scenery.join(' · ')}</div>}
         {stop && (
           <div class="card-transit">
             <span aria-hidden="true">{POI_ICON[stop.kind]}</span> {stop.name} at {fmtDist(stop.at, units, 1)}

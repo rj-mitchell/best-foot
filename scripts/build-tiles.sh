@@ -25,13 +25,25 @@ filters=(
   r/route=hiking,foot
   n/natural=peak,saddle
   n/place=city,town,village,hamlet,suburb,locality
-  nwr/tourism=viewpoint,attraction,picnic_site
-  nwr/amenity=pub,cafe,restaurant,biergarten,ice_cream,parking,toilets,drinking_water
+  nwr/tourism=viewpoint,attraction,picnic_site,museum,artwork
+  nwr/amenity=pub,cafe,restaurant,biergarten,ice_cream,parking,toilets,drinking_water,place_of_worship
   nwr/shop=convenience,supermarket,bakery,farm,general,deli
   nwr/waterway=waterfall
-  nwr/historic=castle,ruins,monument,archaeological_site,fort
-  wr/natural=water,wood
+  nwr/historic=castle,ruins,fort,abbey,monastery,palace,archaeological_site,monument,battlefield,manor,tower,city_gate
+  nwr/historic=memorial,wayside_cross,wayside_shrine,tomb,church,chapel,mine,mine_shaft,adit,lime_kiln,kiln,bridge,aqueduct
+  nwr/historic=folly,stone,standing_stone,stone_circle,well,stocks,pillory,pound,locomotive,ship,wreck,aircraft,cannon
+  nwr/historic=industrial,windmill,watermill,lighthouse,cross,high_cross
+  nwr/man_made=lighthouse,windmill,watermill,obelisk,cairn,survey_point
+  nwr/leisure=garden
   nwr/railway=station,halt
+  # Scenery, good and bad: water, coast, woodland, open country; industry and car parks
+  # (see scenicClass in src/engine/scenic.ts).
+  w/waterway=river,canal,stream
+  nwr/natural=water,wood,heath,beach,coastline,cave_entrance,arch,spring,cape,cliff
+  wr/landuse=forest,industrial,landfill,quarry,railway,construction,brownfield,depot
+  wr/man_made=wastewater_plant,works
+  wr/power=plant,substation
+  wr/leisure=nature_reserve,park
 )
 
 parts=()
@@ -69,6 +81,9 @@ rm "${parts[@]}" "$work/merged.osm.pbf"
 
 echo "== cutting into tiles"
 cd "$here"
-osmium cat "$work/located.osm.pbf" -f opl,add_metadata=false,locations_on_ways=true \
-  | NODE_OPTIONS=--max-old-space-size=4096 npx tsx scripts/build-tiles.ts "$out" "$(date -u +%F)"
+# Relations first: a lake or wood drawn as several ways is only known to be one by its relation.
+{
+  osmium cat "$work/located.osm.pbf" -t relation -f opl,add_metadata=false
+  osmium cat "$work/located.osm.pbf" -t node -t way -f opl,add_metadata=false,locations_on_ways=true
+} | NODE_OPTIONS=--max-old-space-size=4096 npx tsx scripts/build-tiles.ts "$out" "$(date -u +%F)"
 rm "$work/located.osm.pbf"

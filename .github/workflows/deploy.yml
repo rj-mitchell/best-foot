@@ -46,7 +46,7 @@ jobs:
       - run: npm test
       - run: npm run build
 
-      # The tiles take a quarter of an hour to build, so they are kept between
+      # The tiles take about twenty minutes to build, so they are kept between
       # runs and rebuilt when the month changes or the way they are made does.
       - name: Work out which tiles are wanted
         if: steps.cf.outputs.ready == 'true'
@@ -59,7 +59,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: tiles
-          key: tiles-${{ steps.want.outputs.month }}-${{ hashFiles('scripts/build-tiles.*', 'src/engine/osm.ts', 'src/engine/geo.ts', 'src/engine/types.ts') }}
+          key: tiles-${{ steps.want.outputs.month }}-${{ hashFiles('scripts/build-tiles.*', 'src/engine/osm.ts', 'src/engine/scenic.ts', 'src/engine/geo.ts', 'src/engine/types.ts') }}
 
       - name: Build tiles
         if: steps.cf.outputs.ready == 'true' && steps.tiles.outputs.cache-hit != 'true'

@@ -1,0 +1,322 @@
+/**
+ * Scenery: which stretches of path run beside water, along the coast, through
+ * woodland or across open country — and which run through industrial estates
+ * and car parks or beside a motorway.
+ *
+ * The map's rivers, lakes, coastline, woods, heaths, parks, nature reserves,
+ * industrial land, car parks and trunk roads are compared with every path once, when an area is first read, and boiled
+ * down to one character per path point (`OsmWay.scenic`). The shapes themselves
+ * are then thrown away, so stored tiles barely grow.
+ */
+import { fastDist, projectOnSegment } from './geo';
+import type { OsmWay } from './types';
+
+/**
+ * How much scenery and places of interest sway the choice of walk: 1 is the
+ * app's normal setting, 0 ignores them (used to measure what difference they make).
+ */
+export const taste = { weight: 1 };
+
+/** Bits of the per-point scenery flag. */
+export const WATER = 1;
+export const WOOD = 2;
+export const OPEN = 4;
+export const COAST = 8;
+/** Somewhere you would rather not walk: industry, car parks, a motorway alongside. */
+export const GRIM = 16;
+
+export type ScenicClass = 'water' | 'coast' | 'wood' | 'open' | 'grim';
+
+export interface ScenicFeature {
+  cls: ScenicClass;
+  /** A closed shape (lake, wood) rather than a line (river, coastline). */
+  area: boolean;
+  /** For a line, how near (m) a path must be to count; a sensible default otherwise. */
+  reach?: number;
+  /** What the river, lake or beach is called, if anything. */
+  name?: string;
+  /** Flat [lat, lon, …] lines. For an area: its rings, whole or in pieces, in any order. */
+  lines: number[][];
+}
+
+/**
+ * What kind of scenery a mapped object is, from its tags, or null if none.
+ * `buildQuery` in osm.ts and the filter list in scripts/build-tiles.sh fetch
+ * exactly the objects this recognises: change them together.
+ */
+export function scenicClass(t: Record<string, string>): { cls: ScenicClass; area: boolean; reach?: number } | null {
+  if (t.natural === 'coastline') return { cls: 'coast', area: false };
+  if (t.natural === 'beach') return { cls: 'coast', area: true };
+  if (t.waterway === 'river' || t.waterway === 'canal') {
+    // Culverted and tunnelled water can't be seen.
+    if ((t.tunnel && t.tunnel !== 'no') || t.covered === 'yes') return null;
+    return { cls: 'water', area: false };
+  }
+  if (t.waterway === 'stream') {
+    // Becks, burns and brooks: only ones with a name (the rest are mostly
+    // ditches and trickles), that run all year, and only from right beside them.
+    if (!t.name || (t.tunnel && t.tunnel !== 'no') || t.covered === 'yes' || t.intermittent === 'yes') return null;
+    return { cls: 'water', area: false, reach: REACH_STREAM };
+  }
+  if (t.natural === 'water') {
+    if (t.water === 'wastewater' || t.water === 'basin' || t.covered === 'yes') return null;
+    return { cls: 'water', area: true };
+  }
+  if (t.natural === 'wood' || t.landuse === 'forest') return { cls: 'wood', area: true };
+  if (t.natural === 'heath' || t.leisure === 'nature_reserve' || t.leisure === 'park') return { cls: 'open', area: true };
+  if (GRIM_LANDUSE.test(t.landuse ?? '') || /^(wastewater_plant|works)$/.test(t.man_made ?? '') || /^(plant|substation)$/.test(t.power ?? ''))
+    return { cls: 'grim', area: true };
+  if (t.amenity === 'parking' && t.parking !== 'underground') return { cls: 'grim', area: true };
+  if (/^(motorway|trunk)(_link)?$/.test(t.highway ?? '') && !(t.tunnel && t.tunnel !== 'no'))
+    return { cls: 'grim', area: false, reach: t.highway!.startsWith('motorway') ? 90 : 45 };
+  return null;
+}
+
+const GRIM_LANDUSE = /^(industrial|landfill|quarry|railway|construction|brownfield|depot)$/;
+
+/**
+ * What to call a piece of water, if it has a name. Rivers are often mapped
+ * under their bare name ("Ouse", "Derwent"), which reads oddly on its own.
+ */
+export function scenicName(t: Record<string, string>): string | undefined {
+  const name = t.name?.trim();
+  if (!name) return undefined;
+  const river = t.waterway === 'river' || (t.natural === 'water' && t.water === 'river');
+  if (river && !/\b(river|water|afon|abhainn|uisge|avon|beck|burn|brook|stream|allt|nant|canal|navigation|cut|dyke|drain|creek|estuary|loch|lough)\b/i.test(name))
+    return `River ${name}`;
+  return name;
+}
+
+/** How close (m) a path must run to count as beside each kind of water. */
+const REACH_STREAM = 25;
+const REACH_LINE = 45; // rivers and canals are drawn down their middle
+const REACH_SHORE = 70;
+const REACH_COAST = 120;
+/** Areas smaller than this across (m) are garden ponds and roadside copses. */
+const MIN_SPAN: Record<ScenicClass, number> = { water: 120, coast: 60, wood: 180, open: 180, grim: 50 };
+
+const CELL_LAT = 0.0012; // about 130 m: more than the longest reach
+const CELL_LON = 0.002;
+const cell = (lat: number, lon: number) => Math.floor(lat / CELL_LAT) * 1048576 + Math.floor((lon + 180) / CELL_LON);
+
+interface Shape {
+  bit: number;
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+  /** Flat [lat1, lon1, lat2, lon2, …] edges. */
+  seg: number[];
+  /** Edge indices crossing each band of latitude, so a point is only tested against edges level with it. */
+  bands: number[][];
+}
+
+function inside(s: Shape, lat: number, lon: number): boolean {
+  if (lat < s.south || lat > s.north || lon < s.west || lon > s.east) return false;
+  const band = s.bands[Math.min(s.bands.length - 1, Math.floor(((lat - s.south) / (s.north - s.south || 1)) * s.bands.length))];
+  let odd = false;
+  for (const i of band) {
+    const la1 = s.seg[i];
+    const la2 = s.seg[i + 2];
+    if (la1 > lat === la2 > lat) continue;
+    const x = s.seg[i + 1] + ((lat - la1) / (la2 - la1)) * (s.seg[i + 3] - s.seg[i + 1]);
+    if (x > lon) odd = !odd;
+  }
+  return odd;
+}
+
+/** Set `scenic` on each way from the scenery around it. Ways with none are left without the field. */
+export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
+  if (!ways.length || !feats.length) return;
+
+  /* Lines to be near (water's edge, coastline), in a grid; areas to be inside (woods, open country), by extent. */
+  const near: number[] = []; // lat1, lon1, lat2, lon2, reach, bit, index of name (or -1)
+  const names: string[] = [];
+  const nameIndex = new Map<string, number>();
+  const grid = new Map<number, number[]>();
+  const shapes: Shape[] = [];
+  const coarse = new Map<number, Shape[]>();
+  const COARSE = 0.02;
+  const coarseKey = (a: number, b: number) => a * 100003 + b;
+
+  for (const f of feats) {
+    let south = 90, north = -90, west = 180, east = -180;
+    for (const l of f.lines)
+      for (let i = 0; i < l.length; i += 2) {
+        if (l[i] < south) south = l[i];
+        if (l[i] > north) north = l[i];
+        if (l[i + 1] < west) west = l[i + 1];
+        if (l[i + 1] > east) east = l[i + 1];
+      }
+    if (south > north) continue;
+    if (f.area && fastDist(south, west, north, east) < MIN_SPAN[f.cls]) continue;
+
+    if (f.cls === 'water' || f.cls === 'coast' || !f.area) {
+      const reach = f.reach ?? (f.cls === 'coast' ? REACH_COAST : f.area ? REACH_SHORE : REACH_LINE);
+      const bit = f.cls === 'coast' ? COAST : f.cls === 'water' ? WATER : f.cls === 'grim' ? GRIM : f.cls === 'wood' ? WOOD : OPEN;
+      let ni = -1;
+      if (f.name && (bit === WATER || bit === COAST)) {
+        ni = nameIndex.get(f.name) ?? names.push(f.name) - 1;
+        nameIndex.set(f.name, ni);
+      }
+      for (const l of f.lines)
+        for (let i = 0; i + 3 < l.length; i += 2) {
+          const at = near.length;
+          near.push(l[i], l[i + 1], l[i + 2], l[i + 3], reach, bit, ni);
+          // Note the edge in every cell it passes through.
+          const steps = Math.max(1, Math.ceil(Math.max(Math.abs(l[i + 2] - l[i]) / CELL_LAT, Math.abs(l[i + 3] - l[i + 1]) / CELL_LON) * 2));
+          let last = -1;
+          for (let k = 0; k <= steps; k++) {
+            const c = cell(l[i] + ((l[i + 2] - l[i]) * k) / steps, l[i + 1] + ((l[i + 3] - l[i + 1]) * k) / steps);
+            if (c === last) continue;
+            last = c;
+            const list = grid.get(c);
+            if (list) {
+              if (list[list.length - 1] !== at) list.push(at);
+            } else grid.set(c, [at]);
+          }
+        }
+      continue;
+    }
+
+    const seg: number[] = [];
+    for (const l of f.lines) for (let i = 0; i + 3 < l.length; i += 2) seg.push(l[i], l[i + 1], l[i + 2], l[i + 3]);
+    if (seg.length < 12) continue;
+    const n = Math.max(1, Math.min(512, Math.round(Math.sqrt(seg.length / 4) * 2)));
+    const bands: number[][] = Array.from({ length: n }, () => []);
+    const h = (north - south || 1) / n;
+    for (let i = 0; i < seg.length; i += 4) {
+      const lo = Math.max(0, Math.min(n - 1, Math.floor((Math.min(seg[i], seg[i + 2]) - south) / h)));
+      const hi = Math.max(0, Math.min(n - 1, Math.floor((Math.max(seg[i], seg[i + 2]) - south) / h)));
+      for (let b = lo; b <= hi; b++) bands[b].push(i);
+    }
+    const shape: Shape = { bit: f.cls === 'wood' ? WOOD : f.cls === 'grim' ? GRIM : OPEN, south, west, north, east, seg, bands };
+    shapes.push(shape);
+    for (let a = Math.floor(south / COARSE); a <= Math.floor(north / COARSE); a++)
+      for (let b = Math.floor(west / COARSE); b <= Math.floor(east / COARSE); b++) {
+        const k = coarseKey(a, b);
+        const list = coarse.get(k);
+        if (list) list.push(shape);
+        else coarse.set(k, [shape]);
+      }
+  }
+  if (!near.length && !shapes.length) return;
+
+  for (const w of ways) {
+    const c = w.coords;
+    const n = c.length / 2;
+    let any = false;
+    const flags = new Uint8Array(n);
+    /** How many points of this way lie beside each named water. */
+    let tally: Map<number, number> | null = null;
+    for (let i = 0; i < n; i++) {
+      const lat = c[2 * i];
+      const lon = c[2 * i + 1];
+      let f = 0;
+      let named = -1;
+      if (near.length) {
+        const home = cell(lat, lon);
+        for (let a = -1; a <= 1; a++)
+          for (let b = -1; b <= 1; b++) {
+            const list = grid.get(home + a * 1048576 + b);
+            if (!list) continue;
+            for (const at of list) {
+              const bit = near[at + 5];
+              const ni = near[at + 6];
+              // Already known to be beside water here: only a name could add anything.
+              if (f & bit && (ni < 0 || named === ni || named === -2)) continue;
+              if (projectOnSegment(lat, lon, near[at], near[at + 1], near[at + 2], near[at + 3]).dist > near[at + 4]) continue;
+              f |= bit;
+              if (ni >= 0 && named !== ni) {
+                (tally ??= new Map()).set(ni, (tally.get(ni) ?? 0) + 1);
+                named = named === -1 ? ni : -2; // two names at one point is plenty
+              }
+            }
+          }
+      }
+      const cands = coarse.get(coarseKey(Math.floor(lat / COARSE), Math.floor(lon / COARSE)));
+      if (cands)
+        for (const s of cands) {
+          if (f & s.bit) continue;
+          if (inside(s, lat, lon)) f |= s.bit;
+        }
+      if (f) any = true;
+      flags[i] = f;
+    }
+    if (any) {
+      let s = '';
+      for (let i = 0; i < n; i++) s += flags[i].toString(32);
+      w.scenic = s;
+    } else delete w.scenic;
+    let top = -1;
+    if (tally) for (const [ni, count] of tally) if (count >= 2 && (top < 0 || count > tally.get(top)!)) top = ni;
+    if (top >= 0) w.beside = names[top];
+    else delete w.beside;
+  }
+}
+
+/** Scenery flags of a way that reached us from two overlapping downloads: what either one saw. */
+export function mergeScenic(a: string | undefined, b: string | undefined): string | undefined {
+  if (!a || !b) return a ?? b;
+  if (a === b || a.length !== b.length) return a;
+  let s = '';
+  for (let i = 0; i < a.length; i++) s += (parseInt(a[i], 32) | parseInt(b[i], 32)).toString(32);
+  return s;
+}
+
+/** How much nicer (as a cut in routing cost, 0–1) a point with these flags is to walk past. */
+export function scenicAppeal(flags: number): number {
+  if (!(flags & ~GRIM)) return 0;
+  const wet = flags & COAST ? 0.3 : flags & WATER ? 0.26 : 0;
+  const green = flags & WOOD ? 0.13 : flags & OPEN ? 0.11 : 0;
+  const nice = Math.min(0.36, wet + green * (wet ? 0.5 : 1));
+  // A canal through an industrial estate is still a canal, but less of one.
+  return flags & GRIM ? nice / 2 : nice;
+}
+
+export interface ScenicLengths {
+  water: number;
+  coast: number;
+  wood: number;
+  open: number;
+  /** Metres through industry and car parks or beside a motorway. */
+  grim: number;
+}
+
+/** A named river, lake or beach and how far a walk runs beside it. */
+export interface WaterBeside {
+  name: string;
+  length: number;
+}
+
+/**
+ * Lengths (m) of each kind of scenery along points i0…i1 of a way, and the
+ * average appeal over that stretch. Each step between two points is split
+ * between what its two ends have.
+ */
+export function scenicAlong(coords: number[], scenic: string | undefined, i0: number, i1: number): ScenicLengths & { appeal: number; length: number } {
+  const out = { water: 0, coast: 0, wood: 0, open: 0, grim: 0, appeal: 0, length: 0 };
+  if (!scenic) return out;
+  let weighted = 0;
+  let prev = parseInt(scenic[i0], 32) || 0;
+  for (let i = i0; i < i1; i++) {
+    const next = parseInt(scenic[i + 1], 32) || 0;
+    const d = fastDist(coords[2 * i], coords[2 * i + 1], coords[2 * i + 2], coords[2 * i + 3]);
+    out.length += d;
+    if (prev | next) {
+      const half = d / 2;
+      for (const f of [prev, next]) {
+        // The coast is water too: count each metre as one or the other.
+        if (f & COAST) out.coast += half;
+        else if (f & WATER) out.water += half;
+        if (f & WOOD) out.wood += half;
+        if (f & OPEN) out.open += half;
+        if (f & GRIM) out.grim += half;
+      }
+      weighted += ((scenicAppeal(prev) + scenicAppeal(next)) / 2) * d;
+    }
+    prev = next;
+  }
+  out.appeal = out.length ? weighted / out.length : 0;
+  return out;
+}

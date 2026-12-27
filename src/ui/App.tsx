@@ -8,6 +8,8 @@ import { PlanPanel } from './components/PlanPanel';
 import { RouteDetail } from './components/RouteDetail';
 import { describePoint } from './geocode';
 import { MapView, ROUTE_COLOURS, type BaseMap } from './map';
+import { canKeepMaps, keepMap, mapKept, pruneMaps, type KeptMap } from './offline';
+import { keepAbout } from './about';
 import { addSaved, forgetLast, keyOf, loadLast, loadSaved, rememberLast, removeSaved, type SavedWalk } from './saved';
 import { loadSettings, saveSettings, type Settings } from './state';
 
@@ -164,6 +166,17 @@ export function App() {
     );
   }, [detail, find.routes, plan.route, extra]);
   const fromSearch = !!detailRoute && find.routes.includes(detailRoute);
+  // When a saved walk is opened, find out how much of its map is on the device.
+  useEffect(() => {
+    if (!detailRoute) return;
+    const key = keyOf(detailRoute);
+    if (!saved.some((s) => s.key === key)) return;
+    let live = true;
+    void mapKept(detailRoute.coords).then((got) => live && setKept((k) => (k[key] === undefined ? { ...k, [key]: got } : k)));
+    return () => {
+      live = false;
+    };
+  }, [detailRoute?.id, saved]);
 
   useEffect(() => {
     const mv = mapRef.current;
@@ -293,13 +306,39 @@ export function App() {
   const toggleSave = (r: RouteResult) => {
     const key = keyOf(r);
     if (saved.some((s) => s.key === key)) {
-      setSaved(removeSaved(saved, key));
+      const left = removeSaved(saved, key);
+      setSaved(left);
+      void pruneMaps(left.map((s) => s.route.coords));
       return flash('Removed from saved walks.');
     }
     const next = addSaved(saved, r);
     if (!next) return flash('This device would not store the walk.');
     setSaved(next);
-    flash('Saved on this device.');
+    if (!canKeepMaps() || !navigator.onLine) return flash(navigator.onLine ? 'Saved on this device.' : 'Saved. The map for it can be downloaded when you have a connection.');
+    flash('Saved. Downloading the map so it works without signal…');
+    void keepOffline(r, true);
+  };
+
+  /** How much of each saved walk's map is on the device (by saved key); 'busy' while downloading. */
+  const [kept, setKept] = useState<Record<string, KeptMap | 'busy'>>({});
+  const keepOffline = async (r: RouteResult, announce: boolean) => {
+    const key = keyOf(r);
+    setKept((k) => ({ ...k, [key]: 'busy' }));
+    // What there is to read about the places on the way, too.
+    void keepAbout([...r.highlights, ...(r.atFinish ?? [])]);
+    try {
+      const got = await keepMap(r.coords);
+      setKept((k) => ({ ...k, [key]: got }));
+      if (announce)
+        flash(
+          got.have >= got.want
+            ? 'Saved with its map: this walk now works without signal.'
+            : 'Saved, but only part of the map came down. Open the walk again with a connection to finish it.',
+        );
+    } catch {
+      setKept((k) => ({ ...k, [key]: { have: 0, want: 1 } }));
+      if (announce) flash('Saved, but the map could not be downloaded just now.');
+    }
   };
 
   /* ---------- planning a route by hand ---------- */
@@ -469,6 +508,8 @@ export function App() {
                 }}
                 saved={saved.some((s) => s.key === keyOf(detailRoute!))}
                 onToggleSave={toggleSave}
+                kept={kept[keyOf(detailRoute!)]}
+                onKeepMap={(r) => void keepOffline(r, false)}
               />
             ) : tab === 'find' ? (
               <FindPanel

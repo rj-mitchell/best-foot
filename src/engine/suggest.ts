@@ -17,6 +17,7 @@ import {
   type Walk,
   type WalkStats,
 } from './route';
+import { taste } from './scenic';
 import { isRefreshment, type Poi } from './types';
 
 export type Shape = 'loop' | 'lollipop' | 'out-and-back' | 'linear';
@@ -72,6 +73,9 @@ const NOTABLE: Partial<Record<Poi['kind'], number>> = {
   tap: 40,
   picnic: 60,
   place: 250,
+  church: 60,
+  feature: 60,
+  beach: 100,
   water: 60,
   wood: 20,
   toilets: 70,
@@ -151,6 +155,77 @@ export function findHighlights(pois: Poi[], coords: number[]): Highlight[] {
   return out.sort((a, b) => a.at - b.at);
 }
 
+const GRAND = /^(castle|abbey|monastery|palace|fort|hillfort|stone_circle|lighthouse|battlefield|city_gate|cathedral)$/;
+const SOLID = /^(ruins|ruined_|archaeological_site|monument|manor|tower|windmill|watermill|aqueduct|folly|standing_stone|tumulus|megalith|high_cross|cave_entrance|arch|cape|cliff|museum|garden)/;
+
+/**
+ * How much a place adds to a walk, from 0 (nothing) to a little over 1 (the
+ * reason to go). Small things count too — a holy well, a trig point, a village
+ * church — just for less than a castle or a waterfall, and anything somebody
+ * has written an encyclopedia article about counts for more.
+ */
+export function interestOf(p: Poi): number {
+  const sub = p.sub ?? '';
+  let w = 0;
+  switch (p.kind) {
+    case 'waterfall':
+      w = 1;
+      break;
+    case 'viewpoint':
+      w = 0.9;
+      break;
+    case 'peak':
+    case 'beach':
+      w = 0.8;
+      break;
+    case 'water':
+      w = 0.6;
+      break;
+    case 'historic':
+      w = GRAND.test(sub) ? 1 : SOLID.test(sub) ? 0.6 : sub === 'memorial' ? 0.15 : 0.35;
+      break;
+    case 'church':
+      w = sub === 'cathedral' ? 0.9 : 0.35;
+      break;
+    case 'feature':
+      w = SOLID.test(sub) ? 0.6 : 0.3;
+      break;
+    case 'attraction':
+      w = SOLID.test(sub) ? 0.5 : 0.4;
+      break;
+    case 'wood':
+      w = 0.15;
+      break;
+  }
+  if (w && p.info && (p.info.wikipedia || p.info.wikidata)) w = Math.min(1.2, w * 1.3 + 0.1);
+  return w;
+}
+
+/** The interest of everything a walk passes: things close together (a castle and its gatehouse) count once, with a little extra. */
+function interestAlong(highlights: Highlight[]): number {
+  let total = 0;
+  let groupAt = -Infinity;
+  let best = 0;
+  let extra = 0;
+  const close = () => (total += best + Math.min(0.3, extra * 0.2));
+  for (const h of highlights) {
+    const w = interestOf(h);
+    if (!w) continue;
+    if (h.at - groupAt > 150) {
+      close();
+      groupAt = h.at;
+      best = 0;
+      extra = 0;
+    }
+    if (w > best) {
+      extra += best;
+      best = w;
+    } else extra += w;
+  }
+  close();
+  return total;
+}
+
 function scoreCandidate(c: Omit<Candidate, 'score'>, target: number): number {
   const s = c.stats;
   const L = s.length;
@@ -158,16 +233,19 @@ function scoreCandidate(c: Omit<Candidate, 'score'>, target: number): number {
   const natural = (s.byKind.path + 0.9 * s.byKind.track + 0.3 * s.byKind.lane) / L;
   const fresh = 1 - s.repeated / L;
   const waymarked = Math.min(1, s.trails.reduce((a, t) => a + t.length, 0) / L);
-  const notable = c.highlights.filter(
-    (h) => h.kind === 'peak' || h.kind === 'viewpoint' || h.kind === 'waterfall' || h.kind === 'historic' || h.kind === 'water',
-  ).length;
+  // Scenery: the share of the walk beside water or on the coast, and (for less) in woods and open country.
+  const scenery = Math.min(1, (s.scenic.coast + s.scenic.water + 0.55 * s.scenic.wood + 0.5 * s.scenic.open) / L / 0.7);
+  // Places of interest, with less and less added by each one more.
+  const interest = 1 - Math.exp(-interestAlong(c.highlights) / 2.2);
   const refresh = c.highlights.some((h) => isRefreshment(h.kind)) ? 1 : 0;
   let score =
     0.3 * distFit +
     0.26 * natural +
     0.08 * waymarked +
-    0.07 * Math.min(1, notable / 3) +
+    0.22 * taste.weight * scenery +
+    (0.07 + 0.13 * taste.weight) * interest +
     0.03 * refresh -
+    0.3 * taste.weight * Math.min(1, s.scenic.grim / L / 0.25) -
     0.3 * (s.byKind.road / L) -
     0.15 * (s.unverified / L) -
     0.1 * (s.demanding / L);
@@ -279,18 +357,21 @@ export function generateLoops(g: Graph, s: number, target: number, opts: LoopOpt
   const sLon = g.vlon[s];
   const bearingOf = (v: number) => bearing(sLat, sLon, g.vlat[v], g.vlon[v]);
 
-  // Vertices next to something worth walking to make attractive turning points.
-  // (Snapping can add vertices, so it has to happen before any search.)
-  const poiVertex = new Set<number>();
+  // Vertices next to something worth walking to make attractive turning points: the more
+  // interesting, the stronger the pull. (Snapping can add vertices, so it has to happen before any search.)
+  const pull = new Map<number, number>();
   for (const p of g.pois) {
-    if (p.kind !== 'peak' && p.kind !== 'viewpoint' && p.kind !== 'waterfall') continue;
-    if (fastDist(sLat, sLon, p.lat, p.lon) > 0.55 * D) continue;
+    if (p.box) continue; // lakes, beaches and edges are followed, not turned at
+    const w = interestOf(p);
+    if (w < 0.3 || fastDist(sLat, sLon, p.lat, p.lon) > 0.55 * D) continue;
     const sn = g.snap(p, 80);
-    if (sn) poiVertex.add(sn.vertex);
+    if (sn && w > (pull.get(sn.vertex) ?? 0)) pull.set(sn.vertex, w);
   }
+  // The best few are tried as turning points whatever else is on offer.
+  const poiVertex = new Set(spread(g, s, pull.keys(), (v) => -pull.get(v)!, 14).filter((v) => pull.get(v)! >= 0.55));
   const viaVertex = snapVia(g, opts.via, (p) => fastDist(sLat, sLon, p.lat, p.lon) <= 0.5 * D);
   const tree0 = search(g, s, { maxLen: 0.66 * D });
-  const bonus = (v: number) => (viaVertex.has(v) ? 0.6 : poiVertex.has(v) ? 0.75 : 1);
+  const bonus = (v: number) => (viaVertex.has(v) ? 0.6 : 1 - (0.2 + 0.18 * taste.weight) * Math.min(1, pull.get(v) ?? 0));
   const reachable = (v: number) => isFinite(tree0.cost[v]);
 
   /* --- three-leg loops: start → a → b → start --- */

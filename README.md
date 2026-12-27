@@ -26,16 +26,28 @@ everything runs in the browser, on open data.
   descent, a difficulty grade, an elevation profile, what is underfoot (paths /
   tracks / lanes / roads), the named trails it follows and what you pass on the
   way.
+- **Scenery first.** Walks are drawn towards rivers, lakes, the coast, woodland
+  and open country, and to things worth seeing — a castle or a waterfall most,
+  but a standing stone, a village church, a holy well or a trig point too. They
+  are steered away from industrial estates, car parks, quarries and paths
+  beside motorways. Each walk says how much of it is beside water, in woods or
+  in open country, and which river or lake it follows.
 - **Stop on the way.** Ask for a pub, a café or either, and walks are built to
   call at one partway round. Every walk shows its best place for a break.
 - **Flatter or hillier.** Lean the suggestions towards gentle or hilly walks.
-- **Places along the way.** Summits, lakes, waterfalls, viewpoints, historic
-  sites, villages, pubs, cafés, restaurants, village shops, drinking water,
-  picnic sites, toilets and car parks, each with how far into the walk it
-  comes. Tap one to see it on the map. Places to eat and drink show whether
-  they should be open when you get there (where the map records opening
-  hours), whether food is served, whether dogs are welcome, and a link to
-  their website. Pubs and cafés near the end of the walk are listed too.
+- **Places along the way.** Summits, lakes, beaches, waterfalls, viewpoints,
+  castles and ruins, churches, standing stones, lighthouses, caves, crags,
+  villages, pubs, cafés, restaurants, village shops, drinking water, picnic
+  sites, toilets and car parks, each with how far into the walk it comes. Tap
+  one to see it on the map.
+- **What each place is.** Landmarks say what they are and what the map knows
+  of them (a waterfall's height, a building's age and listing, who looks after
+  it), and "About" opens the start of the Wikipedia article where there is
+  one: the one the map links to, or one of the same name close by. Places to
+  eat and drink show whether they should be open when you get there (where the
+  map records opening hours), what they serve (cuisine, real ale, vegetarian
+  and vegan options), whether dogs are welcome, and links to their website and
+  phone. Pubs and cafés near the end of the walk are listed too.
 - **Daylight.** Warns if you would finish after sunset.
 - **Ride back.** One-way walks end at a stop with a service back to the start.
   The app reads that day's timetable and shows which service, where to board,
@@ -46,8 +58,10 @@ everything runs in the browser, on open data.
   preferring footpaths and quiet ways to roads.
 - **Follow a walk.** Shows your position, distance left and time left, warns
   when you stray from the route, and keeps the screen awake.
-- **Save walks** on the device, and pick up a walk you were following if the
-  app is closed part-way.
+- **Save walks for later, and for no signal.** Saving a walk keeps it on the
+  device along with the map around it and what there is to read about its
+  places, so it can be opened and followed with no reception. A walk you were
+  following is picked up again if the app is closed part-way.
 - **Export GPX** for use in other apps or on a GPS.
 
 Time estimates use your chosen pace plus Naismith's rule (an extra minute for
@@ -116,9 +130,9 @@ scripts/build-tiles.sh <output dir>
 ```
 
 downloads OpenStreetMap extracts for the UK and Ireland (plus the Isle of Man),
-keeps what the app uses, and cuts it into one small file per map tile with a
-`manifest.json` listing them: about 11,000 files and 830 MB in all,
-in around a quarter of an hour. It needs `osmium-tool`. The tiles hold exactly
+keeps what the app uses, works out the scenery along every path, and cuts it
+into one small file per map tile with a `manifest.json` listing them: about
+11,000 files and 850 MB in all, in around twenty minutes. It needs `osmium-tool`. The tiles hold exactly
 what a live query would have returned, because both go through the same code.
 
 The app looks for the set in a `tiles` folder beside itself (or at
@@ -141,6 +155,8 @@ src/engine/    route finding and data handling; no browser APIs, runs in Node to
   osm.ts         fetches paths, trails and points of interest (ready-made tiles, or
                  public map servers); caches by map tile
   profile.ts     which ways are walkable and how pleasant (footpath … main road)
+  scenic.ts      which stretches of path are beside water, in woods, in open country
+                 — or somewhere grim
   graph.ts       the path network as a graph; snapping points to it
   route.ts       shortest-path search, statistics for a walk
   suggest.ts     generating and ranking circular and one-way walks
@@ -150,7 +166,9 @@ src/engine/    route finding and data handling; no browser APIs, runs in Node to
   transit.ts     stops reachable by public transport, timetables, frequencies
   planner.ts     ties the above together; naming walks
 src/worker/    runs the engine in a Web Worker so the map stays smooth
-src/ui/        the interface (Preact) and the map (MapLibre GL)
+src/ui/        the interface (Preact) and the map (MapLibre GL); about.ts describes
+               places, offline.ts keeps maps for saved walks
+public/sw.js   service worker: the app and saved walks' maps without a connection
 test/          engine tests and a recorded extract around Keswick
 scripts/       building path tiles; helpers for trying the engine and refreshing the fixture
 ```
@@ -159,9 +177,23 @@ scripts/       building path tiles; helpers for trying the engine and refreshing
 direction at a suitable distance, joining start → A → B → start along the most
 pleasant paths while penalising re-use of ground already walked, then trimming
 dead-end spurs. Candidates are scored on how close they are to the target, how
-much is off-road, how little is repeated, how round the shape is, and how much
-follows waymarked trails or passes notable features; the final list favours
-walks that differ from each other.
+much is off-road, how little is repeated, how round the shape is, how much
+follows waymarked trails, how much is scenic and what there is to see; the
+final list favours walks that differ from each other.
+
+**Scenery** is worked out once per area, when its map data is read. Every
+point of every path is checked against the map's rivers, canals, named
+streams, lakes,
+coastline, woods, heaths, parks and nature reserves, and against industrial
+land, car parks and trunk roads, and gets a flag for each it is beside or
+inside. The shapes are then discarded and only the flags are stored (one
+character a point). Routing treats a scenic metre as up to a third shorter
+than it is and a grim one as 60% longer, so routes bend towards one and away
+from the other without going wildly out of their way. **Places of interest**
+are weighted from about 1 (castle, waterfall, viewpoint, summit) down to 0.15
+(a memorial), more if there is an encyclopedia article about them; the better
+ones are tried as turning points, and what a walk passes counts towards its
+score with diminishing returns.
 
 **A stop on the way** makes suitable pubs or cafés into turning points, so
 loops go out to one and come back another way, and one-way walks go via one
@@ -182,6 +214,7 @@ used for, so they are worth reading before publishing it widely.
 | Paths, trails, places | [OpenStreetMap](https://www.openstreetmap.org/copyright): ready-made tiles built from [OpenStreetMap France extracts](https://download.openstreetmap.fr/extracts/), or public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) servers | © OpenStreetMap contributors, ODbL. Shared volunteer-run servers — see limitations. |
 | Bus and train times, place search | [Transitous](https://transitous.org) | Free for **non-commercial, open-source** projects; heavy use (hundreds of journey requests a day) needs their agreement. Data sources: [transitous.org/sources](https://transitous.org/sources/). |
 | Outdoor base map | [OpenFreeMap](https://openfreemap.org) | © OpenMapTiles, OpenStreetMap contributors. |
+| About places | [Wikipedia](https://en.wikipedia.org) and [Wikidata](https://www.wikidata.org) | Article openings are CC BY-SA and shown with a link to the article. Fetched from the browser when "About" is opened or a walk is saved. |
 | Topographic base map | [OpenTopoMap](https://opentopomap.org) | CC-BY-SA. |
 | Standard base map | OpenStreetMap tile servers | Subject to the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/); not suitable for heavy use. |
 | Trail overlay when zoomed out | [Waymarked Trails](https://hiking.waymarkedtrails.org) | CC-BY-SA. |
@@ -213,16 +246,32 @@ Attribution for whichever layers are showing is displayed on the map.
   feeds that can lag behind operators' changes. On very busy city routes the
   app may not read the whole evening, in which case it leaves out the "last
   departure" rather than guess. Check before relying on the last bus.
-- **Not for navigation in poor conditions.** There is no offline base map, and
-  terrain difficulty is only roughly reflected (routes over ground tagged as
-  demanding are flagged). Carry a proper map in the hills.
+- **Scenery is what the map says it is.** A wood is a wood whether bluebell or
+  spruce plantation, views are only guessed at through mapped viewpoints and
+  summits, and an unmapped eyesore is invisible. Streams count only if they have a name
+  and the path runs right beside them. Minor landmarks depend on someone
+  having mapped and named them.
+- **Place descriptions are only as good as their sources.** Many small
+  landmarks have nothing recorded beyond a name and a type. An article found
+  by name near the place, rather than linked from the map, could occasionally
+  be about something else of the same name. What pubs and cafés serve is
+  recorded for a minority of them.
+- **Offline covers saved walks, not searching.** A saved walk keeps the
+  default (outdoor) map for about a kilometre either side of the route; hill
+  shading, the trail overlay and the other two base maps need a connection, as
+  do finding new walks and timetables. The download is a few megabytes a walk.
+  Browsers can clear stored data if the device runs short of space.
+- **Not for navigation in poor conditions.** Terrain difficulty is only
+  roughly reflected (routes over ground tagged as demanding are flagged).
+  Carry a proper map in the hills.
 - **Britain and Ireland only.** Great Britain, Ireland and the Isle of Man.
   The Channel Islands are not covered. Bus and train times outside Great
   Britain depend on what the open timetable feeds hold.
 
 ## Ideas for later
 
-- Offline maps for a chosen area.
+- Offline maps for a whole area, and finding walks offline.
+- A setting for how much scenery should count against distance and directness.
 - Sharing a walk with someone else by link.
 - Live departures where operators publish them.
 - Using official rights-of-way data from councils where it is openly licensed.

@@ -4,7 +4,9 @@ import { openAt } from '../../engine/hours';
 import type { RouteResult } from '../../engine/planner';
 import type { TransitInfo } from '../../engine/transit';
 import { isRefreshment, type Poi } from '../../engine/types';
+import { factsOf, hasMore, knownArticle, readAbout, servesOf, typeOf, type Article } from '../about';
 import { call } from '../api';
+import type { KeptMap } from '../offline';
 import { daylight } from '../daylight';
 import { cumulative, pointAt } from '../follow';
 import { fmtClimb, fmtClock, fmtDist, fmtDuration, fmtShort, type Units } from '../format';
@@ -32,10 +34,49 @@ interface Props {
   onFocus: (p: LatLon, label: string) => void;
   saved: boolean;
   onToggleSave: (route: RouteResult) => void;
+  /** For a saved walk: how much of its map is on the device, or 'busy' while it downloads. */
+  kept?: KeptMap | 'busy';
+  onKeepMap: (route: RouteResult) => void;
+}
+
+/** The longer story of a place: the map's own note, any inscription, and the start of its Wikipedia article. */
+function PlaceAbout({ place }: { place: Poi }) {
+  const [article, setArticle] = useState<Article | null | undefined>(() => knownArticle(place));
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (article !== undefined) return;
+    let live = true;
+    readAbout(place)
+      .then((a) => live && setArticle(a))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [place.id]);
+  const note = place.info?.description;
+  const inscription = place.info?.inscription;
+  return (
+    <div class="place-about small">
+      {note && <p>{note}</p>}
+      {inscription && <p class="place-quote">“{inscription}”</p>}
+      {article && (
+        <p>
+          {article.text}{' '}
+          <a href={article.url} target="_blank" rel="noopener noreferrer">
+            {article.source === 'Wikipedia' ? 'More on Wikipedia' : 'Wikidata'}
+          </a>
+        </p>
+      )}
+      {article === undefined && !failed && <p class="muted">Looking it up…</p>}
+      {article === undefined && failed && <p class="muted">Couldn’t look this up just now. It needs a connection; try again in a minute.</p>}
+      {article === null && !note && !inscription && <p class="muted">Nothing more is recorded about this one.</p>}
+    </div>
+  );
 }
 
 /** One place on or near the walk: tap the name to see it on the map. */
-function PlaceRow({ place, where, arrive, best, onFocus }: { place: Poi; where: string; arrive: Date; best?: boolean; onFocus: (p: LatLon, label: string) => void }) {
+function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; where: string; arrive: Date; best?: boolean; units: Units; onFocus: (p: LatLon, label: string) => void }) {
+  const [more, setMore] = useState(false);
   const name = place.name ?? POI_LABEL[place.kind] ?? 'Place';
   const stop = isRefreshment(place.kind) || place.kind === 'shop';
   const open = stop ? openAt(place.hours, arrive) : null;
@@ -43,6 +84,10 @@ function PlaceRow({ place, where, arrive, best, onFocus }: { place: Poi; where: 
   if (place.food !== undefined) facts.push(place.food ? 'food served' : 'no food');
   if (place.dogs !== undefined) facts.push(place.dogs ? 'dogs welcome' : 'no dogs');
   if (place.outdoor) facts.push('outdoor seating');
+  const type = stop ? null : typeOf(place);
+  const about = stop ? [] : factsOf(place, units);
+  const serves = stop ? servesOf(place) : [];
+  const phone = place.info?.phone;
   return (
     <li>
       <span class="along-at">{where}</span>
@@ -52,8 +97,12 @@ function PlaceRow({ place, where, arrive, best, onFocus }: { place: Poi; where: 
           {name}
           {place.kind === 'peak' && place.ele ? <span class="muted"> · {Math.round(place.ele)} m</span> : null}
           {place.name && POI_LABEL[place.kind] ? <span class="muted"> · {POI_LABEL[place.kind]!.toLowerCase()}</span> : null}
+          {type && place.kind !== 'peak' && place.kind !== 'place' && !name.toLowerCase().includes(type.toLowerCase()) ? (
+            <span class="muted"> · {type.toLowerCase()}</span>
+          ) : null}
         </button>
         {best && <span class="badge badge-stop">Good place for a break</span>}
+        {about.length > 0 && <div class="small muted along-facts">{about.join(' · ')}</div>}
         {stop && (
           <div class="small along-facts">
             {open ? (
@@ -75,14 +124,50 @@ function PlaceRow({ place, where, arrive, best, onFocus }: { place: Poi; where: 
                 </a>
               </>
             )}
+            {phone && /^[+\d][\d\s()-]{6,}$/.test(phone) && (
+              <>
+                <span class="muted"> · </span>
+                <a href={`tel:${phone.replace(/[^+\d]/g, '')}`}>call</a>
+              </>
+            )}
           </div>
+        )}
+        {stop && place.kind !== 'shop' && (
+          <div class="small muted along-facts">{serves.length ? serves.join(' · ') : 'What it serves isn’t on the map.'}</div>
+        )}
+        {(hasMore(place) || place.info?.description) && (
+          <>
+            <button class="along-more" onClick={() => setMore(!more)} aria-expanded={more}>
+              {more ? 'Less' : 'About'}
+            </button>
+            {more && <PlaceAbout place={place} />}
+          </>
         )}
       </div>
     </li>
   );
 }
 
-export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave }: Props) {
+/** How much of a walk is beside water, in woods and so on, as one line. */
+export function sceneryLine(route: RouteResult, units: Units, min = 0.06): string[] {
+  const sc = route.scenic;
+  if (!sc) return [];
+  const L = route.length || 1;
+  const parts: [number, string][] = [
+    [sc.coast, 'on the coast'],
+    [sc.water, 'beside water'],
+    [sc.wood, 'in woodland'],
+    [sc.open, 'in open country or parkland'],
+  ];
+  const lines = parts.filter(([m]) => m / L >= min && m >= 300).map(([m, label]) => `${fmtDist(m, units, 1)} ${label}`);
+  // Say which river or lake, on the first line that is about water.
+  const names = (route.waters ?? []).map((w) => (/^river\b/i.test(w.name) ? `the ${w.name}` : w.name));
+  const wet = lines.findIndex((l) => l.endsWith('on the coast') || l.endsWith('beside water'));
+  if (names.length && wet >= 0) lines[wet] += `: ${names.join(', ')}`;
+  return lines;
+}
+
+export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave, kept, onKeepMap }: Props) {
   const oneWay = route.shape === 'linear';
   const custom = route.shape === 'custom';
   const customOneWay = custom && Math.hypot(route.start.lat - route.end.lat, route.start.lon - route.end.lon) > 0.002;
@@ -181,6 +266,23 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
         </button>
       </div>
 
+      {saved && kept !== undefined && (
+        <div class="muted small offline-line">
+          {kept === 'busy' ? (
+            'Downloading the map for use without signal…'
+          ) : kept.have >= kept.want ? (
+            '✓ Map and route kept on this device: works without signal.'
+          ) : (
+            <>
+              The map for this walk isn’t {kept.have > 0 ? 'all ' : ''}on this device yet.{' '}
+              <button class="along-more" onClick={() => onKeepMap(route)}>
+                Download it
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {light?.afterDark && (
         <div class="warn">
           Setting off at {fmtClock(depart)} you would finish about {fmtClock(finish)} — after sunset ({fmtClock(light.sunset)}). Start
@@ -267,6 +369,24 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
         )}
       </section>
 
+      {(sceneryLine(shown, units).length > 0 || (shown.scenic?.grim ?? 0) > 300) && (
+        <section>
+          <h3>Scenery</h3>
+          {sceneryLine(shown, units).length > 0 && (
+            <ul class="plain">
+              {sceneryLine(shown, units).map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          )}
+          {(shown.scenic?.grim ?? 0) > 300 && (
+            <div class="muted small">
+              About {fmtShort(shown.scenic!.grim, units)} passes industry, car parks or a main road — the route keeps this as short as it can.
+            </div>
+          )}
+        </section>
+      )}
+
       {shown.trails.length > 0 && (
         <section>
           <h3>Waymarked trails followed</h3>
@@ -285,7 +405,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
           <h3>Along the way</h3>
           <ul class="along">
             {notable.map((h) => (
-              <PlaceRow key={h.id} place={h} where={fmtDist(h.at, units, 1)} arrive={arriveAt(h.at)} best={h.id === shown.refreshment?.id} onFocus={onFocus} />
+              <PlaceRow key={h.id} place={h} where={fmtDist(h.at, units, 1)} arrive={arriveAt(h.at)} best={h.id === shown.refreshment?.id} units={units} onFocus={onFocus} />
             ))}
           </ul>
           {facilities.length > 0 && (
@@ -303,7 +423,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart, backLabel, 
           <h3>At the finish</h3>
           <ul class="along">
             {shown.atFinish.map((p) => (
-              <PlaceRow key={p.id} place={p} where={fmtShort(Math.max(10, p.dist), units)} arrive={arriveAt(L)} onFocus={onFocus} />
+              <PlaceRow key={p.id} place={p} where={fmtShort(Math.max(10, p.dist), units)} arrive={arriveAt(L)} units={units} onFocus={onFocus} />
             ))}
           </ul>
         </section>

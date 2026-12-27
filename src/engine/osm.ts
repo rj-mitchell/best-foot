@@ -3,10 +3,11 @@
  * OpenStreetMap through the Overpass API, and caches them per map tile.
  */
 import { haversine, tileBBox, tileKey, tilesForBBox, type BBox, type Tile } from './geo';
+import { markScenic, scenicClass, scenicName, type ScenicFeature } from './scenic';
 import { isRefreshment, type KV, type OsmRoute, type OsmWay, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
 export const TILE_ZOOM = 12;
-export const TILE_VERSION = 4;
+export const TILE_VERSION = 5;
 const TILE_MAX_AGE_MS = 45 * 24 * 3600 * 1000;
 /** Largest block of tiles requested from Overpass in one query (per side). */
 const CHUNK = 3;
@@ -49,6 +50,20 @@ const KEEP_TAGS = new Set([
   'area',
 ]);
 
+/** Old things worth a look, large and small (`historic=*` values). */
+const HISTORIC =
+  'castle|ruins|fort|abbey|monastery|palace|archaeological_site|monument|battlefield|manor|tower|city_gate|' +
+  'memorial|wayside_cross|wayside_shrine|tomb|church|chapel|mine|mine_shaft|adit|lime_kiln|kiln|bridge|aqueduct|' +
+  'folly|stone|standing_stone|stone_circle|well|stocks|pillory|pound|locomotive|ship|wreck|aircraft|cannon|' +
+  'industrial|windmill|watermill|lighthouse|cross|high_cross';
+const LANDMARK = 'lighthouse|windmill|watermill|obelisk|cairn|survey_point';
+// (Not natural=stone: around climbing crags every boulder has a name.)
+const NATURAL_FEATURE = 'cave_entrance|arch|spring|cape|beach';
+/** Churches, gardens and artworks are everywhere: keep the ones somebody has recorded something about. */
+const NOTED = 'wikidata|wikipedia|heritage|listed_status|HE_ref|start_date|historic';
+
+const GRIM_LANDUSE = 'industrial|landfill|quarry|railway|construction|brownfield|depot';
+
 export function buildQuery(b: BBox): string {
   const box = `${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)}`;
   return `[out:json][timeout:50][maxsize:268435456][bbox:${box}];
@@ -63,25 +78,58 @@ foreach.r->.x(.x out tags; way(r.x)(${box}); out ids;);
 (
   node[natural~"^(peak|saddle)$"][name];
   node[place~"^(city|town|village|hamlet|suburb|locality)$"][name];
-  nwr[tourism~"^(viewpoint|attraction)$"][name];
+  nwr[tourism~"^(viewpoint|attraction|museum)$"][name];
   nwr[amenity~"^(pub|cafe|restaurant|biergarten|ice_cream|parking|toilets|drinking_water)$"];
   nwr[shop~"^(convenience|supermarket|bakery|farm|general|deli)$"][name];
   nwr[tourism=picnic_site];
   nwr[waterway=waterfall][name];
-  nwr[historic~"^(castle|ruins|monument|archaeological_site|fort)$"][name];
+  nwr[historic~"^(${HISTORIC})$"][name];
+  nwr[man_made~"^(${LANDMARK})$"][name];
+  nwr[natural~"^(${NATURAL_FEATURE})$"][name];
+  way[natural=cliff][name];
+  nwr[amenity=place_of_worship][name][~"^(${NOTED})$"~"."];
+  nwr[leisure=garden][name][~"^(${NOTED})$"~"."];
+  nwr[tourism=artwork][name][~"^(${NOTED})$"~"."];
   wr[natural~"^(water|wood)$"][name];
   nwr[railway~"^(station|halt)$"][name];
 );
-out tags bb qt;`;
+out tags bb qt;
+/* Scenery, with its shape. Anything too small across to count (see MIN_SPAN in scenic.ts) is left on the server: a shape that is d metres corner to corner is at least 2d metres round. */
+(
+  way[waterway~"^(river|canal)$"];
+  way[waterway=stream][name];
+  way[natural=coastline];
+  way[natural=beach](if: length() > 120);
+  way[natural=water](if: length() > 240);
+  way[natural~"^(wood|heath)$"](if: length() > 360);
+  way[landuse=forest](if: length() > 360);
+  way[leisure~"^(nature_reserve|park)$"](if: length() > 360);
+  way[landuse~"^(${GRIM_LANDUSE})$"](if: length() > 100);
+  way[amenity=parking](if: length() > 100);
+  way[man_made~"^(wastewater_plant|works)$"];
+  way[power~"^(plant|substation)$"](if: length() > 100);
+  way[highway~"^(motorway|motorway_link)$"];
+);
+out tags geom qt;
+(
+  rel[natural~"^(water|wood|heath|beach)$"];
+  rel[landuse~"^(forest|${GRIM_LANDUSE})$"];
+  rel[leisure~"^(nature_reserve|park)$"];
+);
+out geom qt;`;
 }
 
 /*
  * The same selection as `buildQuery`, as plain tests on an object's tags. Used
  * to build tiles from a country extract (scripts/build-tiles.ts), so that
  * ready-made tiles hold exactly what a query would have returned. Change one
- * and change the other.
+ * and change the other. (Scenery has its own test: scenicClass in scenic.ts.)
  */
 const ROAD_RE = new RegExp(`^(${ROAD_CLASSES})$`);
+const HISTORIC_RE = new RegExp(`^(${HISTORIC})$`);
+const LANDMARK_RE = new RegExp(`^(${LANDMARK})$`);
+const NATURAL_FEATURE_RE = new RegExp(`^(${NATURAL_FEATURE})$`);
+const NOTED_KEYS = NOTED.split('|');
 
 /** Would `buildQuery` fetch a way with these tags as something to walk on? */
 export function isWalkWay(t: Record<string, string>): boolean {
@@ -99,12 +147,17 @@ export function isPlace(type: 'node' | 'way' | 'relation', t: Record<string, str
     if (named && /^(peak|saddle)$/.test(t.natural ?? '')) return true;
     if (named && /^(city|town|village|hamlet|suburb|locality)$/.test(t.place ?? '')) return true;
   } else if (named && /^(water|wood)$/.test(t.natural ?? '')) return true;
-  if (named && /^(viewpoint|attraction)$/.test(t.tourism ?? '')) return true;
+  if (named && /^(viewpoint|attraction|museum)$/.test(t.tourism ?? '')) return true;
   if (/^(pub|cafe|restaurant|biergarten|ice_cream|parking|toilets|drinking_water)$/.test(t.amenity ?? '')) return true;
   if (named && /^(convenience|supermarket|bakery|farm|general|deli)$/.test(t.shop ?? '')) return true;
   if (t.tourism === 'picnic_site') return true;
   if (named && t.waterway === 'waterfall') return true;
-  if (named && /^(castle|ruins|monument|archaeological_site|fort)$/.test(t.historic ?? '')) return true;
+  if (named && HISTORIC_RE.test(t.historic ?? '')) return true;
+  if (named && LANDMARK_RE.test(t.man_made ?? '')) return true;
+  if (named && NATURAL_FEATURE_RE.test(t.natural ?? '')) return true;
+  if (named && type === 'way' && t.natural === 'cliff') return true;
+  if (named && (t.amenity === 'place_of_worship' || t.leisure === 'garden' || t.tourism === 'artwork') && NOTED_KEYS.some((k) => t[k]))
+    return true;
   if (named && /^(station|halt)$/.test(t.railway ?? '')) return true;
   return false;
 }
@@ -118,6 +171,7 @@ export interface OverpassElement {
   lat?: number;
   lon?: number;
   bounds?: { minlat: number; minlon: number; maxlat: number; maxlon: number };
+  members?: { type: string; ref?: number; role?: string; geometry?: ({ lat: number; lon: number } | null)[] }[];
 }
 
 export interface ParsedArea {
@@ -140,18 +194,99 @@ function poiKind(t: Record<string, string>): PoiKind | null {
   if (t.tourism === 'viewpoint') return 'viewpoint';
   if (t.waterway === 'waterfall') return 'waterfall';
   if (t.railway === 'station' || t.railway === 'halt') return 'station';
-  if (t.historic) return 'historic';
-  if (t.tourism === 'attraction') return 'attraction';
+  if (t.amenity === 'place_of_worship' || t.historic === 'church' || t.historic === 'chapel') return 'church';
+  if (t.historic && HISTORIC_RE.test(t.historic)) return 'historic';
+  if (t.man_made === 'cairn' || t.man_made === 'survey_point') return 'feature';
+  if (t.man_made && LANDMARK_RE.test(t.man_made)) return 'historic';
+  if (t.natural === 'beach') return 'beach';
+  if (t.natural === 'cliff' || (t.natural && t.natural !== 'beach' && NATURAL_FEATURE_RE.test(t.natural))) return 'feature';
+  if (t.tourism === 'attraction' || t.tourism === 'museum' || t.tourism === 'artwork' || t.leisure === 'garden') return 'attraction';
   if (t.natural === 'water') return 'water';
   if (t.natural === 'wood') return 'wood';
   return null;
 }
+
+/** What exactly a landmark is, for describing it ("stone_circle", "lighthouse", "garden"). */
+function poiSub(kind: PoiKind, t: Record<string, string>): string | undefined {
+  switch (kind) {
+    case 'historic':
+      if (t.historic === 'archaeological_site') return t.site_type ?? t.archaeological_site ?? 'archaeological_site';
+      if (t.historic === 'ruins' && t.ruins && t.ruins !== 'yes') return `ruined_${t.ruins}`;
+      return t.historic && HISTORIC_RE.test(t.historic) ? t.historic : t.man_made;
+    case 'church':
+      return t.historic === 'chapel' || t.building === 'chapel' ? 'chapel' : t.building === 'cathedral' ? 'cathedral' : undefined;
+    case 'feature':
+      return t.natural === 'cliff' ? 'cliff' : (t.natural ?? t.man_made);
+    case 'attraction':
+      return t.tourism === 'museum' ? 'museum' : t.leisure === 'garden' ? 'garden' : t.tourism === 'artwork' ? (t.artwork_type ?? 'artwork') : undefined;
+    case 'water':
+      return t.water;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Tags kept with a place so the app can say something about it: what it is,
+ * how old, how high, what a pub serves, and where to read more.
+ */
+export const INFO_TAGS = [
+  'wikipedia',
+  'wikidata',
+  'description',
+  'inscription',
+  'start_date',
+  'height',
+  'heritage',
+  'listed_status',
+  'historic:civilization',
+  'historic:period',
+  'castle_type',
+  'fortification_type',
+  'memorial',
+  'denomination',
+  'operator',
+  'fee',
+  'cuisine',
+  'real_ale',
+  'real_cider',
+  'brewery',
+  'microbrewery',
+  'diet:vegetarian',
+  'diet:vegan',
+  'diet:gluten_free',
+  'takeaway',
+  'breakfast',
+  'wheelchair',
+  'phone',
+  'artist_name',
+  'material',
+];
+
+function poiInfo(t: Record<string, string>): Record<string, string> | undefined {
+  let out: Record<string, string> | undefined;
+  for (const k of INFO_TAGS) {
+    const v = (t[k] ?? (k === 'phone' ? t['contact:phone'] : undefined))?.trim();
+    if (!v || v === 'no' && k !== 'fee') continue;
+    const max = k === 'description' || k === 'inscription' ? 400 : 120;
+    (out ??= {})[k] = v.length > max ? `${v.slice(0, max - 1)}…` : v;
+  }
+  return out;
+}
+
+const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
 
 /** Turn a raw Overpass response (in the order `buildQuery` emits it) into ways, routes and POIs. */
 export function parseOverpass(json: { elements: OverpassElement[] }): ParsedArea {
   const ways: OsmWay[] = [];
   const routes: OsmRoute[] = [];
   const pois: Poi[] = [];
+  const scenery: ScenicFeature[] = [];
+  const flat = (g: ({ lat: number; lon: number } | null)[] | undefined): number[] => {
+    const line: number[] = [];
+    if (g) for (const p of g) if (p) line.push(p.lat, p.lon);
+    return line;
+  };
   let current: OsmRoute | null = null;
   for (const el of json.elements) {
     if (el.type === 'way' && el.geometry && el.nodes) {
@@ -166,6 +301,9 @@ export function parseOverpass(json: { elements: OverpassElement[] }): ParsedArea
         coords.push(g.lat, g.lon);
       }
       if (nodes.length >= 2) ways.push({ id: el.id, nodes, coords, tags });
+      // A dual carriageway is a path of sorts and a blight on the paths beside it.
+      const sc = el.tags && scenicClass(el.tags);
+      if (sc && coords.length >= 4) scenery.push({ ...sc, lines: [coords] });
       continue;
     }
     const t = el.tags;
@@ -184,6 +322,18 @@ export function parseOverpass(json: { elements: OverpassElement[] }): ParsedArea
     }
     if (!t) continue;
     current = null;
+    // Scenery arrives with its shape (and, unlike paths, without node ids).
+    if ((el.type === 'way' && el.geometry) || (el.type === 'relation' && el.members)) {
+      const sc = scenicClass(t);
+      if (!sc) continue;
+      const lines =
+        el.type === 'way'
+          ? [flat(el.geometry)]
+          : el.members!.filter((m) => m.type === 'way').map((m) => flat(m.geometry));
+      const name = scenicName(t);
+      scenery.push({ ...sc, ...(name ? { name } : {}), lines: lines.filter((l) => l.length >= 4) });
+      continue;
+    }
     const kind = poiKind(t);
     const b = el.bounds;
     const lat = el.lat ?? (b ? (b.minlat + b.maxlat) / 2 : undefined);
@@ -205,6 +355,14 @@ export function parseOverpass(json: { elements: OverpassElement[] }): ParsedArea
       if (/^https?:\/\/\S+$/.test(web) && web.length <= 120) poi.web = web;
     }
     if (kind === 'tap' && (t.access === 'private' || t.access === 'no' || t.drinking_water === 'no')) continue;
+    // Benches and plaques are memorials too, but nobody walks to see one.
+    if (t.historic === 'memorial' && /^(bench|plaque|blue_plaque|stolperstein|ghost_bike|seat)$/.test(t.memorial ?? '')) continue;
+    if ((kind === 'church' || kind === 'historic' || kind === 'attraction' || kind === 'feature') && (t.access === 'private' || t.access === 'no') && !t.wikidata && !t.wikipedia)
+      continue;
+    const sub = poiSub(kind, t);
+    if (sub) poi.sub = sub;
+    const info = poiInfo(t);
+    if (info) poi.info = info;
     if (kind === 'peak' && t.ele && isFinite(parseFloat(t.ele))) poi.ele = parseFloat(t.ele);
     if (kind === 'place') poi.place = t.place;
     if (kind === 'water' || kind === 'wood') {
@@ -212,11 +370,14 @@ export function parseOverpass(json: { elements: OverpassElement[] }): ParsedArea
       if (!b) continue;
       const diag = haversine(b.minlat, b.minlon, b.maxlat, b.maxlon);
       if (diag < (kind === 'water' ? 250 : 350)) continue;
-      const r = (x: number) => Math.round(x * 1e5) / 1e5;
-      poi.box = [r(b.minlat), r(b.minlon), r(b.maxlat), r(b.maxlon)];
+      poi.box = [r5(b.minlat), r5(b.minlon), r5(b.maxlat), r5(b.maxlon)];
+    } else if (b && (kind === 'beach' || poi.sub === 'cliff') && haversine(b.minlat, b.minlon, b.maxlat, b.maxlon) > 250) {
+      // Long beaches and edges are walked along rather than past.
+      poi.box = [r5(b.minlat), r5(b.minlon), r5(b.maxlat), r5(b.maxlon)];
     }
     pois.push(poi);
   }
+  markScenic(ways, scenery);
   return { ways, routes: routes.filter((r) => r.ways.length > 0), pois };
 }
 

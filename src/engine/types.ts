@@ -8,6 +8,14 @@ export interface OsmWay {
   /** Flat [lat0, lon0, lat1, lon1, …], same length ×2 as `nodes`. */
   coords: number[];
   tags: Record<string, string>;
+  /**
+   * Scenery at each point, one base-32 digit apiece (see scenic.ts): 1 beside water,
+   * 2 in woodland, 4 in open country or a park, 8 on the coast, 16 somewhere grim
+   * (industry, car parks, a motorway alongside). Absent when there is none.
+   */
+  scenic?: string;
+  /** The named water it runs beside, if any: "River Ouse", "Derwent Water". */
+  beside?: string;
 }
 
 /** A waymarked walking route (OSM route relation), e.g. "Cumbria Way". */
@@ -38,6 +46,9 @@ export type PoiKind =
   | 'wood'
   | 'waterfall'
   | 'historic'
+  | 'church'
+  | 'feature'
+  | 'beach'
   | 'station';
 
 export interface Poi extends LatLon {
@@ -60,6 +71,10 @@ export interface Poi extends LatLon {
   outdoor?: boolean;
   /** Web address, for checking details before setting off. */
   web?: string;
+  /** What exactly it is, as the map has it: "castle", "stone_circle", "lighthouse", "cave_entrance"… */
+  sub?: string;
+  /** Other facts from the map worth showing (see INFO_TAGS in osm.ts), by OpenStreetMap tag. */
+  info?: Record<string, string>;
 }
 
 /** Kinds of place where you can stop for something to eat or drink. */

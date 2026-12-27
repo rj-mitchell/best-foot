@@ -607,3 +607,39 @@ a { color: var(--green-dark); }
 /* More walks on the way */
 .more { display: flex; gap: 10px; align-items: center; padding: 2px 6px 12px; color: var(--muted); font-size: 0.95rem; }
 .more .spinner { width: 18px; height: 18px; border-width: 2px; flex: none; }
+
+/* Place information */
+.along-more {
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  margin-top: 2px;
+  color: var(--green-dark);
+  font: inherit;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.place-about {
+  margin: 4px 0 6px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--line);
+  background: var(--green-tint);
+  border-radius: 0 6px 6px 0;
+}
+.place-about p {
+  margin: 0 0 6px;
+  line-height: 1.45;
+}
+.place-about p:last-child {
+  margin-bottom: 0;
+}
+.place-quote {
+  font-style: italic;
+}
+.card-scenery {
+  margin-top: 4px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.offline-line { margin: 8px 0 0; }

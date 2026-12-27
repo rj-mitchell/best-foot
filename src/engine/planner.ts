@@ -8,9 +8,11 @@ import { openAt } from './hours';
 import { Graph } from './graph';
 import { TILE_ZOOM, TileStore, type FetchLike } from './osm';
 import { joinWalks, shortestPath, walkCoords, walkStats, type Walk } from './route';
+import type { ScenicLengths, WaterBeside } from './scenic';
 import {
   findHighlights,
   generateLinear,
+  interestOf,
   generateLoops,
   overlap,
   pickDiverse,
@@ -64,6 +66,10 @@ export interface RouteResult {
   demanding: number;
   repeated: number;
   trails: { name: string; length: number }[];
+  /** Metres beside water, on the coast, in woods, in open country, and somewhere grim. Absent on walks saved by older versions. */
+  scenic?: ScenicLengths;
+  /** Named rivers, lakes and beaches the walk runs beside for a fair way, longest first. */
+  waters?: WaterBeside[];
   highlights: Highlight[];
   start: LatLon;
   end: LatLon;
@@ -172,7 +178,14 @@ function nameRank(h: Highlight): number {
     case 'place':
       return h.place === 'village' || h.place === 'town' ? 4.6 : h.place === 'hamlet' ? 4.2 : h.place === 'locality' ? 2.6 : 2;
     case 'historic':
-      return 3.8;
+      // A castle names a walk; a war memorial doesn't.
+      return h.sub === 'memorial' ? 0 : 2.8 + 1.8 * Math.min(1, interestOf(h));
+    case 'beach':
+      return 5;
+    case 'church':
+      return h.sub === 'cathedral' ? 4.4 : 2.4;
+    case 'feature':
+      return 2.2 + 2 * interestOf(h);
     case 'wood':
       return 3.4;
     case 'viewpoint':
@@ -207,6 +220,9 @@ function tidyHighlights(list: Highlight[], length: number, oneWay: boolean, keep
   const out: Highlight[] = [];
   let refreshments = 0;
   let shops = 0;
+  let memorials = 0;
+  let churches = 0;
+  let lesser = 0;
   for (const h of list) {
     const key = `${h.kind}:${h.name ?? h.id}`;
     if (seen.has(key)) continue;
@@ -222,6 +238,10 @@ function tidyHighlights(list: Highlight[], length: number, oneWay: boolean, keep
       if (out.some((o) => o.kind === h.kind && Math.abs(o.at - h.at) < 1500)) continue;
     } else if (!h.name) continue;
     else if (h.kind === 'water' && nameRank(h) === 0) continue;
+    // Lesser sights are for the walk itself, not the streets you set off through; and two memorials is plenty.
+    else if (interestOf(h) > 0 && interestOf(h) < 0.5 && (!mid(h) || ++lesser > 6)) continue;
+    else if (h.sub === 'memorial' && ++memorials > 2) continue;
+    else if (h.kind === 'church' && interestOf(h) < 0.5 && ++churches > 3) continue;
     // Villages and hamlets on the way are worth listing; field names and the town you start in are not.
     else if (h.kind === 'place' && (h.place === 'locality' || h.place === 'suburb' || !mid(h))) continue;
     seen.add(key);
@@ -237,7 +257,7 @@ function listNames(names: string[]): string {
 function titleFor(
   shape: Shape,
   highlights: Highlight[],
-  stats: { length: number; trails: { name: string; length: number }[] },
+  stats: { length: number; trails: { name: string; length: number }[]; waters?: WaterBeside[] },
   coords: number[],
   startName: string | null,
   endName: string | null,
@@ -251,6 +271,9 @@ function titleFor(
     const fresh = namedFeatures({ highlights, length: stats.length }, new Set([...avoid, ...used]), 1);
     if (fresh.length) feats = [feats[0], fresh[0]];
   }
+  // A river or lake followed for a good part of the walk says more about it than anything it passes.
+  const water = stats.waters?.find((w) => w.length >= Math.max(1200, 0.15 * stats.length) && !avoid.has(w.name) && !/basin|sewage|drain\b/i.test(w.name));
+  if (water && !feats.includes(water.name) && !used.has(water.name)) feats = [water.name, ...feats].slice(0, 2);
   for (const f of feats) used.add(f);
   const trail = stats.trails[0] && stats.trails[0].length > 0.45 * stats.length ? stats.trails[0].name : null;
   if (shape === 'linear') {
@@ -357,6 +380,8 @@ export class Planner {
       demanding: stats.demanding,
       repeated: stats.repeated,
       trails: stats.trails.filter((t) => t.length > 0.06 * stats.length).slice(0, 4),
+      scenic: stats.scenic,
+      waters: stats.waters.filter((w) => w.length >= 400).slice(0, 3),
       highlights,
       start: { lat: coords[0], lon: coords[1] },
       end: { lat: coords[n - 2], lon: coords[n - 1] },
@@ -476,13 +501,28 @@ export class Planner {
       }
       return list.sort((a, b) => b.final - a.final);
     };
+    // The best walk first; then, each time, whichever is best once marked down for covering the
+    // same ground as those already chosen — so three versions of one lakeshore don't crowd out the hill.
     const takeDiverse = (list: Scored[], gr: Graph, max: number, maxOverlap: number) => {
       const out: Scored[] = [];
-      for (const s of rank(list)) {
-        if (out.length >= max) break;
-        if (out.every((o) => overlap(gr, s.c, o.c) <= maxOverlap)) out.push(s);
+      const left = rank(list);
+      while (out.length < max && left.length) {
+        let best = -1;
+        let bestScore = -Infinity;
+        for (let i = 0; i < left.length; i++) {
+          let shared = 0;
+          for (const o of out) shared = Math.max(shared, overlap(gr, left[i].c, o.c));
+          if (shared > maxOverlap) continue;
+          const score = left[i].final - 0.35 * Math.max(0, shared - 0.1);
+          if (score > bestScore) {
+            bestScore = score;
+            best = i;
+          }
+        }
+        if (best < 0) break;
+        out.push(left.splice(best, 1)[0]);
       }
-      return out;
+      return rank(out);
     };
     /** The last touches before a walk is shown: where to stop, and a tidy list of what it passes. */
     const finish = (list: Scored[]) => {

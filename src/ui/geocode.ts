@@ -174,6 +174,109 @@ export function rankPlaces(text: string, hits: GeocodeHit[], most = 7): Place[] 
   return out;
 }
 
+/**
+ * Postcodes. The place search knows names, not postcodes, so a British
+ * postcode (or the start of one) is looked up with postcodes.io, which
+ * serves the Ordnance Survey's and the ONS's open postcode data. Only text
+ * that looks like a postcode is sent there.
+ */
+const POSTCODES = 'https://api.postcodes.io';
+const OUTCODE = /^[A-Z]{1,2}\d[A-Z\d]?$/;
+const FULL = /^([A-Z]{1,2}\d[A-Z\d]?)(\d[A-Z]{2})$/;
+/** An Irish Eircode, whole: a routing key ("D02", "V94", or "D6W") and four more characters. */
+const EIRCODE = /^(?:[AC-FHKNPRTV-Y]\d{2}|D6W)[0-9AC-FHKNPRTV-Y]{4}$/;
+
+export interface Postcode {
+  /** The district: "LS5", "SW1A". */
+  out: string;
+  /** What has been typed of the rest: "3EH", "3", "". */
+  rest: string;
+  full: boolean;
+}
+
+/** What was typed, read as a British postcode or the beginning of one. */
+export function readPostcode(text: string): Postcode | null {
+  const typed = text.trim().toUpperCase();
+  const tight = typed.replace(/[^A-Z0-9]/g, '');
+  const whole = FULL.exec(tight);
+  if (whole) return { out: whole[1], rest: whole[2], full: true };
+  if (OUTCODE.test(tight)) return { out: tight, rest: '', full: false };
+  // Part way through the second half: "LS5 3", "ca12 5d".
+  const parts = typed.split(/\s+/);
+  if (parts.length === 2 && OUTCODE.test(parts[0]) && /^\d[A-Z]?$/.test(parts[1])) return { out: parts[0], rest: parts[1], full: false };
+  const run = /^([A-Z]{1,2}\d[A-Z\d]?)(\d[A-Z]?)$/.exec(tight);
+  return run ? { out: run[1], rest: run[2], full: false } : null;
+}
+
+export function isEircode(text: string): boolean {
+  return EIRCODE.test(text.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+}
+
+/** What to say when a search finds nothing: a postcode that fails deserves a better answer than a place name does. */
+export function noMatch(text: string): string {
+  if (isEircode(text)) return 'Eircodes cannot be looked up yet. Search for the town or village, or tap the map.';
+  const pc = readPostcode(text);
+  if (pc?.full) {
+    if (/^(JE|GY)/.test(pc.out)) return 'Trails does not cover the Channel Islands.';
+    if (/^IM/.test(pc.out)) return 'Isle of Man postcodes cannot be looked up. Search for the town or village, or tap the map.';
+    return `No postcode ${pc.out} ${pc.rest} was found. Check it, or search for the town or tap the map.`;
+  }
+  return 'No places in Britain or Ireland match that.';
+}
+
+interface PostcodeRow {
+  postcode?: string;
+  outcode?: string;
+  latitude: number | null;
+  longitude: number | null;
+  parish?: string | string[] | null;
+  admin_ward?: string | string[] | null;
+  admin_district?: string | string[] | null;
+}
+
+/** "Kirkstall, Leeds": the parish or ward a postcode is in, and its council area. */
+function postcodeArea(r: PostcodeRow): string {
+  const one = (v: string | string[] | null | undefined) => (Array.isArray(v) ? '' : (v ?? ''));
+  const parish = one(r.parish);
+  const local = parish && !/unparished/i.test(parish) ? parish : one(r.admin_ward);
+  const district = Array.isArray(r.admin_district) ? r.admin_district.slice(0, 2).join(' / ') : one(r.admin_district);
+  return [local, district].filter((x, i, all) => x && all.indexOf(x) === i).join(', ');
+}
+
+function postcodePlace(r: PostcodeRow, what: string): Place | null {
+  if (r.latitude == null || r.longitude == null) return null;
+  const p = { lat: r.latitude, lon: r.longitude };
+  if (!inBritishIsles(p)) return null;
+  const where = postcodeArea(r);
+  return { name: r.postcode ?? r.outcode ?? '', detail: where ? `${where} · ${what}` : what, ...p };
+}
+
+async function postcodeRows(path: string, signal?: AbortSignal): Promise<PostcodeRow[]> {
+  const res = await fetch(`${POSTCODES}/${path}`, { signal });
+  // "No such postcode" is an answer, not a failure.
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error(`Postcode search failed (${res.status})`);
+  const body = (await res.json()) as { result: PostcodeRow | PostcodeRow[] | null };
+  return Array.isArray(body.result) ? body.result : body.result ? [body.result] : [];
+}
+
+/** The places a postcode, or the beginning of one, could mean. */
+export async function searchPostcode(pc: Postcode, signal?: AbortSignal): Promise<Place[]> {
+  const places = (rows: PostcodeRow[], what: string) => rows.map((r) => postcodePlace(r, what)).filter((p): p is Place => !!p);
+  if (pc.full) {
+    const found = places(await postcodeRows(`postcodes/${pc.out}${pc.rest}`, signal), 'postcode');
+    // One no longer in use still says where it was.
+    return found.length ? found : places(await postcodeRows(`terminated_postcodes/${pc.out}${pc.rest}`, signal), 'former postcode');
+  }
+  if (!pc.rest) {
+    const district = places(await postcodeRows(`outcodes/${pc.out}`, signal), 'postcode district');
+    // "LS53" is no district, but it is how "LS5 3EH" begins when typed without the space.
+    const split = /^([A-Z]{1,2}\d)(\d)$/.exec(pc.out);
+    return district.length || !split ? district : searchPostcode({ out: split[1], rest: split[2], full: false }, signal);
+  }
+  return places(await postcodeRows(`postcodes?q=${encodeURIComponent(`${pc.out} ${pc.rest}`)}&limit=5`, signal), 'postcode');
+}
+
 async function ask(params: Record<string, string>, near: LatLon | null, signal?: AbortSignal): Promise<GeocodeHit[]> {
   const q = new URLSearchParams({ ...params, ...BOX });
   if (near) q.set('place', `${near.lat.toFixed(4)},${near.lon.toFixed(4)}`);
@@ -190,8 +293,23 @@ async function ask(params: Record<string, string>, near: LatLon | null, signal?:
  * the cut. Places are therefore asked for separately as well (car parks are
  * among them), and stations too when one was asked for ("Edale station" is
  * listed as plain "Edale").
+ *
+ * A postcode goes to the postcode service instead: whole, it is the only
+ * thing asked; part typed ("CA12", which could also be the start of a
+ * name), its matches go ahead of the places.
  */
 export async function searchPlaces(text: string, near: LatLon | null, signal?: AbortSignal): Promise<Place[]> {
+  const pc = readPostcode(text);
+  if (pc?.full) return searchPostcode(pc, signal);
+  if (pc) {
+    const [codes, places] = await Promise.allSettled([searchPostcode(pc, signal), searchNames(text, near, signal)]);
+    if (codes.status === 'rejected' && places.status === 'rejected') throw places.reason;
+    return [...(codes.status === 'fulfilled' ? codes.value : []), ...(places.status === 'fulfilled' ? places.value : [])].slice(0, 8);
+  }
+  return searchNames(text, near, signal);
+}
+
+async function searchNames(text: string, near: LatLon | null, signal?: AbortSignal): Promise<Place[]> {
   const q = readQuery(text);
   const name = q.want ? q.name.join(' ') : text;
   const asked = [ask({ text: name, type: 'PLACE', numResults: '12' }, near, signal), ask({ text, numResults: '15' }, near, signal)];

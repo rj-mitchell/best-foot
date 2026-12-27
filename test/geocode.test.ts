@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { rankPlaces, readQuery, searchPlaces, type GeocodeHit } from '../src/ui/geocode';
+import { isEircode, noMatch, rankPlaces, readPostcode, readQuery, searchPlaces, type GeocodeHit } from '../src/ui/geocode';
 
 const area = (name: string, adminLevel: number) => ({ name, adminLevel });
 const surrey = [area('United Kingdom', 2), area('England', 4), area('Surrey', 6), area('Mole Valley', 8)];
@@ -84,5 +84,71 @@ describe('searching', () => {
     expect((await searchPlaces('Box hill', null)).map((g) => g.name)).toEqual(['Box Hill']);
     vi.stubGlobal('fetch', async () => new Response('busy', { status: 503 }));
     await expect(searchPlaces('Box hill', null)).rejects.toThrow(/503/);
+  });
+});
+
+describe('postcodes', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('knows one when it sees one, however it is typed', () => {
+    expect(readPostcode('LS5 3EH')).toEqual({ out: 'LS5', rest: '3EH', full: true });
+    expect(readPostcode(' sw1a1aa ')).toEqual({ out: 'SW1A', rest: '1AA', full: true });
+    expect(readPostcode('m1 1ae')).toEqual({ out: 'M1', rest: '1AE', full: true });
+    expect(readPostcode('CA12')).toEqual({ out: 'CA12', rest: '', full: false });
+    expect(readPostcode('ca12 5')).toEqual({ out: 'CA12', rest: '5', full: false });
+    expect(readPostcode('LS53E')).toEqual({ out: 'LS5', rest: '3E', full: false });
+    expect(readPostcode('SW1A1')).toEqual({ out: 'SW1A', rest: '1', full: false });
+    for (const name of ['Edale', 'Box Hill', 'Loch 12', 'A', '12', 'Route 66 cafe']) expect(readPostcode(name)).toBeNull();
+    expect(isEircode('D02 XR20')).toBe(true);
+    expect(isEircode('d6w xr20')).toBe(true);
+    expect(isEircode('LS5 3EH')).toBe(false);
+  });
+
+  const row = { postcode: 'LS5 3EH', latitude: 53.8222, longitude: -1.6071, parish: 'Leeds, unparished area', admin_ward: 'Kirkstall', admin_district: 'Leeds' };
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+  it('finds a whole postcode, and asks nobody else about it', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      return json({ status: 200, result: row });
+    });
+    expect(await searchPlaces('ls53eh', null)).toEqual([{ name: 'LS5 3EH', detail: 'Kirkstall, Leeds · postcode', lat: 53.8222, lon: -1.6071 }]);
+    expect(asked).toEqual(['https://api.postcodes.io/postcodes/LS53EH']);
+  });
+
+  it('gives a district, or the postcodes that start as typed, ahead of places of that name', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      if (url.includes('/outcodes/CA12')) return json({ result: { outcode: 'CA12', latitude: 54.6, longitude: -3.13, parish: ['Keswick', 'Threlkeld'], admin_district: ['Cumberland', 'Westmorland and Furness'] } });
+      if (url.includes('/outcodes/LS53')) return json({ status: 404, error: 'Outcode not found' }, 404);
+      if (url.includes('postcodes?q=LS5%203')) return json({ result: [row, { ...row, postcode: 'LS5 3EJ' }] });
+      if (url.includes('postcodes.io')) return json({ result: null }, 404);
+      return json([summit]);
+    });
+    const district = await searchPlaces('ca12', null);
+    expect(district[0]).toEqual({ name: 'CA12', detail: 'Cumberland / Westmorland and Furness · postcode district', lat: 54.6, lon: -3.13 });
+    expect(district[1].name).toBe('Box Hill');
+    // Typed without the space, "LS53" is on its way to "LS5 3EH".
+    expect((await searchPlaces('LS53', null)).slice(0, 2).map((p) => p.name)).toEqual(['LS5 3EH', 'LS5 3EJ']);
+    // The postcode service being down does not stop a name being found.
+    vi.stubGlobal('fetch', async (url: string) => (url.includes('postcodes.io') ? json('busy', 503) : json([summit])));
+    expect((await searchPlaces('B6', null)).map((p) => p.name)).toEqual(['Box Hill']);
+  });
+
+  it('says so when there is no such postcode, or none it can place', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      url.includes('terminated') ? json({ result: { postcode: 'AB1 0AA', latitude: 57.1, longitude: -2.24 } }) : json({ status: 404, error: 'Postcode not found' }, 404),
+    );
+    // One no longer in use is still somewhere.
+    expect((await searchPlaces('AB1 0AA', null))[0]).toMatchObject({ name: 'AB1 0AA', detail: 'former postcode' });
+    vi.stubGlobal('fetch', async (url: string) => (url.includes('terminated') ? json({ status: 404 }, 404) : json({ result: { postcode: 'IM1 1AF', latitude: null, longitude: null } })));
+    expect(await searchPlaces('IM1 1AF', null)).toEqual([]);
+    expect(noMatch('IM1 1AF')).toMatch(/Isle of Man/);
+    expect(noMatch('ZZ9 9ZZ')).toMatch(/No postcode ZZ9 9ZZ/);
+    expect(noMatch('D02 XR20')).toMatch(/Eircodes/);
+    expect(noMatch('JE1 1AA')).toMatch(/Channel Islands/);
+    expect(noMatch('Nowhereville')).toMatch(/No places/);
   });
 });

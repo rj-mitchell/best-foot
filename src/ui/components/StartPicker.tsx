@@ -4,7 +4,7 @@ import { inBritishIsles } from '../../engine/geo';
 import type { StartPoint } from '../../engine/planner';
 import { call } from '../api';
 import { fmtShort, type Units } from '../format';
-import { describePoint, searchPlaces, type Place } from '../geocode';
+import { describePoint, noMatch, readPostcode, searchPlaces, type Place } from '../geocode';
 
 interface Props {
   start: (LatLon & { label: string }) | null;
@@ -43,7 +43,8 @@ export function StartPicker({ start, near, units, onPick, onClear }: Props) {
 
   useEffect(() => {
     const q = text.trim();
-    if (q.length < 3) {
+    // (Two characters are enough for a postcode district: "M1", "G4".)
+    if (q.length < 3 && !(q.length === 2 && readPostcode(q))) {
       setHits([]);
       return;
     }
@@ -55,7 +56,7 @@ export function StartPicker({ start, near, units, onPick, onClear }: Props) {
         if (!ctl.signal.aborted) {
           setHits(res);
           setOpen(true);
-          setError(res.length ? null : 'No places in Britain or Ireland match that.');
+          setError(res.length ? null : noMatch(q));
         }
       } catch (e) {
         if (!ctl.signal.aborted) setError('Place search is unavailable — tap the map to choose a start instead.');

@@ -29,8 +29,8 @@ everything runs in the browser, on open data.
 - **Start where walks start.** Search understands "Edale station" and "Malham
   car park" (the map lists them as plain "Edale" and "Malham"), and puts
   stations, car parks, villages and hills ahead of bus stops and shops of the
-  same name. Once a start is chosen, the nearest car parks and stations are
-  offered as one-tap alternatives.
+  same name. A UK postcode works too. Once a start is chosen, the nearest
+  car parks and stations are offered as one-tap alternatives.
 - **Scenery first.** Walks are drawn towards rivers, lakes, the coast, woodland
   and open country, and to things worth seeing — a castle or a waterfall most,
   but a standing stone, a village church, a holy well or a trig point too. They
@@ -301,6 +301,7 @@ used for, so they are worth reading before publishing it widely.
 | --- | --- | --- |
 | Paths, trails, places | [OpenStreetMap](https://www.openstreetmap.org/copyright): ready-made tiles built from [OpenStreetMap France extracts](https://download.openstreetmap.fr/extracts/), or public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) servers | © OpenStreetMap contributors, ODbL. Shared volunteer-run servers — see limitations. |
 | Bus and train times, place search | [Transitous](https://transitous.org) | Free for **non-commercial, open-source** projects; heavy use (hundreds of journey requests a day) needs their agreement. Data sources: [transitous.org/sources](https://transitous.org/sources/). |
+| Postcodes | [postcodes.io](https://postcodes.io) | Free and open source; serves the ONS Postcode Directory and Ordnance Survey Code-Point Open (Open Government Licence; Northern Ireland postcodes under their own, non-commercial, terms). Only text that looks like a postcode is sent. Great Britain and Northern Ireland only: Eircodes are not open data, and Isle of Man postcodes have no published positions. |
 | Outdoor base map | [OpenFreeMap](https://openfreemap.org) | © OpenMapTiles, OpenStreetMap contributors. |
 | About places | [Wikipedia](https://en.wikipedia.org) and [Wikidata](https://www.wikidata.org) | Article openings are CC BY-SA and shown with a link to the article. Fetched from the browser when "About" is opened or a walk is saved. |
 | Topographic base map | [OpenTopoMap](https://opentopomap.org) | CC-BY-SA. |
@@ -361,6 +362,11 @@ Attribution for whichever layers are showing is displayed on the map.
 - **Not for navigation in poor conditions.** Terrain difficulty is only
   roughly reflected (routes over ground tagged as demanding are flagged).
   Carry a proper map in the hills.
+- **Postcodes are the UK's only.** A British or Northern Irish postcode
+  works, whole or part typed ("CA12", "LS5 3"), and puts the start at the
+  middle of that postcode. Irish Eircodes cannot be looked up (they are not
+  open data), nor Isle of Man postcodes; the app says so and suggests the
+  town instead.
 - **Place search is by name.** A car park with no name on the map cannot be
   searched for (pick the place, then one of the car parks offered nearby), and
   a station whose name is one very common word ("Hope") may need its county

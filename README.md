@@ -39,6 +39,11 @@ everything runs in the browser, on open data.
   where it goes, how much of it is by water, in woodland or in open country,
   how much is off-road, what it passes, where the break comes, and how it
   stands among the other walks offered (the gentlest, the most time by water).
+- **Why this way round, and which end to ride at.** A circular walk says why
+  it is suggested the way round it is. A one-way walk says whether to ride
+  first or walk first: a bus that runs hourly or less, or whose last departure
+  is close to when the walk would end, is better taken out at the start, so
+  that the walk ends where it began with nothing to miss.
 - **Anything in particular?** Ask for water, a summit, woodland or history and
   walks with more of it come first; where nothing from that start has it, the
   app says so. "Dog with me" leaves out stops that say no dogs and prefers

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { likedBy, pickRefreshment, type RouteResult } from '../src/engine/planner';
-import { whyWalk } from '../src/engine/why';
+import { rideAdvice, whyWalk } from '../src/engine/why';
+import type { TransitInfo } from '../src/engine/transit';
 import type { Highlight } from '../src/engine/suggest';
 import { readAbout } from '../src/ui/about';
 import { accessLand } from '../src/ui/access';
@@ -263,11 +264,47 @@ describe('why this walk', () => {
     const middling = walk({ title: 'middling', ascent: 320 });
     const set = [flat, steep, middling];
     expect(whyWalk(flat, { highlights: [], likes: ['water'] }, set)).toBe(
-      'It has what you asked for: water. About half of it is beside water (Mill Pond). It is mostly off-road. Of the three walks found here, it is the gentlest and has the most time by water.',
+      'As you asked, about half of it is beside water (Mill Pond). It is mostly off-road. Of the three walks found here, it is the gentlest and has the most time by water.',
     );
     expect(whyWalk(steep, { highlights: [], likes: ['water', 'summit'] }, set)).toBe(
       'It is short on the water and summit you asked for, but nothing of this length from here has more. Almost all of it is off-road. Of the three walks found here, it is the hilliest and the most off-road.',
     );
     expect(whyWalk(middling, { highlights: [] }, set)).toBe('It is mostly off-road.');
+  });
+  it('says a wish once, in the sentence that describes it', () => {
+    const top = place('Great Top', 'peak', 5000, { dominance: 2500, info: { wikipedia: 'en:Great Top' } });
+    const r = walk({ highlights: [top], scenic: { water: 3000, coast: 0, wood: 4500, open: 0, grim: 0, loud: 0 }, waters: [{ name: 'Great Beck', length: 1200 }] });
+    const text = whyWalk(r, { highlights: [top], likes: ['summit', 'water'] }, [r]);
+    expect(text).toBe('As you asked, it goes over the top of Great Top. Also as you asked, a third of it is beside water (Great Beck). About half of it is in woodland. It is mostly off-road.');
+    expect(text.match(/water/g)).toHaveLength(1);
+  });
+
+  it('advises which end of a one-way walk to ride at', () => {
+    const at = (hm: string) => `2027-01-05T${hm}:00Z`;
+    const clock = (iso: string) => iso.slice(11, 16);
+    const service = (times: string[], headway?: { lo: number; hi: number }): TransitInfo =>
+      ({ day: '2027-01-05', services: [{ label: 'Bus 555', journeys: times.map((t) => ({ depart: at(t), firstRide: at(t) })), headway }] }) as never;
+    const r = walk({ shape: 'linear', ascent: 300, descent: 320 });
+    const often = service(['09:00', '09:20', '09:40', '13:00', '13:20', '13:40', '14:00', '18:40'], { lo: 20, hi: 20 });
+    // A frequent service is left for the end.
+    expect(rideAdvice(r, often, at('13:10'), clock)).toEqual({ rideFirst: false, text: 'Walk first and ride back. Bus 555 runs every 20 minutes until 18:40, so there is no need to time the walk.' });
+    // A sparse one is taken first.
+    const sparse = service(['08:10', '10:10', '12:10', '14:10', '16:10', '18:10'], { lo: 120, hi: 120 });
+    expect(rideAdvice(r, sparse, at('13:10'), clock)).toEqual({
+      rideFirst: true,
+      text: 'Ride first. Bus 555 runs only about every 2 hours, so take it out at a time you know and walk back at your own pace, with no wait and nothing to miss at the end.',
+    });
+    // So is one whose last departure is close to the finish, or already gone.
+    expect(rideAdvice(r, often, at('18:05'), clock)?.text).toBe('Ride first. The last ride back leaves at 18:40, only about 35 minutes after you would finish. Taking Bus 555 out and walking back leaves nothing to miss.');
+    expect(rideAdvice(r, often, at('19:30'), clock)?.text).toBe('Ride first. Nothing runs back after about 19:30, when you would finish, so take Bus 555 out at the start and walk back.');
+    // The lie of the land is mentioned where it tells.
+    const down = walk({ shape: 'linear', ascent: 100, descent: 420 });
+    expect(rideAdvice(down, often, at('13:10'), clock)?.text).toMatch(/no need to time the walk\. This way it is downhill overall, too\.$/);
+    expect(rideAdvice(down, sparse, at('13:10'), clock)?.text).toMatch(/Walking back is uphill overall, though\.$/);
+    // A day too full to have been read to its end is not said to have a last bus.
+    expect(rideAdvice(r, { ...often, partial: true }, at('19:30'), clock)?.text).toBe('Walk first and ride back. Bus 555 runs every 20 minutes, so there is no need to time the walk.');
+    // Nothing known, nothing said.
+    expect(rideAdvice(r, null, at('13:10'), clock)).toBeNull();
+    expect(rideAdvice(r, { day: '2027-01-05', services: [] }, at('13:10'), clock)).toBeNull();
   });
 });

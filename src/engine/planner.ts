@@ -59,10 +59,10 @@ export type Like = 'water' | 'summit' | 'woods' | 'history';
 const DRIVABLE = /^(living_street|residential|unclassified|road|tertiary|secondary|primary|trunk)(_link)?$/;
 
 /** A summit in its own right: the top of its hill, or one somebody has written about. */
-const isTop = (p: Poi): boolean => p.kind === 'peak' && !!p.name && ((p.dominance ?? 0) >= 700 || !!p.info?.wikipedia);
+export const isTop = (p: Poi): boolean => p.kind === 'peak' && !!p.name && ((p.dominance ?? 0) >= 700 || !!p.info?.wikipedia);
 /** Somewhere with a past worth going to see: a castle or a stone circle, not a milestone. */
 const OLD = /^(castle|abbey|monastery|palace|fort|hillfort|stone_circle|battlefield|city_gate|cathedral|ruins|ruined_|archaeological_site|monument|manor|tower|windmill|watermill|aqueduct|folly|standing_stone|tumulus|megalith|high_cross|museum)/;
-const isOld = (p: Poi): boolean =>
+export const isOld = (p: Poi): boolean =>
   !!p.name &&
   interestOf(p) >= 0.6 &&
   // (Castlerigg Stone Circle is on the map as a named spot, with its period noted: the kind alone does not say.)

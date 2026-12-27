@@ -465,7 +465,6 @@ a { color: var(--green-dark); }
 .actions-two .btn-primary { flex-basis: 100%; }
 .actions-two .btn:not(.btn-primary) { flex: 1; }
 .btn-turn[aria-pressed='true'] { border-color: var(--green); color: var(--green-dark); }
-.way-line { margin-top: 8px; line-height: 1.4; }
 
 .elev { width: 100%; height: auto; touch-action: pan-y; display: block; }
 .elev-axis { stroke: var(--line); stroke-width: 1; }
@@ -762,3 +761,4 @@ a { color: var(--green-dark); }
 .why { margin: 12px 0 2px; }
 .why h3 { margin: 0 0 4px; }
 .why p { margin: 0; line-height: 1.45; }
+.why .pill { margin-top: 8px; }

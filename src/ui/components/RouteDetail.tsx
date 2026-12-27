@@ -11,6 +11,7 @@ import type { KeptMap } from '../offline';
 import { daylight } from '../daylight';
 import { cumulative, pointAt } from '../follow';
 import { ukDayOf } from '../../engine/transit';
+import { rideAdvice } from '../../engine/why';
 import { fmtClimb, fmtClock, fmtDist, fmtDuration, fmtShort, fmtWhen, toLocalInput, type Units } from '../format';
 import { downloadGpx } from '../gpx';
 import { writtenDirections } from '../guide';
@@ -368,6 +369,11 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
   // none stored with it, and another day has another timetable: read the one for the day in hand.
   const day = ukDayOf(new Date(finish));
   const needsBack = oneWay && (!route.transit || route.transit.day !== day);
+  // Which end to take the ride at, going by the timetable for the day and when the walk would end.
+  const advice = useMemo(
+    () => (oneWay && !(needsBack && loading) ? rideAdvice(route, needsBack ? customInfo : route.transit, new Date(Date.parse(depart) + route.minutes * 60000).toISOString(), fmtClock) : null),
+    [route, oneWay, needsBack, loading, customInfo, depart],
+  );
   useEffect(() => {
     setCustomInfo(undefined);
     if (needsBack) void findRideBack();
@@ -425,6 +431,29 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
           <p>{route.why}</p>
         </div>
       )}
+      {circuit && (
+        <div class="why">
+          <h3>Why this way round?</h3>
+          <p>
+            {turned
+              ? `You have reversed it. ${route.direction ? `It was suggested the other way so that ${route.direction}.` : 'There was little to choose between the two ways.'}`
+              : route.direction
+                ? `So that ${route.direction}.`
+                : 'There is little to choose between the two ways round: Reverse turns it about.'}
+          </p>
+        </div>
+      )}
+      {advice && (
+        <div class="why">
+          <h3>Ride first or walk first?</h3>
+          <p>{advice.text}</p>
+          {advice.rideFirst !== rideFirst && (
+            <button class="pill" onClick={() => chooseRideFirst(advice.rideFirst)}>
+              {advice.rideFirst ? 'Show it ride first' : 'Show it walk first'}
+            </button>
+          )}
+        </div>
+      )}
 
       {done && <DoneBefore d={done} />}
       <div class="actions actions-two">
@@ -446,11 +475,6 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
           </button>
         )}
       </div>
-      {circuit && (turned || route.direction) && (
-        <div class="muted small way-line">
-          {turned ? 'Reversed: this is the other way round from the one suggested.' : `Suggested this way round so that ${route.direction}.`}
-        </div>
-      )}
 
       {saved && kept !== undefined && (
         <div class="muted small offline-line">

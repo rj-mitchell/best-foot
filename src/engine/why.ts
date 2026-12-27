@@ -7,8 +7,9 @@
  * No distances or heights are given, so it reads the same in miles or
  * kilometres.
  */
-import { likedBy, type Like, type RouteResult } from './planner';
+import { isOld, isTop, likedBy, type Like, type RouteResult } from './planner';
 import { fameOf, goalOf, interestOf, type Highlight } from './suggest';
+import type { TransitInfo } from './transit';
 import { isRefreshment } from './types';
 
 /** Somewhere people set out to reach, as against something passed on the way. */
@@ -62,15 +63,22 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   const sc = r.scenic ?? { water: 0, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 };
   const out: string[] = [];
 
-  // What was asked for, and whether this has it.
+  // What was asked for. Where the walk has it, the sentence that describes it says so ("As you asked, …"),
+  // so that nothing is said twice; where it has not, that is owned up to first.
   const likes = ctx.likes ?? [];
-  if (likes.length) {
-    const measure = { stats: { length: L, scenic: sc }, highlights: ctx.highlights };
-    const has = likes.filter((k) => likedBy(k, measure) >= 0.6).map((k) => LIKE_NAME[k]);
-    const lacks = likes.filter((k) => likedBy(k, measure) < 0.35).map((k) => LIKE_NAME[k]);
-    if (has.length) out.push(`It has what you asked for: ${list(has)}.`);
-    if (lacks.length) out.push(`It is short on the ${list(lacks.map((l) => l.replace(/^a /, '')))} you asked for${has.length ? '' : ', but nothing of this length from here has more'}.`);
-  }
+  const measure = { stats: { length: L, scenic: sc }, highlights: ctx.highlights };
+  const met = new Set(likes.filter((k) => likedBy(k, measure) >= 0.6));
+  const lacks = likes.filter((k) => likedBy(k, measure) < 0.35).map((k) => LIKE_NAME[k]);
+  if (lacks.length) out.push(`It is short on the ${list(lacks.map((l) => l.replace(/^a /, '')))} you asked for${met.size ? '' : ', but nothing of this length from here has more'}.`);
+  let nods = 0;
+  /** A sentence, opened with a nod to the wish it answers if it answers one. */
+  const sentence = (wish: boolean, rest: string) => (wish ? `${nods++ ? 'Also as you asked' : 'As you asked'}, ${rest}` : cap(rest));
+  const answered = new Set<Like>();
+  const answers = (k: Like, does: boolean) => {
+    if (!does || !met.has(k)) return false;
+    answered.add(k);
+    return true;
+  };
 
   // The point of it.
   const goal = goalOf(ctx.highlights, L, oneWay);
@@ -78,7 +86,7 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   let followsWater = false;
   const lake = ctx.how?.startsWith('round a lake') ? r.waters?.[0] : undefined;
   if (lake) {
-    out.push(`It is a full circuit of ${lake.name}.`);
+    out.push(sentence(answers('water', true), `it is a full circuit of ${lake.name}.`));
     followsWater = true;
   } else if (goal?.name && fameOf(goal) >= FAMOUS) {
     said.add(goal.id);
@@ -90,30 +98,61 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
     const verb = verbFor(goal);
     // "takes in the castle and the abbey"; "goes over the top of Walla Crag and up to the viewpoint at Friar's Crag".
     const more = !second ? '' : verbFor(second) === verb ? ` and ${second.name}` : ` and ${verbFor(second).replace(/^goes /, '')} ${second.name}`;
-    out.push(`It ${verb} ${goal.name}${more}.`);
+    const both = second ? [goal, second] : [goal];
+    const summit = answers('summit', both.some(isTop));
+    const history = answers('history', both.some(isOld));
+    out.push(sentence(summit || history, `it ${verb} ${theRiver(goal.name)}${more}.`));
   } else if (r.waters?.[0] && r.waters[0].length >= 0.25 * L) {
-    out.push(`It follows ${theRiver(r.waters[0].name)} for ${shareWord(r.waters[0].length / L) ?? 'a good stretch'} of the way.`);
+    out.push(sentence(answers('water', true), `it follows ${theRiver(r.waters[0].name)} for ${shareWord(r.waters[0].length / L) ?? 'a good stretch'} of the way.`));
     followsWater = true;
   } else if (sc.coast >= 0.3 * L) {
-    out.push('It is a walk along the coast.');
+    out.push(sentence(answers('water', true), 'it is a walk along the coast.'));
     followsWater = true;
+  }
+  if (met.has('summit') && !answered.has('summit')) {
+    const top = ctx.highlights.filter(isTop).sort((a, b) => (b.dominance ?? 0) - (a.dominance ?? 0))[0];
+    if (top) {
+      said.add(top.id);
+      out.push(sentence(answers('summit', true), `it goes over the top of ${top.name}.`));
+    }
   }
   if (oneWay && r.endStop) out.push(`It is one way, finishing at ${r.endStop.name} for the ride back.`);
 
-  // Scenery, by how much of the walk has it.
+  // Scenery, by how much of the walk has it: what was asked for in a sentence of its own.
   const off = (r.byKind.path + r.byKind.track) / L;
-  const open = Math.max(sc.open, Math.min(((sc.high ?? 0) * off), L - sc.wood));
+  const open = Math.max(sc.open, Math.min((sc.high ?? 0) * off, L - sc.wood));
+  const wet = (sc.water + sc.coast) / L;
   const kinds: [number, string][] = [
-    [followsWater ? 0 : (sc.water + sc.coast) / L, 'beside water'],
+    [followsWater ? 0 : wet, 'beside water'],
     [sc.wood / L, 'in woodland'],
     [open / L, 'in open country'],
   ];
   const scenery = kinds.map(([f, where]) => [shareWord(f), where, f] as const).filter(([w]) => w) as [string, string, number][];
+  // Asked for and there, if in too small a share to put a fraction to (a waterfall makes up the rest).
+  if (met.has('water') && !followsWater && !scenery.some(([, where]) => where === 'beside water')) scenery.push(['a good stretch', 'beside water', wet]);
   scenery.sort((a, b) => b[2] - a[2]);
-  if (scenery.length) {
-    const names = !followsWater && scenery.some(([, where]) => where === 'beside water') ? (r.waters ?? []).slice(0, 2).map((w) => theRiver(w.name)) : [];
-    const say = ([w, where]: [string, string, number], first: boolean) => `${first ? `${cap(w)} of it is` : w} ${where}${where === 'beside water' && names.length ? ` (${list(names)})` : ''}`;
-    out.push(`${list(scenery.slice(0, 3).map((s, i) => say(s, i === 0)))}.`);
+  const names = !followsWater ? (r.waters ?? []).slice(0, 2).map((w) => theRiver(w.name)) : [];
+  const say = ([w, where]: [string, string, number], first: boolean) => `${first ? `${w} of it is` : w} ${where}${where === 'beside water' && names.length ? ` (${list(names)})` : ''}`;
+  const wished = scenery.filter(([, where]) => (where === 'beside water' && met.has('water')) || (where === 'in woodland' && met.has('woods')));
+  const rest = scenery.filter((x) => !wished.includes(x)).slice(0, 3 - wished.length);
+  if (wished.length) {
+    for (const [, where] of wished) answers(where === 'beside water' ? 'water' : 'woods', true);
+    out.push(sentence(true, `${list(wished.map((x, i) => say(x, i === 0)))}.`));
+  }
+  if (rest.length) out.push(sentence(false, `${list(rest.map((x, i) => say(x, i === 0)))}.`));
+
+  // History asked for, and not already named as where the walk goes.
+  if (met.has('history') && !answered.has('history')) {
+    const old = ctx.highlights
+      .filter((h) => isOld(h) && !said.has(h.id))
+      .sort((a, b) => interestOf(b) - interestOf(a))
+      .filter((h, i, all) => all.findIndex((o) => o.name === h.name) === i)
+      .slice(0, 3)
+      .sort((a, b) => a.at - b.at);
+    if (old.length) {
+      for (const h of old) said.add(h.id);
+      out.push(sentence(answers('history', true), `there is history on the way: ${list(old.map((h) => h.name!))}.`));
+    }
   }
 
   // Underfoot.
@@ -168,4 +207,67 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   }
 
   return out.join(' ');
+}
+
+/** Which end of a one-way walk to take the bus or train at, and why. */
+export interface RideAdvice {
+  rideFirst: boolean;
+  text: string;
+}
+
+/** "every 20 minutes", "every 20 to 30 minutes", "about once an hour", "about every 2 hours". */
+function every(h: { lo: number; hi: number }): string {
+  if (h.hi >= 90) return `about every ${Math.round(h.hi / 30) / 2} hours`;
+  if (h.lo >= 50) return 'about once an hour';
+  return h.lo === h.hi ? `every ${h.lo} minutes` : `every ${h.lo} to ${h.hi} minutes`;
+}
+
+/**
+ * Whether to ride out and walk back, or walk out and ride back. The ride back
+ * is the one that can be missed, so a service that is sparse, or stops soon
+ * after the walk would end, is better taken first: the walk then ends where it
+ * began, whenever it ends. A frequent service is left for the end, which keeps
+ * the walk as suggested.
+ *
+ * `back` is the timetable from the far end to the start on the day in
+ * question, `finish` when the walk would end if walked first, and `clock`
+ * writes a time of day.
+ */
+export function rideAdvice(r: RouteResult, back: TransitInfo | null | undefined, finish: string, clock: (iso: string) => string): RideAdvice | null {
+  const s = back?.services[0];
+  if (!back || !s || !s.journeys.length) return null;
+  const ready = Date.parse(finish);
+  const leaves = back.services
+    .flatMap((x) => x.journeys)
+    .map((j) => Date.parse(j.depart))
+    .sort((a, b) => a - b);
+  const after = leaves.filter((t) => t >= ready);
+  const last = leaves[leaves.length - 1];
+  // Walked first it is downhill overall, or uphill: riding first turns that round.
+  const net = r.descent - r.ascent;
+  const walkingBack = net >= 80 ? ' Walking back is uphill overall, though.' : net <= -80 ? ' Walking back is downhill overall, too.' : '';
+
+  if (!back.partial && !after.length) {
+    return { rideFirst: true, text: `Ride first. Nothing runs back after about ${clock(finish)}, when you would finish, so take ${s.label} out at the start and walk back.${walkingBack}` };
+  }
+  if (!back.partial && (after.length === 1 || last - ready < 75 * 60000)) {
+    const spare = Math.max(5, Math.round((last - ready) / 300000) * 5);
+    return {
+      rideFirst: true,
+      text: `Ride first. The last ride back leaves at ${clock(new Date(last).toISOString())}, only about ${spare} minutes after you would finish. Taking ${s.label} out and walking back leaves nothing to miss.${walkingBack}`,
+    };
+  }
+  const sparse = s.headway ? s.headway.hi >= 50 : leaves.length <= 5;
+  if (sparse) {
+    const often = s.headway ? every(s.headway) : `${NUMBER[leaves.length] ?? leaves.length} time${leaves.length === 1 ? '' : 's'} a day`;
+    return {
+      rideFirst: true,
+      text: `Ride first. ${s.label} runs only ${often}, so take it out at a time you know and walk back at your own pace, with no wait and nothing to miss at the end.${walkingBack}`,
+    };
+  }
+  const until = back.partial ? '' : ` until ${clock(new Date(last).toISOString())}`;
+  return {
+    rideFirst: false,
+    text: `Walk first and ride back. ${s.label} runs ${s.headway ? every(s.headway) : 'often'}${until}, so there is no need to time the walk.${net >= 80 ? ' This way it is downhill overall, too.' : ''}`,
+  };
 }

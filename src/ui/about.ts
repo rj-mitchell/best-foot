@@ -198,6 +198,34 @@ export function servesOf(p: Poi): string[] {
   return out;
 }
 
+/** Words that say only what kind of thing a place is: nothing its symbol and label have not said already. */
+const PLAIN = new Set(
+  (
+    'a an and the former small large old historic public country national local english british scottish welsh irish ' +
+    'pub house inn bar hotel restaurant cafe café tearoom tea room rooms shop church chapel parish civil anglican ' +
+    'village hamlet town city suburb settlement human area place locality building buildings structure architectural ' +
+    'listed grade i ii iii farm farmhouse barn cottage hall bridge footbridge road street hill mountain peak summit fell ' +
+    'moor valley dale lake tarn reservoir pond river stream beck waterfall wood woodland forest park garden monument ' +
+    'memorial war castle ruin ruins mill station railway cave rock crag cliff island beach bay headland viewpoint ' +
+    'nature reserve heritage site cultural tourist attraction museum'
+  ).split(' '),
+);
+
+/**
+ * Does a description say nothing new? A single short line that only names the
+ * kind of place and where it is ("pub in Leeds", "village in North Yorkshire,
+ * England") repeats the symbol and the map beside it. Anything with a date or
+ * a figure in it, or a word of its own, is worth showing.
+ */
+export function saysNothing(text: string): boolean {
+  const t = text.trim().replace(/\.$/, '');
+  if (t.length > 90 || /[.!?;]\s/.test(t) || /\d/.test(t)) return false;
+  // What comes after "in", "near", "at" or "on" is where it is, which the map shows.
+  const what = t.split(/\s+(?:in|near|at|on)\s+/i)[0];
+  const words = what.toLowerCase().match(/[a-zé]+/g) ?? [];
+  return words.every((w) => PLAIN.has(w));
+}
+
 /** Is there likely to be more to read about this place than its one-line facts? */
 export function hasMore(p: Poi): boolean {
   if (!p.name) return false;
@@ -277,6 +305,8 @@ export function knownArticle(p: Poi): Article | null | undefined {
   const hit = load()[p.id];
   // "Nothing found" is worth asking again after a month; an article keeps.
   if (!hit || (!hit.a && Date.now() - hit.t > 30 * 86400e3)) return undefined;
+  // One kept from before such lines were left out.
+  if (hit.a?.source === 'Wikidata' && saysNothing(hit.a.text)) return null;
   return hit.a;
 }
 
@@ -422,7 +452,7 @@ export function readAbout(p: Poi): Promise<Article | null> {
         const title = e?.sitelinks?.enwiki?.title;
         if (title) found = await summary('en', title);
         const d = e?.descriptions?.en?.value;
-        if (!found && d) found = { text: `${cap(d)}.`, url: `https://www.wikidata.org/wiki/${i.wikidata}`, source: 'Wikidata' };
+        if (!found && d && !saysNothing(d)) found = { text: `${cap(d)}.`, url: `https://www.wikidata.org/wiki/${i.wikidata}`, source: 'Wikidata' };
       }
       // An article in Welsh, Irish or Gaelic is better than none.
       if (!found && link && link[1] !== 'en') found = await summary(link[1], link[2]);

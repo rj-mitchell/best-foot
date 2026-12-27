@@ -4,7 +4,7 @@ import { openAt } from '../../engine/hours';
 import type { RouteResult } from '../../engine/planner';
 import type { TransitInfo } from '../../engine/transit';
 import { isRefreshment, type Poi } from '../../engine/types';
-import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, servesOf, typeOf, type Article, type Photo } from '../about';
+import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, saysNothing, servesOf, typeOf, type Article, type Photo } from '../about';
 import { call } from '../api';
 import type { DoneWalk } from '../done';
 import type { KeptMap } from '../offline';
@@ -173,7 +173,7 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   const [more, setMore] = useState(false);
   // "About" is offered only where there is something to read: the map's own note or inscription, an
   // article the map links to, or one found by looking (which is done quietly, before offering).
-  const written = !!(place.info?.description || place.info?.inscription);
+  const written = !!((place.info?.description && !saysNothing(place.info.description)) || place.info?.inscription);
   const [found, setFound] = useState<Article | null | undefined>(() => knownArticle(place));
   useEffect(() => {
     setFound(knownArticle(place));
@@ -243,7 +243,17 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
           </div>
         )}
         {stop && place.kind !== 'shop' && (
-          <div class="small muted along-facts">{serves.length ? serves.join(' · ') : 'What it serves isn’t on the map.'}</div>
+          <div class="small muted along-facts">
+            {serves.length ? serves.join(' · ') : 'What it serves isn’t on the map.'}
+            {place.name && (!place.hours || !serves.length) && (
+              <>
+                {' '}
+                <a href={`https://www.google.com/maps/search/${encodeURIComponent(place.name)}/@${place.lat.toFixed(5)},${place.lon.toFixed(5)},17z`} target="_blank" rel="noopener noreferrer">
+                  Look it up on Google Maps
+                </a>
+              </>
+            )}
+          </div>
         )}
         {offerAbout && (
           <>

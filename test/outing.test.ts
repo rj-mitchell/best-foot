@@ -3,7 +3,7 @@ import { likedBy, pickRefreshment, type RouteResult } from '../src/engine/planne
 import { rideAdvice, whyWalk } from '../src/engine/why';
 import type { TransitInfo } from '../src/engine/transit';
 import type { Highlight } from '../src/engine/suggest';
-import { readAbout } from '../src/ui/about';
+import { readAbout, saysNothing } from '../src/ui/about';
 import { accessLand } from '../src/ui/access';
 import { fmtWhen } from '../src/ui/format';
 import { forecast, highPoint, outlook, readForecast, topLine, type Hour } from '../src/ui/weather';
@@ -206,6 +206,23 @@ describe('saying when', () => {
     expect(fmtWhen(new Date(2027, 0, 5, 14, 30), now)).toBe('Today 14:30');
     expect(fmtWhen(new Date(2027, 0, 6, 9, 0), now)).toBe('Tomorrow 09:00');
     expect(fmtWhen(new Date(2027, 0, 9, 9, 0), now)).toBe('Sat 9 Jan 09:00');
+  });
+});
+
+describe('what is worth saying about a place', () => {
+  it('leaves out a line that only repeats the kind of place and where it is', () => {
+    for (const dull of ['pub in Leeds', 'Pub in Leeds, West Yorkshire, England.', 'village in North Yorkshire, England, UK', 'Grade II listed building in Malham', 'church', 'human settlement in United Kingdom', 'mountain in the Lake District'])
+      expect(saysNothing(dull), dull).toBe(true);
+    for (const worth of [
+      'pub in Leeds, opened in 1715',
+      'waterfall in the Yorkshire Dales, 21 m high',
+      'Bronze Age stone circle near Keswick',
+      'limestone gorge in North Yorkshire',
+      'Barn extant in mid-C19th',
+      'A ruined abbey. It was founded by the Cistercians.',
+      'birthplace of William Wordsworth',
+    ])
+      expect(saysNothing(worth), worth).toBe(false);
   });
 });
 

@@ -431,6 +431,10 @@ Attribution for whichever layers are showing is displayed on the map.
   pubs and cafés have them recorded (around one in five near Keswick). Where they are missing the app says so and assumes the place may be
   open; where they are written in a form it cannot read, it shows them as
   written. Bank holidays are not allowed for. Check before relying on a stop.
+  Where a pub or café has no hours or nothing about what it serves, a link
+  looks it up on Google Maps. Google's own details are not shown in the app:
+  its terms do not allow them beside a map that is not Google's, and the
+  lookups are charged for.
 - **Timetables** are scheduled times, not live running, and come from open
   feeds that can lag behind operators' changes. On very busy city routes the
   app may not read the whole evening, in which case it leaves out the "last

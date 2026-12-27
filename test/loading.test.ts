@@ -4,6 +4,7 @@ import { tileKey, tilesForBBox, type Tile } from '../src/engine/geo';
 import { blocksOf, OverpassClient, splitIntoTiles, TILE_ZOOM, TileStore, type FetchLike } from '../src/engine/osm';
 import { likedBy, loopBox, Planner, type Like, type RouteResult } from '../src/engine/planner';
 import type { KV } from '../src/engine/types';
+import { nextMorning } from '../src/engine/transit';
 import { loadArea } from './helpers';
 
 const A = 'https://a.example/api';
@@ -148,7 +149,7 @@ describe('a search', () => {
   const start = { lat: 54.6006, lon: -3.1347 };
 
   /** A planner whose map data is already cached, with flat ground and no timetable service. */
-  function offlinePlanner(onMapRequest: () => void) {
+  function offlinePlanner(onMapRequest: () => void, rides?: FetchLike) {
     const area = loadArea('keswick');
     const kv = memoryKV();
     const tiles = tilesForBBox(loopBox(start, 8000), TILE_ZOOM);
@@ -166,9 +167,11 @@ describe('a search', () => {
     return new Planner({
       tiles: new TileStore(kv, mapFetch, [A]),
       elevation: new Elevation(async () => ({ width: 256, height: 256, data: flat })),
-      fetchFn: async () => {
-        throw new Error('offline');
-      },
+      fetchFn:
+        rides ??
+        (async () => {
+          throw new Error('offline');
+        }),
     });
   }
 
@@ -191,6 +194,55 @@ describe('a search', () => {
     expect(res.routes.map((r) => r.id)).toEqual(early);
     expect(res.notes.join(' ')).toMatch(/Public transport information is unavailable/);
     expect(mapRequests).toBe(0);
+  });
+
+  it('goes by the morning\'s rides back when nothing runs at the time searched for', async () => {
+    const asked: string[] = [];
+    // A timetable service where nothing runs after eight at night, and whose timetables cannot be read.
+    const rides: FetchLike = async (url) => {
+      const u = new URL(url);
+      if (!u.pathname.endsWith('/one-to-all')) throw new Error('no timetable');
+      const time = u.searchParams.get('time')!;
+      asked.push(time);
+      const hour = new Date(time).getUTCHours();
+      const stop = (stopId: string, name: string, lat: number, lon: number) => ({ place: { stopId, name, lat, lon, modes: ['BUS'] }, duration: 15, k: 1 });
+      const all =
+        hour >= 20 || hour < 5
+          ? []
+          : [stop('s1', 'Ashness Gate', 54.567, -3.135), stop('s2', 'Grange', 54.547, -3.158), stop('s3', 'Threlkeld', 54.618, -3.052), stop('s4', 'Little Crosthwaite', 54.64, -3.175), stop('s5', 'Braithwaite', 54.604, -3.196)];
+      return new Response(JSON.stringify({ all }), { status: 200 });
+    };
+    const search = async (depart: string) => {
+      const planner = offlinePlanner(() => undefined, rides);
+      return planner.suggest({ start, target: { kind: 'distance', meters: 8000 }, loops: true, linear: true, paceKmh: 4.5, depart });
+    };
+    // Late on a winter evening: asked once for that night, then for nine the next morning.
+    const night = await search('2027-01-05T21:30:00Z');
+    expect(asked).toHaveLength(2);
+    expect(new Date(asked[1]).getTime()).toBeGreaterThan(Date.parse('2027-01-06T09:00:00Z'));
+    expect(new Date(asked[1]).getTime()).toBeLessThan(Date.parse('2027-01-06T13:00:00Z'));
+    const oneWay = night.routes.filter((r) => r.shape === 'linear');
+    expect(oneWay.length).toBeGreaterThan(0);
+    expect(oneWay.every((r) => r.planFor === '2027-01-06T09:00:00.000Z')).toBe(true);
+    expect(night.routes.filter((r) => r.shape !== 'linear').every((r) => r.planFor === undefined)).toBe(true);
+    expect(night.notes.join(' ')).toMatch(/one-way walks go by Wednesday morning's buses and trains/);
+    // In the daytime nothing of the kind is needed, or said.
+    asked.length = 0;
+    const day = await search('2027-01-05T10:00:00Z');
+    expect(asked).toHaveLength(1);
+    expect(day.routes.some((r) => r.shape === 'linear')).toBe(true);
+    expect(day.routes.every((r) => r.planFor === undefined)).toBe(true);
+    expect(day.notes.join(' ')).not.toMatch(/morning's buses/);
+  });
+
+  it('knows when the next morning is', () => {
+    const iso = (d: Date) => d.toISOString();
+    expect(iso(nextMorning(new Date('2027-01-05T21:30:00Z')))).toBe('2027-01-06T09:00:00.000Z');
+    // After midnight, the morning is the same day's.
+    expect(iso(nextMorning(new Date('2027-01-06T01:10:00Z')))).toBe('2027-01-06T09:00:00.000Z');
+    // In summer, nine in Britain is eight by the world's clock.
+    expect(iso(nextMorning(new Date('2027-06-05T20:00:00Z')))).toBe('2027-06-06T08:00:00.000Z');
+    expect(iso(nextMorning(new Date('2027-06-05T10:00:00Z')))).toBe('2027-06-06T08:00:00.000Z');
   });
 
   it('has nothing to hand over early when only circular walks are wanted', async () => {

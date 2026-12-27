@@ -26,7 +26,7 @@ import {
   type Highlight,
   type Shape,
 } from './suggest';
-import { dayTimetable, reachableStops, ukDayOf, type ReachableStop, type ServiceSummary, type TransitInfo } from './transit';
+import { dayTimetable, nextMorning, reachableStops, ukDayOf, type ReachableStop, type ServiceSummary, type TransitInfo } from './transit';
 import { whyWalk } from './why';
 import { isRefreshment, type Kind, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
@@ -139,6 +139,11 @@ export interface RouteResult {
   turns?: Turn[];
   /** Why a circular walk is suggested this way round, to finish the sentence "This way round so that …". */
   direction?: string;
+  /**
+   * For a one-way walk found by the next morning's timetable, nothing running back at the time
+   * searched for: when it is planned to set off instead (ISO).
+   */
+  planFor?: string;
   /** "Why this walk?": what it is for and how it differs from the others offered with it (see why.ts). */
   why?: string;
   repeated: number;
@@ -954,11 +959,23 @@ export class Planner {
     let linGraph = g;
     let stops: ReachableStop[] = [];
     let inBand: ReachableStop[] = [];
+    /** When the ride back is looked up for: when the walker sets off, unless nothing runs then. */
+    let rideFrom = depart;
     if (req.linear) {
       progress('Checking buses and trains…');
       const all = await stopsAsked;
       if (all) stops = all;
       else notes.push('Public transport information is unavailable right now, so only circular walks are shown.');
+      if (all && !all.length) {
+        // Nothing runs back at that hour: late in the evening, most likely, by someone looking for
+        // tomorrow's walk. One-way walks are still worth showing, by the morning's buses and trains.
+        const morning = nextMorning(depart);
+        const later = await reachableStops(req.start, new Date(morning.getTime() + walkMs + 30 * 60000), { fetchFn: this.fetchFn }).catch(() => null);
+        if (later?.length) {
+          stops = later;
+          rideFrom = morning;
+        }
+      }
       if (stops.length) {
         const plot = plotLinear(stops, D, bbox);
         inBand = plot.inBand;
@@ -991,11 +1008,12 @@ export class Planner {
 
     if (pickedLinear.length) {
       progress('Reading timetables…');
-      const day = ukDayOf(depart);
+      const day = ukDayOf(rideFrom);
       await Promise.all(
         pickedLinear.map(async (s) => {
           const stop = inBand[s.c.stop!];
           s.r.endStop = { name: stop.name, lat: stop.lat, lon: stop.lon };
+          if (rideFrom !== depart) s.r.planFor = rideFrom.toISOString();
           const endName = nearestPlace(linGraph.pois, stop, 1200)?.name ?? null;
           const samePlace = endName === startName;
           s.r.title = titleFor('linear', s.r.highlights, s.r, s.r.coords, startName, samePlace ? stop.name : (endName ?? stop.name));
@@ -1012,6 +1030,10 @@ export class Planner {
     if (pickedLinear.length && !usable.length)
       notes.push('One-way walks were found, but nothing runs back from them on that day.');
 
+    if (usable.length && rideFrom !== depart) {
+      const on = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long' }).format(rideFrom);
+      notes.push(`Nothing runs back at the time you would finish, so the one-way walks go by ${on} morning's buses and trains. Change "Setting off" to plan for another time.`);
+    }
     finish(usable);
     explain([...pickedLoops, ...usable]);
     if (wish !== 'none') {

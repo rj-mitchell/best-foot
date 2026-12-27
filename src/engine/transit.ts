@@ -341,6 +341,13 @@ export function ukDayOf(at: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(at);
 }
 
+/** The next time it is `hour` o'clock in the morning in Britain, after `at`. */
+export function nextMorning(at: Date, hour = 9): Date {
+  const today = new Date(ukDay(ukDayOf(at)).start.getTime() + hour * 3600000);
+  if (today.getTime() > at.getTime()) return today;
+  return new Date(ukDay(ukDayOf(new Date(at.getTime() + 24 * 3600000))).start.getTime() + hour * 3600000);
+}
+
 /**
  * All public transport journeys from one place to another on a given day
  * (05:00 to the end of service), summarised per service.

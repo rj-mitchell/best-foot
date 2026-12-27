@@ -339,7 +339,9 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
   const circuit = route.shape === 'loop' || route.shape === 'lollipop';
   const [turned, setTurned] = useState(false);
   // When the walker means to go, if not at the time the walk was found for.
-  const [when, setWhen] = useState<string | null>(null);
+  // A one-way walk found by tomorrow morning's timetable starts out planned for then.
+  const planned = route.planFor && Date.parse(route.planFor) > Date.now() ? route.planFor : null;
+  const [when, setWhen] = useState<string | null>(planned);
   const depart = when ?? usual;
   const [outInfo, setOutInfo] = useState<TransitInfo | null | undefined>(undefined);
   const [customInfo, setCustomInfo] = useState<TransitInfo | null | undefined>(undefined);
@@ -351,7 +353,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
   useEffect(() => {
     setRideFirst(false);
     setTurned(false);
-    setWhen(null);
+    setWhen(planned);
     setOutInfo(undefined);
     setCustomInfo(undefined);
   }, [route.id]);

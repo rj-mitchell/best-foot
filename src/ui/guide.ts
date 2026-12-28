@@ -84,7 +84,7 @@ export function writtenDirections(r: RouteResult): Step[] {
   steps.sort((a, b) => a.at - b.at);
   const first = r.turns[0]?.from;
   const closed = Math.hypot(r.start.lat - r.end.lat, r.start.lon - r.end.lon) < 0.0015;
-  return [{ at: 0, text: first ? `Set off along ${first}` : 'Set off' }, ...steps, { at: r.length, text: closed ? 'Arrive back where you started' : 'Arrive at the end of the walk' }];
+  return [{ at: 0, text: first ? `Set off along ${first}` : 'Set off' }, ...steps, { at: r.length, text: closed ? 'Arrive back where you started' : `Arrive at the end of the ${r.mode === 'run' ? 'run' : 'walk'}` }];
 }
 
 /** A time as it is said aloud: "5 minutes 40", "1 hour 2 minutes". */

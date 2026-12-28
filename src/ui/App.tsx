@@ -344,7 +344,7 @@ export function App() {
   /* ---------- walks from elsewhere: a shared link, a GPX file ---------- */
   const bringIn = (w: SharedWalk, what: string) => {
     setBringing(`Opening ${what}…`);
-    call('trace', { line: w.line, paceKmh: paceOf(settings), title: w.title || undefined, shape: w.shape, who: goingOf(settings) }, (m) => setBringing(m))
+    call('trace', { line: w.line, paceKmh: paceOf(settings), title: w.title || undefined, shape: w.shape, who: { ...goingOf(settings), ...(w.mode ? { mode: w.mode } : {}) } }, (m) => setBringing(m))
       .then((r) => {
         setBringing('');
         openSaved(r);
@@ -361,7 +361,7 @@ export function App() {
       if (!w) return;
       // The walk is in hand: leave a clean address behind, so a reload does not open it again.
       history.replaceState(null, '', location.pathname + location.search);
-      bringIn(w, 'the shared walk');
+      bringIn(w, w.mode === 'run' ? 'the shared run' : 'the shared walk');
     };
     open();
     window.addEventListener('hashchange', open);
@@ -381,7 +381,7 @@ export function App() {
 
   const share = (r: RouteResult) => {
     const url = shareLink(r, location.origin + location.pathname);
-    const text = `${r.title}: a ${fmtDist(r.length, settings.units)} walk`;
+    const text = `${r.title}: a ${fmtDist(r.length, settings.units)} ${r.mode === 'run' ? 'run' : 'walk'}`;
     const nav = navigator as Navigator & { share?: (d: { title: string; text: string; url: string }) => Promise<void> };
     if (nav.share) return void nav.share({ title: r.title, text, url }).catch(() => undefined);
     if (navigator.clipboard) return void navigator.clipboard.writeText(url).then(() => flash('Link copied: paste it into a message.'), () => flash('The link could not be copied.'));
@@ -407,7 +407,7 @@ export function App() {
     if (finished && keep) {
       const next = addDone(done, finish(finished.route, finished.track, keep.rating, keep.note));
       if (next) setDone(next);
-      flash(next ? 'Kept in the walks you have done.' : 'This device has no room to keep it.');
+      flash(next ? `Kept in the ${finished.route.mode === 'run' ? 'runs' : 'walks'} you have done.` : 'This device has no room to keep it.');
     }
     storeTrack(null);
     forgetLast();
@@ -431,10 +431,10 @@ export function App() {
       const left = removeSaved(saved, key);
       setSaved(left);
       void pruneMaps(left.map((s) => s.route.coords));
-      return flash('Removed from saved walks.');
+      return flash(`Removed from saved ${r.mode === 'run' ? 'runs' : 'walks'}.`);
     }
     const next = addSaved(saved, r);
-    if (!next) return flash('This device would not store the walk.');
+    if (!next) return flash('This device would not store it.');
     setSaved(next);
     if (!canKeepMaps() || !navigator.onLine) return flash(navigator.onLine ? 'Saved on this device.' : 'Saved. The map for it can be downloaded when you have a connection.');
     flash('Saved. Downloading the map so it works without signal…');
@@ -454,8 +454,8 @@ export function App() {
       if (announce)
         flash(
           got.have >= got.want
-            ? 'Saved with its map: this walk now works without signal.'
-            : 'Saved, but only part of the map came down. Open the walk again with a connection to finish it.',
+            ? `Saved with its map: this ${r.mode === 'run' ? 'run' : 'walk'} now works without signal.`
+            : 'Saved, but only part of the map came down. Open it again with a connection to finish it.',
         );
     } catch {
       setKept((k) => ({ ...k, [key]: { have: 0, want: 1 } }));
@@ -566,7 +566,7 @@ export function App() {
             <li><span class="lk lk-path" /> Other path</li>
             <li><span class="lk lk-track" /> Track</li>
             <li><span class="lk lk-named" /> Waymarked trail</li>
-            {settings.showAccess && <li><span class="lk lk-access" /> Open access land: walk anywhere on it</li>}
+            {settings.showAccess && <li><span class="lk lk-access" /> Open access land: go anywhere on it on foot</li>}
           </ul>
           <button class="btn btn-quiet" onClick={() => setLayersOpen(false)}>
             Done
@@ -680,7 +680,7 @@ export function App() {
                       onOpen={openSaved}
                       onChange={(id, patch) => setDone(updateDone(done, id, patch))}
                       onRemove={(id) => setDone(removeDone(done, id))}
-                      onTrack={(d) => d.track && download(`${d.title} as walked`, trackGpx(d.title, d.track, d.at))}
+                      onTrack={(d) => d.track && download(`${d.title} as ${d.run ? 'run' : 'walked'}`, trackGpx(d.title, d.track, d.at))}
                     />
                   )
                 }

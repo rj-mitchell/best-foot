@@ -78,6 +78,12 @@ export function fmtPace(secPerKm: number, units: Units): string {
 }
 
 /** The same four grades, as they read for a run (see gradeOf). */
+/** "walks", "runs" or "walks and runs": what a list holds, from what each thing in it is. */
+export function kinds(modes: (string | undefined)[]): string {
+  const runs = modes.filter((m) => m === 'run').length;
+  return runs === 0 ? 'walks' : runs === modes.length ? 'runs' : 'walks and runs';
+}
+
 export const GRADE_LABEL_RUN: Record<Grade, string> = {
   easy: 'Flat',
   moderate: 'Undulating',

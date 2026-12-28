@@ -37,6 +37,8 @@ export interface DoneWalk {
   /** One to five stars; 0 for not rated. */
   rating: number;
   note: string;
+  /** It was a run, not a walk. */
+  run?: boolean;
   /** The walk itself, so it can be opened again (kept for the most recent ones only). */
   route?: RouteResult;
   /** Where the walker went: flat lat/lon. */
@@ -148,6 +150,7 @@ export function finish(route: RouteResult, t: Track, rating: number, note: strin
     planned: Math.round(route.length),
     rating,
     note: note.trim().slice(0, 500),
+    ...(route.mode === 'run' ? { run: true } : {}),
     route: { ...route, id: `d${t.latest}`, coords: route.coords.map(round), transit: undefined },
     track: t.pts,
   };

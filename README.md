@@ -1,11 +1,11 @@
 # Best Foot
 
-A walking app for Britain and Ireland. (The repository, and the address it was
+A walking and running app for Britain and Ireland. (The repository, and the address it was
 first put up at, still carry its working name, Trails.)
 
 It shows footpaths and hiking trails on a map, plans
-routes along them, and suggests walks from wherever you are for the time or
-distance you have — including one-way walks with the bus or train back.
+routes along them, and suggests walks or runs from wherever you are for the
+time or distance you have — including one-way ones with the bus or train back.
 
 It is a web app that installs to a phone's home screen. There is no server:
 everything runs in the browser, on open data.

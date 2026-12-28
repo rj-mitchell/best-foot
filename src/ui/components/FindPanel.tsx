@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import type { LatLon } from '../../engine/geo';
 import type { HillWish, Like, RouteResult, StopWish } from '../../engine/planner';
-import { fmtClimb, fmtDist, fmtDuration, toLocalInput, type Units } from '../format';
+import { fmtClimb, fmtDist, fmtDuration, kinds, toLocalInput, type Units } from '../format';
 import type { Surface } from '../../engine/profile';
 import { PACES, RUN_DISTANCES, hoursOf, kmOf, runPaces, type Settings } from '../state';
 import type { SavedWalk } from '../saved';
@@ -348,12 +348,12 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
               <button class="saved-row" onClick={() => onOpenSaved(last)}>
                 <b>{last.title}</b>
                 <span class="muted small">
-                  {fmtDist(last.length, units)} · the walk you were last following
+                  {fmtDist(last.length, units)} · the {last.mode === 'run' ? 'run' : 'walk'} you were last following
                 </span>
               </button>
             </>
           )}
-          {saved.length > 0 && <h2 class="panel-title">Saved walks</h2>}
+          {saved.length > 0 && <h2 class="panel-title">Saved {kinds(saved.map((w) => w.route.mode))}</h2>}
           {saved.map((w) => (
             <button key={w.key} class="saved-row" onClick={() => onOpenSaved(w.route)}>
               <b>{w.route.title}</b>

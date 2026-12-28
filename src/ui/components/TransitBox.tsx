@@ -9,9 +9,11 @@ interface Props {
   /** "back" = ride home after the walk; "out" = ride out before walking back. */
   direction: 'back' | 'out';
   loading?: boolean;
+  /** It is a run that the ride goes with. */
+  run?: boolean;
 }
 
-function Service({ s, readyAt, direction, main, partial }: { s: ServiceSummary; readyAt: string; direction: 'back' | 'out'; main: boolean; partial: boolean }) {
+function Service({ s, readyAt, direction, main, partial, run }: { s: ServiceSummary; readyAt: string; direction: 'back' | 'out'; main: boolean; partial: boolean; run?: boolean }) {
   const ready = Date.parse(readyAt);
   const j = s.journeys;
   const walk = j[0].walkBefore;
@@ -47,7 +49,7 @@ function Service({ s, readyAt, direction, main, partial }: { s: ServiceSummary; 
       ) : missed ? (
         <div class="warn">
           The last one leaves at {fmtClock(last.firstRide)} — before you would {direction === 'back' ? 'finish' : 'set off'} (about{' '}
-          {fmtClock(readyAt)}). Start earlier or choose another walk.
+          {fmtClock(readyAt)}). Start earlier or choose another {run ? 'run' : 'walk'}.
         </div>
       ) : (
         <div class="service-times">
@@ -65,7 +67,7 @@ function Service({ s, readyAt, direction, main, partial }: { s: ServiceSummary; 
   );
 }
 
-export function TransitBox({ info, readyAt, direction, loading }: Props) {
+export function TransitBox({ info, readyAt, direction, loading, run }: Props) {
   if (loading) return <div class="transit"><div class="muted">Reading timetables…</div></div>;
   if (info === undefined) return null;
   if (info === null) {
@@ -85,7 +87,7 @@ export function TransitBox({ info, readyAt, direction, loading }: Props) {
   return (
     <div class="transit">
       {info.services.map((s, i) => (
-        <Service key={s.label + s.boardAt} s={s} readyAt={readyAt} direction={direction} main={i === 0} partial={!!info.partial} />
+        <Service key={s.label + s.boardAt} s={s} readyAt={readyAt} direction={direction} main={i === 0} partial={!!info.partial} run={run} />
       ))}
       <div class="fineprint">
         Timetable for {fmtDay(info.day)}, from{' '}

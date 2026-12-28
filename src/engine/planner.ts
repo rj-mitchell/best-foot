@@ -422,7 +422,7 @@ function titleFor(
     lon += coords[i + 1];
   }
   const dir = COMPASS[Math.round(bearing(coords[0], coords[1], lat / n, lon / n) / 45) % 8];
-  return `${kind[0].toUpperCase()}${kind.slice(1)} walk to the ${dir}${startName ? ` of ${startName}` : ''}`;
+  return `${kind[0].toUpperCase()}${kind.slice(1)} ${going.mode === 'run' ? 'run' : 'walk'} to the ${dir}${startName ? ` of ${startName}` : ''}`;
 }
 
 /** Keep the services a walker would actually use: drop roundabout and one-off ones when better exist. */
@@ -730,7 +730,7 @@ export class Planner {
             : why === 'goal' && goal?.name
               ? `${goal.name} comes in the second half`
               : why === 'roads'
-                ? 'the road walking is done early'
+                ? `the road ${going.mode === 'run' ? 'running' : 'walking'} is done early`
                 : why === 'stop' && stop?.name
                   ? `${stop.name} comes at a good point for a break`
                   : undefined;
@@ -1107,7 +1107,7 @@ export class Planner {
       const all = [...pickedLoops, ...usable];
       const withStop = all.filter((s) => s.r.refreshment && wants(wish, s.r.refreshment.kind)).length;
       if (all.length && !withStop)
-        notes.push(`No walk of this length passes ${STOP_NAME[wish]} partway round — these are the best walks without one.`);
+        notes.push(`No ${word} of this length passes ${STOP_NAME[wish]} partway round — these are the best ${word}s without one.`);
     }
     {
       // Say so when what was asked for is not to be had: better than leaving the walker to wonder whether it was heard.
@@ -1137,7 +1137,7 @@ export class Planner {
     const legs: Walk[] = [];
     for (let i = 1; i < snaps.length; i++) {
       const leg = shortestPath(g, snaps[i - 1]!.vertex, snaps[i]!.vertex);
-      if (!leg) throw new Error('No walkable route links those points.');
+      if (!leg) throw new Error('No route on foot links those points.');
       legs.push(leg);
     }
     return this.custom(g, joinWalks(...legs), paceKmh);
@@ -1150,10 +1150,10 @@ export class Planner {
   async trace(line: number[], paceKmh: number, title?: string, shape?: string, progress?: Progress, who?: Partial<Going>): Promise<RouteResult> {
     setGoing(who);
     const points = waypointsAlong(line);
-    if (points.some((p) => !inBritishIsles(p))) throw new Error('That walk is outside Britain and Ireland, which is all the app covers.');
+    if (points.some((p) => !inBritishIsles(p))) throw new Error('That route is outside Britain and Ireland, which is all the app covers.');
     const g = await this.graphFor(bboxOfPoints(points, 800), progress);
     const first = g.snap(points[0], 300);
-    if (!first) throw new Error('The start of that walk is not near any path on the map.');
+    if (!first) throw new Error('The start of that route is not near any path on the map.');
     const legs: Walk[] = [];
     let at = first.vertex;
     let from = 0;
@@ -1173,12 +1173,12 @@ export class Planner {
           continue;
         }
       }
-      if (!leg) throw new Error('The map has no path along part of that walk, so it cannot be followed here.');
+      if (!leg) throw new Error('The map has no path along part of that route, so it cannot be followed here.');
       legs.push(leg);
       at = s!.vertex;
       from = i;
     }
-    if (!legs.length || missed > points.length / 3) throw new Error('Too little of that walk is on paths the map knows.');
+    if (!legs.length || missed > points.length / 3) throw new Error('Too little of that route is on paths the map knows.');
     const r = await this.custom(g, joinWalks(...legs), paceKmh);
     if (title) r.title = title;
     const closed = fastDist(r.start.lat, r.start.lon, r.end.lat, r.end.lon) < 150;

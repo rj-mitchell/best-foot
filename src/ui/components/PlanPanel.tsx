@@ -27,7 +27,7 @@ export function PlanPanel({ waypoints, route, status, message, units, onUndo, on
         {n === 0
           ? 'Tap the map where you want to start, then tap again for each place you want to pass through. The route follows paths and trails between your points.'
           : n === 1
-            ? 'Now tap the next place you want to walk to.'
+            ? 'Now tap the next place you want to go to.'
             : 'Keep tapping to extend the route. Drag a numbered point to move it.'}
       </p>
       {status === 'loading' && (

@@ -184,7 +184,7 @@ export function outlook(all: Hour[], depart: number, minutes: number): Outlook |
   const warnings: string[] = [];
   if (hours.some((h) => h.sym.includes('thunder'))) warnings.push('Thunder is forecast: keep off high and open ground.');
   if (frozen === 'snow' && total >= 1) warnings.push('Snow is forecast: paths may be hidden, and the hills are a different undertaking under it.');
-  if (windiest >= 17.2) warnings.push('Gales: walking on exposed ground will be hard, and can be dangerous.');
+  if (windiest >= 17.2) warnings.push('Gales: exposed ground will be hard going, and can be dangerous.');
   else if (windiest >= 13.5) warnings.push('Strong winds: expect to be pushed about on ridges and open ground.');
   if (coldest <= -6) warnings.push(`It will feel like ${deg(coldest)}: take more layers than you think you need.`);
   if (total >= 10 && frozen !== 'snow') warnings.push('A lot of rain: expect paths under water and streams running high.');

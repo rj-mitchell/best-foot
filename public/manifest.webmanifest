@@ -1,7 +1,7 @@
 {
-  "name": "Best Foot — walks with a ride home",
+  "name": "Best Foot — walks and runs with a ride home",
   "short_name": "Best Foot",
-  "description": "Find and follow walking routes on paths and trails across Britain and Ireland, with buses and trains back to the start.",
+  "description": "Find and follow walks and runs on paths and trails across Britain and Ireland, with buses and trains back to the start.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

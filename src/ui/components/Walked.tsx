@@ -1,7 +1,9 @@
 import { useState } from 'preact/hooks';
 import type { RouteResult } from '../../engine/planner';
 import type { DoneWalk, Track } from '../done';
-import { fmtDist, fmtDuration, fmtPace, type Units } from '../format';
+import { fmtDist, fmtDuration, fmtPace, kinds, type Units } from '../format';
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** One to five stars, as buttons or (with no `onRate`) just to look at. */
 export function Stars({ value, onRate }: { value: number; onRate?: (n: number) => void }) {
@@ -51,15 +53,15 @@ export function FinishSheet({ route, track, units, onKeep, onDiscard, onResume }
         {run && track.walked > 300 && mins > 0.5 && <span> · {fmtPace((mins * 60) / (track.walked / 1000), units)}</span>}
         {!whole && <span class="muted"> · of {fmtDist(route.length, units)}</span>}
       </div>
-      <p class="hint">How was it? This is for your own record: it does not change which walks are suggested.</p>
+      <p class="hint">How was it? This is for your own record: it does not change what is suggested.</p>
       <Stars value={rating} onRate={setRating} />
       <textarea class="input walked-note" rows={2} maxLength={500} placeholder="A note for next time (optional)" value={note} onInput={(e) => setNote((e.target as HTMLTextAreaElement).value)} />
       <div class="actions">
         <button class="btn btn-primary" onClick={() => onKeep(rating, note)}>
-          Keep in my walks
+          Keep in my {run ? 'runs' : 'walks'}
         </button>
         <button class="btn" onClick={onResume}>
-          Carry on walking
+          Carry on {run ? 'running' : 'walking'}
         </button>
         <button class="btn" onClick={onDiscard}>
           Don't keep
@@ -86,13 +88,13 @@ export function DoneList({ done, units, onOpen, onChange, onRemove, onTrack }: L
   const shown = all ? done : done.slice(0, 5);
   return (
     <section class="saved walked-list">
-      <h2 class="panel-title">Walks you've done</h2>
+      <h2 class="panel-title">{cap(kinds(done.map((d) => (d.run ? 'run' : 'walk'))))} you've done</h2>
       {shown.map((d) => (
         <div key={d.id} class="walked-item">
           <button class="saved-row" onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>
             <b>{d.title}</b>
             <span class="muted small">
-              <Stars value={d.rating} /> {day(d.at)} · {fmtDist(d.walked, units)} in {fmtDuration(d.seconds / 60)}
+              <Stars value={d.rating} /> {day(d.at)} · {fmtDist(d.walked, units)} in {fmtDuration(d.seconds / 60, d.run)}
             </span>
           </button>
           {open === d.id && (
@@ -102,7 +104,7 @@ export function DoneList({ done, units, onOpen, onChange, onRemove, onTrack }: L
               <div class="actions">
                 {d.route && (
                   <button class="btn" onClick={() => onOpen(d.route!)}>
-                    Open the walk
+                    Open the {d.run ? 'run' : 'walk'}
                   </button>
                 )}
                 {d.track && d.track.length >= 4 && (
@@ -131,7 +133,7 @@ export function DoneList({ done, units, onOpen, onChange, onRemove, onTrack }: L
 export function DoneBefore({ d }: { d: DoneWalk }) {
   return (
     <div class="muted small walked-before">
-      You walked this on {day(d.at)} <Stars value={d.rating} />
+      You {d.run ? 'ran' : 'walked'} this on {day(d.at)} <Stars value={d.rating} />
       {d.note && <div class="walked-quote">“{d.note}”</div>}
     </div>
   );

@@ -18,6 +18,8 @@ export interface SharedWalk {
   shape: string;
   /** Flat lat/lon. */
   line: number[];
+  /** What it was shared as, where the link says. */
+  mode?: 'walk' | 'run';
 }
 
 /** Douglas–Peucker: the fewest of the line's points that keep it within `tol` metres. */
@@ -107,7 +109,9 @@ export function unpackLine(text: string): number[] | null {
 
 /** The address that opens this walk in the app. */
 export function shareLink(r: RouteResult, base: string): string {
+  // (The line goes under `walk` whatever it is, so that links made before there were runs still open.)
   const q = new URLSearchParams({ walk: packLine(simplify(r.coords)), n: r.title.slice(0, 80), s: r.shape });
+  if (r.mode === 'run') q.set('m', 'run');
   return `${base.replace(/#.*$/, '')}#${q.toString()}`;
 }
 
@@ -117,7 +121,8 @@ export function readShareLink(hash: string): SharedWalk | null {
   const packed = q.get('walk');
   if (!packed) return null;
   const line = unpackLine(packed);
-  return line ? { line, title: (q.get('n') ?? '').slice(0, 80) || 'Shared walk', shape: q.get('s') ?? 'custom' } : null;
+  const run = q.get('m') === 'run';
+  return line ? { line, title: (q.get('n') ?? '').slice(0, 80) || (run ? 'Shared run' : 'Shared walk'), shape: q.get('s') ?? 'custom', mode: run ? 'run' : 'walk' } : null;
 }
 
 /** The line and name in a GPX file: its track if it has one, otherwise its route. */

@@ -10,9 +10,10 @@ import { generateLoops, lapsOf, scoreTerms } from '../src/engine/suggest';
 import type { Turn } from '../src/engine/turns';
 import type { OsmWay } from '../src/engine/types';
 import { rideAdvice, whyWalk } from '../src/engine/why';
-import { fmtDuration, fmtPace } from '../src/ui/format';
+import { fmtDuration, fmtPace, kinds } from '../src/ui/format';
 import { cuesOf, toGpx, toTcx } from '../src/ui/gpx';
-import { Guide, spokenTime } from '../src/ui/guide';
+import { Guide, spokenTime, writtenDirections } from '../src/ui/guide';
+import { readShareLink, shareLink } from '../src/ui/share';
 import { runPaces } from '../src/ui/state';
 import { loadGraph } from './helpers';
 
@@ -391,5 +392,31 @@ describe('why this run', () => {
     expect(advice?.rideFirst).toBe(true);
     expect(advice?.text).toContain('run back at your own pace');
     expect(advice?.text).not.toMatch(/walk/i);
+  });
+});
+
+describe('wording that follows what the route is', () => {
+  const route = (mode?: 'walk' | 'run') =>
+    ({ title: 'Round the lake', shape: 'loop', mode, length: 5000, coords: [53.8, -1.5, 53.801, -1.5, 53.802, -1.501, 53.803, -1.5], start: { lat: 53.8, lon: -1.5 }, end: { lat: 53.9, lon: -1.5 }, turns: [], highlights: [] }) as unknown as RouteResult;
+
+  it('says in a shared link that it is a run, and reads old links as walks', () => {
+    const run = readShareLink(new URL(shareLink(route('run'), 'https://example.org/')).hash);
+    expect(run?.mode).toBe('run');
+    const walk = readShareLink(new URL(shareLink(route('walk'), 'https://example.org/')).hash);
+    expect(walk?.mode).toBe('walk');
+    expect(shareLink(route('walk'), 'https://example.org/')).not.toContain('m=');
+    const untitled = new URL(shareLink(route('run'), 'https://example.org/')).hash.replace(/n=[^&]*/, 'n=');
+    expect(readShareLink(untitled)?.title).toBe('Shared run');
+  });
+
+  it('names a list by what is in it', () => {
+    expect(kinds([undefined, 'walk'])).toBe('walks');
+    expect(kinds(['run', 'run'])).toBe('runs');
+    expect(kinds(['run', undefined])).toBe('walks and runs');
+  });
+
+  it('ends the written directions at the end of the run', () => {
+    expect(writtenDirections(route('run')).at(-1)?.text).toBe('Arrive at the end of the run');
+    expect(writtenDirections(route()).at(-1)?.text).toBe('Arrive at the end of the walk');
   });
 });

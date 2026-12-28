@@ -507,7 +507,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
           GPX
         </button>
         {circuit && (
-          <button class="btn btn-turn" onClick={() => setTurned(!turned)} aria-pressed={turned} title="Walk it the other way round">
+          <button class="btn btn-turn" onClick={() => setTurned(!turned)} aria-pressed={turned} title={run ? 'Run it the other way round' : 'Walk it the other way round'}>
             ⇄ Reverse
           </button>
         )}
@@ -529,7 +529,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
             '✓ Map and route kept on this device: works without signal.'
           ) : (
             <>
-              The map for this walk isn’t {kept.have > 0 ? 'all ' : ''}on this device yet.{' '}
+              The map for this {run ? 'run' : 'walk'} isn’t {kept.have > 0 ? 'all ' : ''}on this device yet.{' '}
               <button class="along-more" onClick={() => onKeepMap(route)}>
                 Download it
               </button>
@@ -541,7 +541,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
       {light?.afterDark && (
         <div class="warn">
           Setting off at {fmtClock(depart)} you would finish about {fmtClock(finish)} — after sunset ({fmtClock(light.sunset)}). Start
-          earlier, pick a shorter walk, or take a torch.
+          earlier, pick a shorter {run ? 'run' : 'walk'}, or take a torch.
         </div>
       )}
       {light?.tight && (
@@ -559,7 +559,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
       {oneWay && (
         <section>
           <h3>Getting {rideFirst ? 'there' : 'back'}</h3>
-          <div class="segmented" role="group" aria-label="Order of walk and ride">
+          <div class="segmented" role="group" aria-label={run ? 'Order of run and ride' : 'Order of walk and ride'}>
             <button class={!rideFirst ? 'on' : ''} onClick={() => chooseRideFirst(false)} aria-pressed={!rideFirst}>
               {run ? 'Run' : 'Walk'} first
             </button>
@@ -571,9 +571,9 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
             {rideFirst ? `Take the ride out, then ${run ? 'run' : 'walk'} back to where you started.` : `${run ? 'Run' : 'Walk'} out, then take the ride back to where you started.`}
           </div>
           {rideFirst ? (
-            <TransitBox info={outInfo} loading={loading} readyAt={depart} direction="out" />
+            <TransitBox info={outInfo} loading={loading} readyAt={depart} direction="out" run={run} />
           ) : (
-            <TransitBox info={needsBack ? customInfo : route.transit} loading={needsBack && loading} readyAt={finish} direction="back" />
+            <TransitBox info={needsBack ? customInfo : route.transit} loading={needsBack && loading} readyAt={finish} direction="back" run={run} />
           )}
         </section>
       )}
@@ -586,7 +586,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
               Find a bus or train back to the start
             </button>
           ) : (
-            <TransitBox info={customInfo} loading={loading} readyAt={finish} direction="back" />
+            <TransitBox info={customInfo} loading={loading} readyAt={finish} direction="back" run={run} />
           )}
         </section>
       )}
@@ -618,7 +618,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
         </ul>
         {inScotland(shown.start) && (
           <div class="muted small">
-            In Scotland you may walk on most land, path or no path, as long as you do it responsibly (the{' '}
+            In Scotland you may go on foot over most land, path or no path, as long as you do it responsibly (the{' '}
             <a href="https://www.outdooraccess-scotland.scot" target="_blank" rel="noopener noreferrer">
               Scottish Outdoor Access Code
             </a>

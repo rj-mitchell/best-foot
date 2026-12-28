@@ -51,7 +51,7 @@ export function InstallHint() {
       <div>
         <b>Keep it on your home screen</b>
         <div class="muted small">
-          {offer ? 'Opens full screen like any other app, and saved walks work without signal.' : 'In Safari, tap the Share button, then "Add to Home Screen".'}
+          {offer ? 'Opens full screen like any other app, and saved walks and runs work without signal.' : 'In Safari, tap the Share button, then "Add to Home Screen".'}
         </div>
       </div>
       {offer && (

@@ -18,7 +18,7 @@ const target = targetArg.endsWith('min')
   : ({ kind: 'distance', meters: parseFloat(targetArg) * 1000 } as const);
 
 const planner = new Planner({
-  tiles: new TileStore(new FileKV('test/.cache'), nodeFetch, OVERPASS_ENDPOINTS.slice(1)),
+  tiles: new TileStore(new FileKV('test/.cache'), nodeFetch, OVERPASS_ENDPOINTS),
   elevation: new Elevation(pngLoader),
   fetchFn: nodeFetch,
 });

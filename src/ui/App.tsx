@@ -5,6 +5,7 @@ import { call } from './api';
 import { FindPanel, type FindState } from './components/FindPanel';
 import { FollowBar } from './components/FollowBar';
 import { InstallHint } from './components/InstallHint';
+import { Notices, markNoticeSeen, noticeSeen, type NoticePage } from './components/Notices';
 import { PlanPanel } from './components/PlanPanel';
 import { RouteDetail } from './components/RouteDetail';
 import { DoneList, FinishSheet } from './components/Walked';
@@ -54,6 +55,8 @@ export function App() {
   const [layersOpen, setLayersOpen] = useState(false);
   const [trailNote, setTrailNote] = useState('');
   const [toast, setToast] = useState('');
+  /** The safety, privacy and terms pages: the first is put up once before the app is first used. */
+  const [notice, setNotice] = useState<{ page: NoticePage; first?: boolean } | null>(() => (noticeSeen() ? null : { page: 'safety', first: true }));
   const [saved, setSaved] = useState<SavedWalk[]>(loadSaved);
   const [last, setLast] = useState<RouteResult | null>(loadLast);
   /** Walks that have been walked, and one just stopped that is waiting to be kept or not. */
@@ -576,6 +579,18 @@ export function App() {
 
       {trailNote && !following && sheet !== 'full' && <div key="note" class="map-note">{trailNote}</div>}
       {toast && <div key="toast" class="toast" role="alert">{toast}</div>}
+      {notice && (
+        <Notices
+          key="notice"
+          page={notice.page}
+          first={notice.first}
+          onPage={(page) => setNotice({ ...notice, page })}
+          onClose={() => {
+            if (notice.first) markNoticeSeen();
+            setNotice(null);
+          }}
+        />
+      )}
 
       {following && (
         <FollowBar
@@ -631,6 +646,7 @@ export function App() {
             ) : inDetail ? (
               <RouteDetail
                 key="detail"
+                onSafety={() => setNotice({ page: 'safety' })}
                 route={detailRoute!}
                 colour={colourOf(detailRoute!.id)}
                 units={units}
@@ -711,6 +727,17 @@ export function App() {
             {!inDetail && !finished && <InstallHint key="install" />}
             {!inDetail && !finished && (
               <footer class="about">
+                <div class="about-links">
+                  <button class="linkish" onClick={() => setNotice({ page: 'safety' })}>
+                    Before you set out
+                  </button>
+                  <button class="linkish" onClick={() => setNotice({ page: 'privacy' })}>
+                    Privacy
+                  </button>
+                  <button class="linkish" onClick={() => setNotice({ page: 'terms' })}>
+                    Terms and credits
+                  </button>
+                </div>
                 Paths from{' '}
                 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">
                   OpenStreetMap

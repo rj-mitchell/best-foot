@@ -375,6 +375,9 @@ export function rescore(c: Candidate, target: number): void {
 }
 
 /** A walk made some other way (a planned route, a well-known walk), rated as a suggestion would be. */
+/** More metres than this under the tide's reach, and a walk is not offered (a few are let by: shapes on the map overlap a little). */
+export const TIDE_LIMIT = 30;
+
 export function rateWalk(g: Graph, walk: Walk, target: number, shape?: Shape): Candidate | null {
   return finish(g, walk, target, shape);
 }
@@ -391,6 +394,8 @@ function finish(
   const walk = keepSpurs || forced === 'out-and-back' || forced === 'linear' ? raw : stripSpurs(raw);
   if (walk.edges.length < 2) return null;
   const stats = walkStats(g, walk);
+  // Nothing is suggested that crosses ground the tide covers: whether it can be crossed depends on the hour.
+  if (stats.tidal > TIDE_LIMIT) return null;
   const frac = stats.repeated / stats.length;
   const shape: Shape = forced ?? (frac < 0.12 ? 'loop' : frac < 0.6 ? 'lollipop' : 'out-and-back');
   const coords = walkCoords(g, walk);

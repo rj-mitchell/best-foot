@@ -146,6 +146,18 @@ everything runs in the browser, on open data.
 - **Lit streets.** For going out after dark: keeps to streets and paths the
   map records as lit, and where it says nothing (which is most places) to
   streets among houses over paths across fields.
+- **Warnings the line on the map does not give.** A route that crosses sand
+  or mud the tide covers, or a causeway mapped as tidal, says so and how far,
+  with a link to tide times; the app never suggests one itself, and a route
+  you plan goes that way only if there is no other. A route across a military
+  firing range says to check the firing times. One that goes above 600 m
+  between November and April says what winter on high ground asks for.
+- **Told once, and always to hand.** Before first use the app says plainly
+  what its routes are (worked out by computer, checked by nobody) and what to
+  carry and check. That notice, a privacy note (what stays on the device, and
+  which outside services see what) and the terms and credits are at the foot
+  of the search panel. The privacy page has a button that deletes everything
+  the app has kept on the device.
 
 Time estimates use your chosen pace plus Naismith's rule (an extra minute for
 every 10 m of climb), so a time target gives shorter routes in the hills. The
@@ -438,7 +450,32 @@ used for, so they are worth reading before publishing it widely.
 | Trail overlay when zoomed out | [Waymarked Trails](https://hiking.waymarkedtrails.org) | CC-BY-SA. |
 | Heights | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS | Mapzen/Tilezen; includes Ordnance Survey and Environment Agency data for the UK. |
 
-Attribution for whichever layers are showing is displayed on the map.
+Attribution for whichever layers are showing is displayed on the map: open
+for the first five seconds, then folded behind its "i" (OpenStreetMap's
+guidelines ask that the credit can be read without having to ask for it). The
+full list, in each source's own required words, is under "Terms and credits"
+in the app.
+
+The ready-made tiles are a database derived from OpenStreetMap, so they are
+offered under the same Open Database Licence: `tiles/manifest.json` and
+`tiles/LICENCE.txt` say so, and anyone may download them.
+
+What these terms ask of whoever publishes the app, beyond what the code does:
+
+- **Transitous and Waymarked Trails are for open-source, non-commercial
+  projects.** Publish the source under an open licence, carry no adverts or
+  affiliate links, and put a contact address on the site. Transitous asks to
+  be told (on its Matrix channel) before use passes roughly 720 journey
+  requests a day.
+- **MET Norway** wants low-volume sites only to call it straight from the
+  browser; with real traffic it asks for a caching proxy, which this app,
+  having no server, does not have. Its terms are to be read and accepted by a
+  person.
+- **The public Overpass servers** are a last resort only (when the app's own
+  tiles cannot be had), and the main one, overpass-api.de, is not used at all:
+  its keepers ask that public apps do not lean on it.
+- **None of them promises to be there.** Each failure is reported in the app
+  and the rest carries on.
 
 ## Limitations
 
@@ -460,9 +497,13 @@ Attribution for whichever layers are showing is displayed on the map.
 - **Access land is England's only, and only drawn.** Wales publishes its own
   map, which is not read. Walks are still routed along mapped paths: the app
   does not send you across open country where no path is recorded.
-- **Stiles, gates and cattle are not known about.** The map records too few
-  stiles to promise a walk without them, so "Dog with me" changes only where
-  the app suggests stopping.
+- **Stiles and gates are only as complete as the map**, and cattle are not on
+  it at all.
+- **Tides and ranges are only as complete as the map too.** A path over sands
+  that nobody has mapped as tidal, or below the high-water mark with no flats
+  drawn, gets no warning; nor does the app know the day's tide or firing
+  times, only where to look them up. Cliff edges, rivers in spate, snow and
+  ice are not known about.
 - **The forecast is a forecast**, for the start of the walk (and the highest
   point of a high one), from MET Norway. It has no gust speeds or chance of
   rain for these islands, and beyond about two and a half days it is in

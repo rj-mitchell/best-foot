@@ -312,7 +312,31 @@ for (const [n, name] of buckets.entries()) {
 for (const x in present) present[x].sort((a, b) => a - b);
 writeFileSync(
   join(outDir, 'manifest.json'),
-  JSON.stringify({ version: TILE_VERSION, zoom: TILE_ZOOM, built, data: dataDate ?? null, count: tileCount, tiles: present }),
+  JSON.stringify({
+    version: TILE_VERSION,
+    zoom: TILE_ZOOM,
+    built,
+    data: dataDate ?? null,
+    count: tileCount,
+    // These files are a database derived from OpenStreetMap, and are offered on its terms.
+    licence: 'https://opendatacommons.org/licenses/odbl/1-0/',
+    attribution: 'Contains information from OpenStreetMap (https://www.openstreetmap.org/copyright), which is made available here under the Open Database License (ODbL).',
+    files: '{zoom}/{x}/{y}.json.gz beside this file, for each x and y listed under "tiles"',
+    tiles: present,
+  }),
+);
+writeFileSync(
+  join(outDir, 'LICENCE.txt'),
+  [
+    'The files in this folder contain information from OpenStreetMap (https://www.openstreetmap.org/copyright),',
+    'which is made available here under the Open Database License (ODbL): https://opendatacommons.org/licenses/odbl/1-0/',
+    '',
+    '(c) OpenStreetMap contributors.',
+    '',
+    'They are OpenStreetMap\'s ways, places and waymarked routes for Britain and Ireland, cut into squares and reduced to',
+    'what a walking app needs. manifest.json lists the squares; each is at {zoom}/{x}/{y}.json.gz beside it.',
+    '',
+  ].join('\n'),
 );
 rmSync(tmp, { recursive: true, force: true });
 say(`done: ${tileCount} tiles, ${(bytes / 1e6).toFixed(0)} MB in all, largest ${biggest.key} at ${(biggest.bytes / 1e6).toFixed(2)} MB`);

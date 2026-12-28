@@ -1,3 +1,4 @@
+import { cautionsOf } from '../cautions';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { inScotland, type LatLon } from '../../engine/geo';
 import { openAt } from '../../engine/hours';
@@ -31,6 +32,8 @@ interface Props {
   paceKmh: number;
   /** ISO time the walker sets off. */
   depart: string;
+  /** Open the safety notice. */
+  onSafety: () => void;
   backLabel: string;
   onBack: () => void;
   onFollow: (route: RouteResult) => void;
@@ -341,7 +344,7 @@ export function sceneryLine(route: RouteResult, units: Units, min = 0.06): strin
   return lines;
 }
 
-export function RouteDetail({ route, colour, units, paceKmh, depart: usual, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave, kept, onKeepMap, onShare, done }: Props) {
+export function RouteDetail({ route, colour, units, paceKmh, depart: usual, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave, kept, onKeepMap, onShare, done, onSafety }: Props) {
   const oneWay = route.shape === 'linear';
   const custom = route.shape === 'custom';
   const customOneWay = custom && Math.hypot(route.start.lat - route.end.lat, route.start.lon - route.end.lon) > 0.002;
@@ -461,6 +464,23 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
           </div>
         )}
       </div>
+
+      {cautionsOf(shown, new Date(depart), units).map((c) => (
+        <div key={c.key} class="warn caution">
+          <b>
+            <span aria-hidden="true">{c.icon}</span> {c.short}.
+          </b>{' '}
+          {c.text}
+          {c.link && (
+            <>
+              {' '}
+              <a href={c.link.href} target="_blank" rel="noopener noreferrer">
+                {c.link.label}
+              </a>
+            </>
+          )}
+        </div>
+      ))}
 
       {route.why && (
         <div class="why">
@@ -745,8 +765,11 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
       )}
 
       <div class="fineprint">
-        Route drawn from OpenStreetMap data, which can be wrong or out of date. Follow signs and local closures, and carry a proper
-        map in the hills.
+        Worked out by computer from OpenStreetMap, which can be wrong or out of date, and not checked on the ground. Follow signs and
+        local closures, and carry a proper map in the hills.{' '}
+        <button class="linkish" onClick={onSafety}>
+          Before you set out
+        </button>
       </div>
     </div>
   );

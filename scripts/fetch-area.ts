@@ -12,7 +12,7 @@ if (!out || [south, west, north, east].some((n) => !isFinite(n))) {
   console.error('usage: fetch-area.ts <south> <west> <north> <east> <out.json.gz>');
   process.exit(1);
 }
-const endpoints = OVERPASS_ENDPOINTS.filter((e) => !process.env.SKIP_MAIN || !e.includes('overpass-api.de'));
+const endpoints = OVERPASS_ENDPOINTS;
 const t0 = Date.now();
 const json = await overpass(buildQuery({ south, west, north, east }), fetch, endpoints);
 const area = parseOverpass(json);

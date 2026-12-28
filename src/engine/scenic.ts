@@ -27,7 +27,16 @@ export const GRIM = 16;
 /** Right beside a motorway or dual carriageway: worse again. Only ever set along with GRIM. */
 export const LOUD = 32;
 
-export type ScenicClass = 'water' | 'coast' | 'wood' | 'open' | 'grim';
+/**
+ * Ground to be warned about, kept apart from the scenery (`OsmWay.risk`, a digit a point like `scenic`):
+ * sand and mud the tide covers, and military firing ranges.
+ */
+export const TIDAL = 1;
+export const RANGE = 2;
+/** Where the two sit while a point's flags are being worked out, above the six scenery bits. */
+const RISK_SHIFT = 6;
+
+export type ScenicClass = 'water' | 'coast' | 'wood' | 'open' | 'grim' | 'tidal' | 'range';
 
 export interface ScenicFeature {
   cls: ScenicClass;
@@ -50,6 +59,10 @@ export interface ScenicFeature {
  */
 export function scenicClass(t: Record<string, string>): { cls: ScenicClass; area: boolean; reach?: number; loud?: number } | null {
   if (t.natural === 'coastline') return { cls: 'coast', area: false };
+  // Sand and mud flats that the tide covers. (A beach is not one of these: its top is dry.)
+  if (t.wetland === 'tidalflat' || (t.tidal === 'yes' && /^(mud|sand|shoal|wetland)$/.test(t.natural ?? ''))) return { cls: 'tidal', area: true };
+  // Where the forces fire live rounds: open to walk across on some days and shut on others.
+  if (/^(danger_area|range)$/.test(t.military ?? '')) return { cls: 'range', area: true };
   // A beach is as often on a lake as on the sea, and the sea's has the coastline along it anyway.
   if (t.natural === 'beach') return { cls: 'water', area: true };
   if (t.waterway === 'river' || t.waterway === 'canal') {
@@ -109,7 +122,7 @@ const REACH_LINE = 45; // rivers and canals are drawn down their middle
 const REACH_SHORE = 70;
 const REACH_COAST = 200; // a cliff-top path is on the coast, though the tideline is well below it
 /** Areas smaller than this across (m) are garden ponds and roadside copses. */
-const MIN_SPAN: Record<ScenicClass, number> = { water: 120, coast: 60, wood: 180, open: 180, grim: 50 };
+const MIN_SPAN: Record<ScenicClass, number> = { water: 120, coast: 60, wood: 180, open: 180, grim: 50, tidal: 80, range: 100 };
 
 const CELL_LAT = 0.0012; // about 130 m: more than any reach but a motorway's
 const CELL_LON = 0.002;
@@ -218,7 +231,8 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
       const hi = Math.max(0, Math.min(n - 1, Math.floor((Math.max(seg[i], seg[i + 2]) - south) / h)));
       for (let b = lo; b <= hi; b++) bands[b].push(i);
     }
-    const shape: Shape = { bit: f.cls === 'wood' ? WOOD : f.cls === 'grim' ? GRIM : OPEN, south, west, north, east, seg, bands };
+    const bit = f.cls === 'wood' ? WOOD : f.cls === 'grim' ? GRIM : f.cls === 'tidal' ? TIDAL << RISK_SHIFT : f.cls === 'range' ? RANGE << RISK_SHIFT : OPEN;
+    const shape: Shape = { bit, south, west, north, east, seg, bands };
     shapes.push(shape);
     for (let a = Math.floor(south / COARSE); a <= Math.floor(north / COARSE); a++)
       for (let b = Math.floor(west / COARSE); b <= Math.floor(east / COARSE); b++) {
@@ -234,6 +248,7 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
     const c = w.coords;
     const n = c.length / 2;
     let any = false;
+    let risky = false;
     const flags = new Uint8Array(n);
     /** How many points of this way lie beside each named water. */
     let tally: Map<number, number> | null = null;
@@ -272,14 +287,20 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
           if (f & s.bit) continue;
           if (inside(s, lat, lon)) f |= s.bit;
         }
-      if (f) any = true;
+      if (f & 63) any = true;
+      if (f >> RISK_SHIFT) risky = true;
       flags[i] = f;
     }
     if (any) {
       let s = '';
-      for (let i = 0; i < n; i++) s += DIGITS[flags[i]];
+      for (let i = 0; i < n; i++) s += DIGITS[flags[i] & 63];
       w.scenic = s;
     } else delete w.scenic;
+    if (risky) {
+      let s = '';
+      for (let i = 0; i < n; i++) s += DIGITS[flags[i] >> RISK_SHIFT];
+      w.risk = s;
+    } else delete w.risk;
     let top = -1;
     if (tally) for (const [ni, count] of tally) if (count >= 2 && (top < 0 || count > tally.get(top)!)) top = ni;
     if (top >= 0) w.beside = names[top];
@@ -305,6 +326,25 @@ export function scenicAppeal(flags: number): number {
   // A canal through an industrial estate is still a canal, but less of one.
   // …and a wood beside a motorway is hardly a wood at all.
   return flags & LOUD ? nice / 4 : flags & GRIM ? nice / 2 : nice;
+}
+
+/** Metres of points i0…i1 of a way on ground the tide covers, and on a firing range. */
+export function riskAlong(coords: number[], risk: string | undefined, i0: number, i1: number): { tidal: number; range: number } {
+  const out = { tidal: 0, range: 0 };
+  if (!risk) return out;
+  let prev = scenicFlags(risk, i0);
+  for (let i = i0; i < i1; i++) {
+    const next = scenicFlags(risk, i + 1);
+    if (prev | next) {
+      const half = fastDist(coords[2 * i], coords[2 * i + 1], coords[2 * i + 2], coords[2 * i + 3]) / 2;
+      for (const f of [prev, next]) {
+        if (f & TIDAL) out.tidal += half;
+        if (f & RANGE) out.range += half;
+      }
+    }
+    prev = next;
+  }
+  return out;
 }
 
 export interface ScenicLengths {

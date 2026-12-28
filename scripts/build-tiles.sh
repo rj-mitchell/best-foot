@@ -46,10 +46,20 @@ filters=(
   wr/man_made=wastewater_plant,works
   wr/power=plant,substation
   wr/leisure=nature_reserve,park
+  # Ground to warn about: sand and mud the tide covers, and firing ranges.
+  wr/wetland=tidalflat
+  wr/tidal=yes
+  wr/military=danger_area,range
 )
 
 parts=()
 for region in $regions; do
+  # (A run that stopped part way can be taken up again in the same work folder, if the filters have not changed since.)
+  if [ -s "$work/$region.filtered.osm.pbf" ]; then
+    echo "== $region: already here"
+    parts+=("$work/$region.filtered.osm.pbf")
+    continue
+  fi
   echo "== $region: downloading"
   curl -fsSL --retry 5 -A "trails-tile-builder" -o "$work/$region.osm.pbf" "$base/$region-latest.osm.pbf"
   echo "== $region: keeping paths and places"
@@ -58,21 +68,38 @@ for region in $regions; do
   parts+=("$work/$region.filtered.osm.pbf")
 done
 
-# The Isle of Man is in neither extract, and small enough to ask an Overpass server for whole.
+# The Isle of Man is in neither extract. Geofabrik cuts one of its own; failing that it is small
+# enough to ask an Overpass server for whole, and those are tried a few times round, being often busy.
 echo "== isle of man: downloading"
 iom='[out:xml][timeout:180][maxsize:1073741824];(node(54.03,-4.86,54.43,-4.28);way(bn);node(w);rel(bw);rel(bn););out body;'
 got=
-for host in overpass.openstreetmap.fr overpass.private.coffee overpass-api.de; do
-  if curl -fsS -m 300 -A "trails-tile-builder" --data-urlencode "data=$iom" -o "$work/iom.osm" "https://$host/api/interpreter" \
-    && tail -c 100 "$work/iom.osm" | grep -q '</osm>'; then
-    got=yes
-    break
-  fi
-done
+if [ -s "$work/iom.filtered.osm.pbf" ]; then
+  got=kept
+elif curl -fsSL --retry 2 -m 300 -A "trails-tile-builder" -o "$work/iom.osm.pbf" "${OSM_IOM:-https://download.geofabrik.de/europe/isle-of-man-latest.osm.pbf}" \
+  && osmium fileinfo "$work/iom.osm.pbf" > /dev/null 2>&1; then
+  got=extract
+else
+  for round in 1 2 3 4; do
+    for host in overpass.private.coffee overpass.openstreetmap.fr overpass-api.de; do
+      if curl -fsS -m 300 -A "trails-tile-builder" --data-urlencode "data=$iom" -o "$work/iom.osm" "https://$host/api/interpreter" \
+        && tail -c 100 "$work/iom.osm" | grep -q '</osm>'; then
+        got=overpass
+        break 2
+      fi
+    done
+    echo "   no server would answer (round $round): waiting before asking again"
+    sleep $((round * 45))
+  done
+fi
 [ -n "$got" ] || { echo "Could not download the Isle of Man: stopping rather than build a set without it." >&2; exit 1; }
-osmium sort "$work/iom.osm" -o "$work/iom.osm.pbf" --overwrite
-osmium tags-filter "$work/iom.osm.pbf" "${filters[@]}" -o "$work/iom.filtered.osm.pbf" --overwrite
-rm "$work/iom.osm" "$work/iom.osm.pbf"
+if [ "$got" = overpass ]; then
+  osmium sort "$work/iom.osm" -o "$work/iom.osm.pbf" --overwrite
+  rm "$work/iom.osm"
+fi
+if [ "$got" != kept ]; then
+  osmium tags-filter "$work/iom.osm.pbf" "${filters[@]}" -o "$work/iom.filtered.osm.pbf" --overwrite
+  rm "$work/iom.osm.pbf"
+fi
 parts+=("$work/iom.filtered.osm.pbf")
 
 echo "== joining regions and attaching positions to ways"

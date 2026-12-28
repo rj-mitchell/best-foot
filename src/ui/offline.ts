@@ -17,6 +17,8 @@ export const MAP_STYLE = `${HOST}/styles/liberty`;
 const keyOf = (z: number, x: number, y: number) => `${HOST}/planet/kept/${z}/${x}/${y}.pbf`;
 
 /** Deepest tiles the map has; closer views are drawn from these. */
+/** The most map squares fetched for one route (they are listed from the widest view inwards, so the detail of a very long route's far end is what goes). */
+const MAX_TILES = 3000;
 const MAX_ZOOM = 14;
 const MIN_ZOOM = 5;
 /** How far (m) either side of the walk the detailed map is kept. */
@@ -124,7 +126,9 @@ export async function keepMap(coords: number[], progress?: (done: number, total:
       progress?.(++done, tiles.size);
     }
   };
-  await Promise.all(Array.from({ length: 6 }, work));
+  // (Four at a time, and no more than a few thousand for one route: what the map's provider asks of offline downloads.)
+  if (todo.length > MAX_TILES) todo.length = MAX_TILES;
+  await Promise.all(Array.from({ length: 4 }, work));
   return { have, want: tiles.size };
 }
 

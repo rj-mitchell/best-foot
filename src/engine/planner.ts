@@ -167,6 +167,10 @@ export interface RouteResult {
   gates?: number;
   /** Metres recorded as lit, on a route planned to keep to lighting. */
   lit?: number;
+  /** Metres that the tide covers (a causeway, a way over sand or mud flats): passable only at the right state of the tide. */
+  tidal?: number;
+  /** Metres across a military firing range or danger area: open on some days and closed on others. */
+  range?: number;
   repeated: number;
   trails: { name: string; length: number }[];
   /** Metres beside water, on the coast, in woods, in open country, and somewhere grim. Absent on walks saved by older versions. */
@@ -620,6 +624,8 @@ export class Planner {
       stiles: stats.stiles,
       gates: stats.gates,
       ...(going.lit ? { lit: stats.lit } : {}),
+      ...(stats.tidal >= 20 ? { tidal: Math.round(stats.tidal) } : {}),
+      ...(stats.range >= 50 ? { range: Math.round(stats.range) } : {}),
       ascent,
       descent: prof?.descent ?? 0,
       profile: prof ? { dist: prof.dist, ele: prof.ele } : null,

@@ -1,3 +1,4 @@
+import { cautionsOf } from '../cautions';
 import type { RouteResult } from '../../engine/planner';
 import { gradeOf, hardestStretch } from '../../engine/elevation';
 import { daylight } from '../daylight';
@@ -124,6 +125,11 @@ export function RouteCard({ route, colour, units, selected, depart, onSelect, on
             {[route.stiles ? `${route.stiles} stile${route.stiles === 1 ? '' : 's'}` : '', (route.steps ?? 0) >= 30 ? `${fmtShort(route.steps!, units)} of steps` : ''].filter(Boolean).join(' · ')}
           </div>
         )}
+        {cautionsOf(route, depart ? new Date(depart) : new Date(), units).map((c) => (
+          <div key={c.key} class="card-transit card-dark">
+            <span aria-hidden="true">{c.icon}</span> {c.short}
+          </div>
+        ))}
         {light?.afterDark && (
           <div class="card-transit card-dark">
             <span aria-hidden="true">🌙</span> Finishes after dark (sunset {fmtClock(light.sunset)})

@@ -14,6 +14,8 @@ export interface OsmWay {
    * (industry, car parks, a motorway alongside). Absent when there is none.
    */
   scenic?: string;
+  /** Ground to be warned about at each point of `coords` (see TIDAL and RANGE in scenic.ts), if any. */
+  risk?: string;
   /** The named water it runs beside, if any: "River Ouse", "Derwent Water". */
   beside?: string;
   /** Where along it there is a stile to climb: positions in `nodes`. Absent when there is none. */

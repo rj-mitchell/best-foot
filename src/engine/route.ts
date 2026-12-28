@@ -205,6 +205,9 @@ export interface WalkStats {
   gates: number;
   /** Metres recorded as having lighting. */
   lit: number;
+  /** Metres that the tide covers, and metres across a military firing range. */
+  tidal: number;
+  range: number;
 }
 
 export function walkStats(g: Graph, walk: Walk): WalkStats {
@@ -219,6 +222,8 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
   let stiles = 0;
   let gates = 0;
   let lit = 0;
+  let tidal = 0;
+  let range = 0;
   const ground: Record<Ground, number> = { hard: 0, firm: 0, soft: 0, rough: 0 };
   const scenic: ScenicLengths = { water: 0, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 };
   const beside = new Map<string, number>();
@@ -238,6 +243,8 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
     if (w.lit) lit += e.len;
     stiles += e.stiles ?? 0;
     gates += e.gates ?? 0;
+    tidal += e.tidal ?? 0;
+    range += e.range ?? 0;
     // Split edges share their parent's stretch of way, so key on geometry not edge id.
     const key = e.geom ? `${e.way}:${e.u}:${e.v}` : `${e.way}:${e.i0}`;
     const again = seen.has(key);
@@ -259,7 +266,7 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
     .map(([r, l]) => ({ name: g.routes[r].name, length: l }))
     .sort((a, b) => b.length - a.length);
   const waters = [...beside.entries()].map(([name, l]) => ({ name, length: l })).sort((a, b) => b.length - a.length);
-  return { length, byKind, rightOfWay, unverified, demanding, paid, repeated, trails, scenic, waters, ground, steps, stiles: Math.round(stiles), gates: Math.round(gates), lit };
+  return { length, byKind, rightOfWay, unverified, demanding, paid, repeated, trails, scenic, waters, ground, steps, stiles: Math.round(stiles), gates: Math.round(gates), lit, tidal, range };
 }
 
 /** Flat [lat, lon, …] line for a walk. */

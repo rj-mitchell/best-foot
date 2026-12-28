@@ -4,7 +4,7 @@
  */
 import { fastDist, projectOnSegment, type LatLon, inScotland } from './geo';
 import { MIN_FACTOR, PAID, barrierCost, classifyWay, type WayClass } from './profile';
-import { mergeScenic, scenicAlong, taste, type ScenicLengths } from './scenic';
+import { mergeScenic, riskAlong, scenicAlong, scenicFlags, taste, TIDAL, type ScenicLengths } from './scenic';
 import type { OsmRoute, OsmWay, Poi, TileData } from './types';
 
 export interface GraphWay extends WayClass {
@@ -13,6 +13,8 @@ export interface GraphWay extends WayClass {
   coords: number[];
   /** Scenery at each point of `coords` (see scenic.ts), if any. */
   scenic?: string;
+  /** Ground to be warned about at each point (see TIDAL and RANGE in scenic.ts), if any. */
+  risk?: string;
   /** The named water it runs beside, if any. */
   beside?: string;
   /** Indices into Graph.routes of waymarked routes using this way. */
@@ -37,6 +39,9 @@ export interface Edge {
   /** Stiles and kissing gates crossed along it, where there are any. */
   stiles?: number;
   gates?: number;
+  /** Metres of it that the tide covers, and metres on a military firing range, where there are any. */
+  tidal?: number;
+  range?: number;
   /** Explicit flat lat/lon shape from u to v, for edges split at a snapped point. */
   geom?: number[];
   /** For a split half: the whole edge it was cut from. */
@@ -92,6 +97,11 @@ const ROAD = /^(unclassified|tertiary|secondary|primary|trunk)(_link)?$/;
 
 /** How much longer a metre of grim surroundings feels. */
 const GRIM_PUSH = 0.6;
+/**
+ * Each metre that the tide covers costs this many more: such ground is crossed only where there is no
+ * other way (an island's causeway), never for the sake of a nicer walk.
+ */
+const TIDE_PUSH = 9;
 /** …and how much more again right beside a motorway or dual carriageway. */
 const LOUD_PUSH = 1.4;
 
@@ -131,7 +141,12 @@ export class Graph {
       for (const w of t.ways) {
         // The same way can arrive from two downloads, each knowing only the scenery in its own area.
         const have = ways.get(w.id);
-        ways.set(w.id, have && (have.scenic !== w.scenic || have.beside !== w.beside) ? { ...w, scenic: mergeScenic(have.scenic, w.scenic), beside: have.beside ?? w.beside } : w);
+        ways.set(
+          w.id,
+          have && (have.scenic !== w.scenic || have.beside !== w.beside || have.risk !== w.risk)
+            ? { ...w, scenic: mergeScenic(have.scenic, w.scenic), risk: mergeScenic(have.risk, w.risk), beside: have.beside ?? w.beside }
+            : w,
+        );
       }
       for (const r of t.routes) {
         const have = routes.get(r.id);
@@ -178,7 +193,7 @@ export class Graph {
       const cls = classifyWay(w.tags, onRoute.length > 0, builtUp(w), inScotland({ lat: w.coords[0], lon: w.coords[1] }));
       if (!cls) continue;
       kept.push(w);
-      g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, scenic: w.scenic, beside: w.beside, routes: onRoute, edges: [], ...cls });
+      g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, scenic: w.scenic, risk: w.risk, beside: w.beside, routes: onRoute, edges: [], ...cls });
     }
 
     // A node becomes a vertex if it ends a way or is used more than once.
@@ -228,7 +243,10 @@ export class Graph {
           };
           const stiles = on(w.stiles);
           const gates = on(w.gates);
-          const held = barrierCost(stiles, gates);
+          // Ground the tide covers: a causeway mapped as tidal, or any path out over mud and sand flats.
+          const risk = riskAlong(w.coords, gw.risk, i0, i);
+          const tidal = w.tags.tidal === 'yes' ? len : Math.min(len, risk.tidal);
+          const held = barrierCost(stiles, gates) + TIDE_PUSH * tidal;
           const cost = len * Math.max(MIN_FACTOR, gw.factor * sway) + held;
           g.addEdge({
             u,
@@ -241,6 +259,8 @@ export class Graph {
             easy: gw.paid ? len * Math.max(MIN_FACTOR, (gw.factor / PAID) * sway) + held : undefined,
             ...(stiles ? { stiles } : {}),
             ...(gates ? { gates } : {}),
+            ...(tidal > 1 ? { tidal } : {}),
+            ...(risk.range > 1 ? { range: Math.min(len, risk.range) } : {}),
           });
         }
         i0 = i;
@@ -328,7 +348,7 @@ export class Graph {
    * edge if the spot is mid-way along one.
    */
   snap(p: LatLon, maxDist = 600, publicOnly = false): Snap | null {
-    const pass = (minCompLen: number): Snap | null => {
+    const pass = (minCompLen: number, dry: boolean): Snap | null => {
       let best = Infinity;
       let bw = -1;
       let bi = -1;
@@ -338,8 +358,10 @@ export class Graph {
         const w = this.ways[wi];
         if (!w.edges.length || (publicOnly && w.paid)) continue;
         if (this.compLen[this.comp[this.edges[w.edges[0]].u]] < minCompLen) continue;
+        if (dry && w.tags.tidal === 'yes') continue;
         const c = w.coords;
         for (let i = 0; i + 3 < c.length; i += 2) {
+          if (dry && w.risk && scenicFlags(w.risk, i / 2) & scenicFlags(w.risk, i / 2 + 1) & TIDAL) continue;
           const dl = Math.min(Math.abs(c[i] - p.lat), Math.abs(c[i + 2] - p.lat));
           if (dl > dLatMax && (c[i] - p.lat) * (c[i + 2] - p.lat) > 0) continue;
           const pr = projectOnSegment(p.lat, p.lon, c[i], c[i + 1], c[i + 2], c[i + 3]);
@@ -354,8 +376,9 @@ export class Graph {
       if (bw < 0 || best > maxDist) return null;
       return { vertex: this.vertexAt(bw, bi, bp.lat, bp.lon), dist: best, lat: bp.lat, lon: bp.lon };
     };
-    // Prefer the connected network; fall back to fragments only if nothing else is near.
-    return pass(2000) ?? pass(0);
+    // Prefer the connected network; fall back to fragments only if nothing else is near. And prefer dry
+    // land: a place by the shore is not to be begun from (or a ride caught at) a path the tide covers.
+    return pass(2000, true) ?? pass(2000, false) ?? pass(0, false);
   }
 
   /** Vertex at parameter t along segment `seg` of way `wi`, creating one if needed. */
@@ -385,6 +408,8 @@ export class Graph {
     const share = (len: number) => ({
       ...(e.stiles ? { stiles: (e.stiles * len) / e.len } : {}),
       ...(e.gates ? { gates: (e.gates * len) / e.len } : {}),
+      ...(e.tidal ? { tidal: (e.tidal * len) / e.len } : {}),
+      ...(e.range ? { range: (e.range * len) / e.len } : {}),
     });
     const rest = e.len - before;
     const perMetre = e.cost / e.len;

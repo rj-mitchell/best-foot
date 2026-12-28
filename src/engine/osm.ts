@@ -7,18 +7,17 @@ import { markScenic, scenicClass, scenicName, type ScenicFeature } from './sceni
 import { isRefreshment, type KV, type OsmRoute, type OsmWay, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
 export const TILE_ZOOM = 12;
-export const TILE_VERSION = 7;
+export const TILE_VERSION = 8;
 const TILE_MAX_AGE_MS = 45 * 24 * 3600 * 1000;
 /** Largest block of tiles requested from Overpass in one query (per side). */
 const CHUNK = 3;
 
-/** Public Overpass instances. Whichever answered last is asked first. */
-export const OVERPASS_ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-  'https://overpass.openstreetmap.fr/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-];
+/**
+ * Public Overpass instances, asked only when the app's own files of paths cannot be had. Whichever
+ * answered last is asked first. (The main instance, overpass-api.de, is not here: its keepers ask
+ * that apps for the general public do not lean on it.)
+ */
+export const OVERPASS_ENDPOINTS = ['https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 
 const ROAD_CLASSES =
   'path|footway|bridleway|track|steps|pedestrian|cycleway|living_street|residential|unclassified|' +
@@ -47,6 +46,7 @@ const KEEP_TAGS = new Set([
   'ford',
   'service',
   'lit',
+  'tidal',
   'motorroad',
   'informal',
   'area',
@@ -116,12 +116,18 @@ out tags bb qt;
   way[man_made~"^(wastewater_plant|works)$"];
   way[power~"^(plant|substation)$"](if: length() > 100);
   way[highway~"^(motorway|motorway_link)$"](${far});
+  way[wetland=tidalflat](if: length() > 160);
+  way[tidal=yes][natural~"^(mud|sand|shoal|wetland)$"](if: length() > 160);
+  way[military~"^(danger_area|range)$"];
 );
 out tags geom qt;
 (
   rel[natural~"^(water|wood|heath|fell|moor|grassland|bare_rock|scree|beach)$"];
   rel[landuse~"^(forest|${GRIM_LANDUSE})$"];
   rel[leisure~"^(nature_reserve|park)$"];
+  rel[wetland=tidalflat];
+  rel[tidal=yes][natural~"^(mud|sand|shoal|wetland)$"];
+  rel[military~"^(danger_area|range)$"];
 );
 out geom qt;`;
   return q.replace(/^(  (?:way|node|nwr|wr|rel)\[.*?)(\(\d[^()]*\))?;$/gm, (_, statement, own) => `${statement}${own ?? `(${box})`};`);

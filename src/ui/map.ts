@@ -26,6 +26,8 @@ export type BaseMap = 'outdoor' | 'topo' | 'osm';
 export const ROUTE_COLOURS = ['#d81b60', '#1565c0', '#ef6c00', '#6a1b9a', '#00796b', '#5d4037', '#c0ca33'];
 
 const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>';
+/** How long the map's credits stay open when the app starts, before folding behind the "i". */
+const CREDITS_SHOWN_MS = 5000;
 const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 const DEM_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 
@@ -110,20 +112,28 @@ export class MapView {
     });
     this.map.touchZoomRotate.disableRotation();
     this.map.addControl(new AttributionControl({ compact: true }), 'bottom-right');
-    // The credits start folded away behind the "i". Left alone, the map opens them over itself
+    // The credits fold away behind the "i". Left alone, the map opens them over itself
     // until it is first moved, and again as each layer's credit arrives.
     const credits = container.querySelector('.maplibregl-ctrl-attrib');
     if (credits) {
       let asked = false;
+      // …but not at once: whose map this is should be there to read when the app opens, without
+      // anyone having to ask. They show for the first few seconds and then fold away.
+      let shown = false;
+      credits.classList.add('maplibregl-compact-show');
+      credits.setAttribute('open', '');
+      setTimeout(() => {
+        shown = true;
+        fold();
+      }, CREDITS_SHOWN_MS);
       credits.addEventListener('click', () => (asked = true), true);
       const fold = () => {
-        if (asked) return;
+        if (asked || !shown) return;
         // Only when there is something to undo: taking away a class that is not there still counts
         // as a change, and would bring this straight back round again for ever.
         if (credits.hasAttribute('open')) credits.removeAttribute('open');
         if (credits.classList.contains('maplibregl-compact-show')) credits.classList.remove('maplibregl-compact-show');
       };
-      fold();
       new MutationObserver(fold).observe(credits, { attributes: true, attributeFilter: ['open', 'class'] });
     }
     this.map.addControl(new NavigationControl({ showCompass: false }), 'top-right');

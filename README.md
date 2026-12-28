@@ -135,7 +135,10 @@ everything runs in the browser, on open data.
   afterwards: "At the T-junction, turn left onto Mill Lane, heading
   north-east". Between the turns come the things that show it is still the
   right way: stiles and kissing gates, footbridges and fords, roads crossed,
-  where a path runs out onto a lane, and the named places passed.
+  where a path runs out onto a lane, and the places passed, each with what
+  it is and which side of the way it is on ("The Swan (pub) on your left",
+  "Public toilets, about 60 m to your right"). A street of cafés is one line,
+  and a lake miles long is left to the map.
 - **Print a walk.** A sheet for the pocket: the map with the route on it, the
   ups and downs, the ride back with its times, the directions in full, places
   on the way, and what to do if things go wrong. The page is shown first, with

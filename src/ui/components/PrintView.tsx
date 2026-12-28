@@ -37,12 +37,17 @@ interface Props {
 
 /** The places worth a line on paper: named, and somewhere a walker would look out for. */
 export function placesToPrint(r: RouteResult, most = 14): { name: string; at: number; what: string }[] {
-  const WHAT: Record<string, string> = { pub: 'pub', cafe: 'café', restaurant: 'restaurant', toilets: 'toilets', water: 'drinking water', shop: 'shop', viewpoint: 'viewpoint', peak: 'summit', waterfall: 'waterfall' };
+  const WHAT: Record<string, string> = { pub: 'pub', cafe: 'café', restaurant: 'restaurant', toilets: 'toilets', tap: 'drinking water', shop: 'shop', viewpoint: 'viewpoint', peak: 'summit', waterfall: 'waterfall', station: 'station', parking: 'car park', place: 'village' };
+  const what = (h: RouteResult['highlights'][number]) => {
+    const w = h.kind === 'place' ? (h.place === 'hamlet' || h.place === 'village' ? h.place : '') : (WHAT[h.kind] ?? '');
+    return w && !h.name!.toLowerCase().includes(w) ? w : '';
+  };
+  // (A station and a lake can share a name: each is listed, once.)
   const seen = new Set<string>();
   return r.highlights
-    .filter((h) => h.name && !seen.has(h.name) && (seen.add(h.name), true))
+    .filter((h) => h.name && !seen.has(`${h.kind} ${h.name}`) && (seen.add(`${h.kind} ${h.name}`), true))
     .slice(0, most)
-    .map((h) => ({ name: h.name!, at: h.at, what: WHAT[h.kind] ?? '' }));
+    .map((h) => ({ name: h.name!, at: h.at, what: what(h) }));
 }
 
 export function PrintView({ job, units, picture, onClose }: Props) {
@@ -60,7 +65,7 @@ export function PrintView({ job, units, picture, onClose }: Props) {
     };
   }, [route]);
 
-  const steps = useMemo(() => writtenDirections(route), [route]);
+  const steps = useMemo(() => writtenDirections(route, units), [route, units]);
   /** How far a step is from the turn before it (things passed in between do not count). */
   const gap = (i: number) => steps[i].at - (steps.slice(0, i).reverse().find((p) => !p.passing)?.at ?? 0);
   const places = useMemo(() => placesToPrint(route), [route]);
@@ -148,7 +153,7 @@ export function PrintView({ job, units, picture, onClose }: Props) {
             <h2>On the way</h2>
             <ul>
               {places.map((p) => (
-                <li key={p.name}>
+                <li key={`${p.name} ${p.at}`}>
                   <span class="print-at">{fmtShort(p.at, units)}</span>
                   <span>
                     {p.name}

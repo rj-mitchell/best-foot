@@ -58,7 +58,7 @@ interface Props {
 
 /** The walk as a written list of turns, for anyone who would sooner read it than be told. */
 function Directions({ route, units, onFocus }: { route: RouteResult; units: Units; onFocus: (p: LatLon, label: string) => void }) {
-  const steps = useMemo(() => writtenDirections(route), [route]);
+  const steps = useMemo(() => writtenDirections(route, units), [route, units]);
   const cum = useMemo(() => cumulative(route.coords), [route]);
   if (steps.length < 3) return null;
   const turns = steps.filter((s) => !s.passing).length - 2;

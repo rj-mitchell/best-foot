@@ -151,7 +151,7 @@ describe('what is said while walking', () => {
       [0, 'Set off along the footpath'],
       [300, 'Turn right onto the bridleway'],
       [330, 'Bear left'],
-      [1200, 'Pass High Seat'],
+      [1200, 'Pass High Seat (viewpoint)'],
       [1500, 'Turn left onto Mill Lane'],
       [2000, 'Arrive back where you started'],
     ]);

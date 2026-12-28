@@ -13,6 +13,7 @@ import { bearing, fastDist } from '../engine/geo';
 import { compass, fullPhrase, turnPhrase } from '../engine/turns';
 import type { Progress } from './follow';
 import { fmtShort, type Units } from './format';
+import { placesPassed } from './passing';
 
 /** How far from the line counts as off it, given how good the fix is. */
 export const OFF = 40;
@@ -85,10 +86,10 @@ export function setOffHeading(coords: number[] | undefined): string | null {
 /**
  * The walk as a list of written directions. Each turn is said in full (the kind of junction, any
  * road crossed, what is left and joined, and the compass heading after it), with between them the
- * things that tell a walker they are still right: a stile, a footbridge, a road crossed, a named
- * place passed.
+ * things that tell a walker they are still right: a stile, a footbridge, a road crossed, and the
+ * places passed, with what each is and which side it is on.
  */
-export function writtenDirections(r: RouteResult): Step[] {
+export function writtenDirections(r: RouteResult, units: Units = 'km'): Step[] {
   if (!r.turns) return [];
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
   const steps: Step[] = [];
@@ -111,10 +112,7 @@ export function writtenDirections(r: RouteResult): Step[] {
       steps[i] = { ...steps[i], text: m.at <= turnAt[i] ? `${m.text}, then ${lower(steps[i].text)}` : `${steps[i].text}, then ${lower(m.text)}` };
     } else steps.push({ at: m.at, text: m.text, passing: true });
   }
-  for (const h of r.highlights) {
-    // Places at the very start and finish are where the walk is, not something passed on it.
-    if (h.name && h.at > 60 && h.at < r.length - 60) steps.push({ at: h.at, text: `Pass ${h.name}`, passing: true });
-  }
+  for (const p of placesPassed(r, units)) steps.push({ ...p, passing: true });
   steps.sort((a, b) => a.at - b.at);
   const first = r.turns[0]?.from;
   const way = setOffHeading(r.coords);

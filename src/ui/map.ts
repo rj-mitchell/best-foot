@@ -448,13 +448,100 @@ export class MapView {
     this.flyTo(p, Math.max(this.map.getZoom(), 15.5));
   }
 
+  /**
+   * A picture of the map with this route on it, for printing. The whole of the map is used, not
+   * only the part the panel leaves showing (nobody is looking at it: the sheet's preview is on
+   * top), then cut down to the route with a margin, and the start and finish lettered on it (the
+   * pins on screen are not part of the map's own drawing). Null if the browser will not give one.
+   */
+  snapshot(route: RouteResult): Promise<string | null> {
+    return new Promise((resolve) => {
+      const map = this.map;
+      const before = map.getPadding();
+      const restore = () => {
+        map.setPadding(before);
+        this.fitRoutes([route], 0);
+      };
+      let done = false;
+      const take = () => {
+        if (done) return;
+        done = true;
+        // The drawing can only be read in the moment it is made.
+        map.once('render', () => {
+          try {
+            const c = map.getCanvas();
+            const scale = c.width / (c.clientWidth || c.width);
+            // The route's own rectangle on the screen, with room round it…
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            for (let i = 0; i < route.coords.length; i += 2) {
+              const p = map.project([route.coords[i + 1], route.coords[i]]);
+              x0 = Math.min(x0, p.x);
+              x1 = Math.max(x1, p.x);
+              y0 = Math.min(y0, p.y);
+              y1 = Math.max(y1, p.y);
+            }
+            const M = 44;
+            let w = x1 - x0 + 2 * M;
+            let h = y1 - y0 + 2 * M;
+            // …and not a ribbon: a long thin route still gets a map with some country either side.
+            w = Math.max(w, h * 0.7);
+            h = Math.max(h, w * 0.6);
+            const cx = (x0 + x1) / 2;
+            const cy = (y0 + y1) / 2;
+            const W = c.clientWidth || c.width;
+            const H = c.clientHeight || c.height;
+            w = Math.min(w, W);
+            h = Math.min(h, H);
+            const left = Math.max(0, Math.min(W - w, cx - w / 2));
+            const top = Math.max(0, Math.min(H - h, cy - h / 2));
+            const out = document.createElement('canvas');
+            out.width = Math.round(w * scale);
+            out.height = Math.round(h * scale);
+            const g = out.getContext('2d')!;
+            g.drawImage(c, Math.round(left * scale), Math.round(top * scale), out.width, out.height, 0, 0, out.width, out.height);
+            const closed = Math.hypot(route.start.lat - route.end.lat, route.start.lon - route.end.lon) < 0.0015;
+            const letter = (p: LatLon, text: string, fill: string) => {
+              const at = map.project([p.lon, p.lat]);
+              const px = (at.x - left) * scale;
+              const py = (at.y - top) * scale;
+              g.beginPath();
+              g.arc(px, py, 13 * scale, 0, 2 * Math.PI);
+              g.fillStyle = fill;
+              g.fill();
+              g.lineWidth = 2.5 * scale;
+              g.strokeStyle = '#fff';
+              g.stroke();
+              g.fillStyle = '#fff';
+              g.font = `700 ${15 * scale}px system-ui, sans-serif`;
+              g.textAlign = 'center';
+              g.textBaseline = 'middle';
+              g.fillText(text, px, py + scale);
+            };
+            if (!closed) letter(route.end, 'B', '#1d3f8f');
+            letter(route.start, 'A', '#1f6b45');
+            resolve(out.toDataURL('image/jpeg', 0.88));
+          } catch {
+            resolve(null);
+          }
+          restore();
+        });
+        map.triggerRepaint();
+      };
+      // Frame the route in the whole map, wait for its squares to arrive (but not for ever), then take it.
+      map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+      this.fitRoutes([route], 0);
+      map.once('idle', take);
+      setTimeout(take, 7000);
+    });
+  }
+
   /** Space taken by the panel, so routes are framed in the visible part of the map. */
   set padding(p: { top: number; bottom: number; left: number; right: number }) {
     // Kept on the map itself, so every later move is centred in the part the panel leaves visible.
     this.map.setPadding(p);
   }
 
-  fitRoutes(routes: RouteResult[]): void {
+  fitRoutes(routes: RouteResult[], duration = 600): void {
     if (!routes.length) return;
     let s = 90, n = -90, w = 180, e = -180;
     for (const r of routes) {
@@ -468,7 +555,7 @@ export class MapView {
       }
     }
     const bounds: LngLatBoundsLike = [w, s, e, n];
-    this.map.fitBounds(bounds, { padding: 28, maxZoom: 16, duration: 600 });
+    this.map.fitBounds(bounds, { padding: 28, maxZoom: 16, duration });
   }
 
   flyTo(p: LatLon, zoom?: number): void {

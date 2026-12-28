@@ -17,6 +17,9 @@ export interface GraphWay extends WayClass {
   risk?: string;
   /** The named water it runs beside, if any. */
   beside?: string;
+  /** Indices into `coords` of the stiles and kissing gates on it, if any. */
+  stiles?: number[];
+  gates?: number[];
   /** Indices into Graph.routes of waymarked routes using this way. */
   routes: number[];
   /** Edge ids cut from this way, in order along it. */
@@ -193,7 +196,7 @@ export class Graph {
       const cls = classifyWay(w.tags, onRoute.length > 0, builtUp(w), inScotland({ lat: w.coords[0], lon: w.coords[1] }));
       if (!cls) continue;
       kept.push(w);
-      g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, scenic: w.scenic, risk: w.risk, beside: w.beside, routes: onRoute, edges: [], ...cls });
+      g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, scenic: w.scenic, risk: w.risk, beside: w.beside, stiles: w.stiles, gates: w.gates, routes: onRoute, edges: [], ...cls });
     }
 
     // A node becomes a vertex if it ends a way or is used more than once.

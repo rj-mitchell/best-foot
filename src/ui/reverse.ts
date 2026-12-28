@@ -1,4 +1,4 @@
-import { reverseTurns } from '../engine/turns';
+import { reverseMarks, reverseTurns } from '../engine/turns';
 import type { RouteResult } from '../engine/planner';
 import { walkingMinutes } from '../engine/elevation';
 
@@ -44,6 +44,7 @@ export function reverseRoute(r: RouteResult, paceKmh: number): RouteResult {
     // The reason given for the way round it was suggested no longer applies.
     direction: undefined,
     turns: r.turns ? reverseTurns(r.turns, r.length) : undefined,
+    marks: r.marks ? reverseMarks(r.marks, r.length) : undefined,
     hazards: r.hazards?.map((h) => ({ ...h, from: r.length - h.to, to: r.length - h.from })).reverse(),
     // A one-way walk now ends where it began, and what is near there was not looked up.
     atFinish: closed ? r.atFinish : undefined,

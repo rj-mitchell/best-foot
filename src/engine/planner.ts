@@ -5,7 +5,7 @@
 import { bboxAround, bboxOfPoints, bearing, fastDist, inBritishIsles, projectOnSegment, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
 import { directionLean, turnRound, type Reason } from './direction';
 import { waypointsAlong } from './trace';
-import { turnsOf, type Turn } from './turns';
+import { describeWalk, type Mark, type Turn } from './turns';
 import { Elevation, highGround, profileOf, valleyFloor, walkingMinutes } from './elevation';
 import { openAt } from './hours';
 import { Graph } from './graph';
@@ -145,6 +145,8 @@ export interface RouteResult {
   easier?: boolean;
   /** The junctions where the walk turns, for guidance while walking (see turns.ts). */
   turns?: Turn[];
+  /** Things met on the way that confirm it is the right way: stiles, footbridges, roads crossed. */
+  marks?: Mark[];
   /** Why a circular walk is suggested this way round, to finish the sentence "This way round so that …". */
   direction?: string;
   /**
@@ -623,6 +625,7 @@ export class Planner {
     const prof = pre?.profile ?? (await profileOf(this.deps.elevation, coords).catch(() => null));
     const ascent = prof?.ascent ?? 0;
     const n = coords.length;
+    const said = describeWalk(g, walk);
     // A run of laps goes round the same ground again: warned of on the first lap, which is warning enough.
     const hazards = stats.tidal >= 20 || stats.range >= 50 ? hazardsOf(g, walk) : [];
     return {
@@ -651,7 +654,8 @@ export class Planner {
       demanding: stats.demanding,
       paid: stats.paid,
       direction: pre?.way,
-      turns: turnsOf(g, walk),
+      turns: said.turns,
+      ...(said.marks.length ? { marks: said.marks } : {}),
       repeated: stats.repeated,
       trails: stats.trails.filter((t) => t.length > 0.06 * stats.length).slice(0, 4),
       scenic: stats.scenic,

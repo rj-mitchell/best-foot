@@ -128,8 +128,19 @@ everything runs in the browser, on open data.
   spoken warning; so does coming up to ground the tide covers or to a firing
   range, which the bar also shows for as long as it applies. Pocket mode
   darkens the screen and ignores touches until it is held.
-- **Written directions.** Every walk has its turns as a list, with the named
-  places passed between them, for anyone who would sooner read than be told.
+- **Written directions.** Every walk has its turns as a list, for anyone who
+  would sooner read than be told. Each turn says what kind of junction it is
+  made at (a fork, a T-junction, where paths cross), any road crossed in
+  making it, what is left and what is joined, and the compass heading
+  afterwards: "At the T-junction, turn left onto Mill Lane, heading
+  north-east". Between the turns come the things that show it is still the
+  right way: stiles and kissing gates, footbridges and fords, roads crossed,
+  where a path runs out onto a lane, and the named places passed.
+- **Print a walk.** A sheet for the pocket: the map with the route on it, the
+  ups and downs, the ride back with its times, the directions in full, places
+  on the way, and what to do if things go wrong. The page is shown first, with
+  one large button to print it (or to save it as a PDF where the phone has no
+  printer).
 - **A record of walks done.** What is walked is recorded: distance, time and
   the track. At the end a walk can be given stars and a note and kept in a
   list. This is a record for the walker: it does not change what is suggested.
@@ -316,7 +327,7 @@ src/engine/    route finding and data handling; no browser APIs, runs in Node to
   route.ts       shortest-path search, statistics for a walk
   suggest.ts     generating and ranking circular and one-way walks
   direction.ts   which way round to walk a circuit
-  turns.ts       the junctions where a walk turns, for directions
+  turns.ts       the junctions where a walk turns and what it meets on the way, for directions
   trace.ts       laying a bare line (a shared link, a GPX file) back on the paths
   elevation.ts   height profiles, ascent, time estimates, difficulty grade
   hours.ts       reads opening hours as recorded on OpenStreetMap
@@ -587,7 +598,10 @@ JS, Preact) carry their own open licences.
 - **Turns are only as good as the map.** A turn is announced where the map
   has a junction and the walk does not go straight on. A path missing from the
   map is a junction missing from the directions, and "the path" is all that
-  can be said of a way with no name or status recorded.
+  can be said of a way with no name or status recorded. Stiles, gates and
+  footbridges are mentioned only where the map has them, so a stile that is
+  not in the directions may still be on the ground. Compass headings are of
+  the first few strides after a junction.
 - **A shared or imported walk follows mapped paths.** Only the line travels in
   a link or a GPX file; it is laid back on the paths the app knows, so a
   stretch across unmapped ground is replaced by the nearest way round or, if

@@ -9,7 +9,8 @@
 import type { RouteResult } from '../engine/planner';
 import type { Hazard } from '../engine/route';
 import type { Turn } from '../engine/turns';
-import { turnPhrase } from '../engine/turns';
+import { bearing, fastDist } from '../engine/geo';
+import { compass, fullPhrase, turnPhrase } from '../engine/turns';
 import type { Progress } from './follow';
 import { fmtShort, type Units } from './format';
 
@@ -70,13 +71,45 @@ export interface Step {
   passing?: boolean;
 }
 
-/** The walk as a list of written directions: each turn, with the named places passed between them. */
+/** Which way a route sets off, as a compass point: the heading over its first forty metres or so. */
+export function setOffHeading(coords: number[] | undefined): string | null {
+  if (!coords) return null;
+  let gone = 0;
+  for (let i = 2; i + 1 < coords.length; i += 2) {
+    gone += fastDist(coords[i - 2], coords[i - 1], coords[i], coords[i + 1]);
+    if (gone >= 40) return compass(bearing(coords[0], coords[1], coords[i], coords[i + 1]));
+  }
+  return null;
+}
+
+/**
+ * The walk as a list of written directions. Each turn is said in full (the kind of junction, any
+ * road crossed, what is left and joined, and the compass heading after it), with between them the
+ * things that tell a walker they are still right: a stile, a footbridge, a road crossed, a named
+ * place passed.
+ */
 export function writtenDirections(r: RouteResult): Step[] {
   if (!r.turns) return [];
+  const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
   const steps: Step[] = [];
-  for (const t of r.turns) {
-    const text = turnPhrase(t);
-    if (text) steps.push({ at: t.at, text });
+  const said = r.turns.filter((t) => turnPhrase(t));
+  for (let i = 0; i < said.length; i++) {
+    // Two turns a few strides apart are one instruction: the heading that matters is the last.
+    let text = '';
+    const first = said[i];
+    while (i + 1 < said.length && said[i + 1].at - said[i].at < 15 && !said[i].back && !said[i + 1].back) text += `${text ? lower(fullPhrase(said[i], false)!) : fullPhrase(said[i], false)}, then immediately `, i++;
+    steps.push({ at: first.at, text: text ? text + lower(fullPhrase(said[i])!) : fullPhrase(said[i])! });
+  }
+  const turnAt = steps.map((s) => s.at);
+  for (const m of r.marks ?? []) {
+    if (m.at < 15 || m.at > r.length - 15) continue;
+    // A stile at the junction itself belongs to the turn made there.
+    const i = turnAt.findIndex((at) => Math.abs(at - m.at) <= 12);
+    // (And being told to carry on is no use a few strides from being told to turn.)
+    if (/^Carry/.test(m.text) && (m.at < 60 || turnAt.some((at) => Math.abs(at - m.at) < 40))) continue;
+    if (i >= 0 && /stile|gate/.test(m.text)) {
+      steps[i] = { ...steps[i], text: m.at <= turnAt[i] ? `${m.text}, then ${lower(steps[i].text)}` : `${steps[i].text}, then ${lower(m.text)}` };
+    } else steps.push({ at: m.at, text: m.text, passing: true });
   }
   for (const h of r.highlights) {
     // Places at the very start and finish are where the walk is, not something passed on it.
@@ -84,8 +117,11 @@ export function writtenDirections(r: RouteResult): Step[] {
   }
   steps.sort((a, b) => a.at - b.at);
   const first = r.turns[0]?.from;
+  const way = setOffHeading(r.coords);
   const closed = Math.hypot(r.start.lat - r.end.lat, r.start.lon - r.end.lon) < 0.0015;
-  return [{ at: 0, text: first ? `Set off along ${first}` : 'Set off' }, ...steps, { at: r.length, text: closed ? 'Arrive back where you started' : `Arrive at the end of the ${r.mode === 'run' ? 'run' : 'walk'}` }];
+  const what = r.mode === 'run' ? 'run' : 'walk';
+  const last = closed ? 'Arrive back where you started' : r.endStop?.name ? `Arrive at ${r.endStop.name}, the end of the ${what}` : `Arrive at the end of the ${what}`;
+  return [{ at: 0, text: `Set off${way ? ` ${way}` : ''}${first ? ` along ${first}` : ''}` }, ...steps, { at: r.length, text: last }];
 }
 
 /** A time as it is said aloud: "5 minutes 40", "1 hour 2 minutes". */

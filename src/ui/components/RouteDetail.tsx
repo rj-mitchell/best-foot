@@ -4,6 +4,7 @@ import { inScotland, type LatLon } from '../../engine/geo';
 import { openAt } from '../../engine/hours';
 import type { RouteResult } from '../../engine/planner';
 import type { TransitInfo } from '../../engine/transit';
+import type { PrintJob } from './PrintView';
 import { isRefreshment, type Poi } from '../../engine/types';
 import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, saysNothing, servesOf, typeOf, type Article, type Photo } from '../about';
 import { call } from '../api';
@@ -34,6 +35,8 @@ interface Props {
   depart: string;
   /** Open the safety notice. */
   onSafety: () => void;
+  /** Show the route as a sheet to print. */
+  onPrint: (job: PrintJob) => void;
   backLabel: string;
   onBack: () => void;
   onFollow: (route: RouteResult) => void;
@@ -344,7 +347,7 @@ export function sceneryLine(route: RouteResult, units: Units, min = 0.06): strin
   return lines;
 }
 
-export function RouteDetail({ route, colour, units, paceKmh, depart: usual, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave, kept, onKeepMap, onShare, done, onSafety }: Props) {
+export function RouteDetail({ route, colour, units, paceKmh, depart: usual, backLabel, onBack, onFollow, onShow, onProbe, onFocus, saved, onToggleSave, kept, onKeepMap, onShare, done, onSafety, onPrint }: Props) {
   const oneWay = route.shape === 'linear';
   const custom = route.shape === 'custom';
   const customOneWay = custom && Math.hypot(route.start.lat - route.end.lat, route.start.lon - route.end.lon) > 0.002;
@@ -402,6 +405,14 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
   // none stored with it, and another day has another timetable: read the one for the day in hand.
   const day = ukDayOf(new Date(finish));
   const needsBack = oneWay && (!route.transit || route.transit.day !== day);
+  // The ride as the page shows it, for the printed sheet.
+  const rideToPrint: PrintJob['ride'] = oneWay
+    ? rideFirst
+      ? { info: outInfo, readyAt: depart, direction: 'out' }
+      : { info: needsBack ? customInfo : route.transit, readyAt: finish, direction: 'back' }
+    : customOneWay && customInfo !== undefined
+      ? { info: customInfo, readyAt: finish, direction: 'back' }
+      : undefined;
   // Which end to take the ride at, going by the timetable for the day and when the walk would end.
   const advice = useMemo(
     () => (oneWay && !(needsBack && loading) ? rideAdvice(route, needsBack ? customInfo : route.transit, new Date(Date.parse(depart) + route.minutes * 60000).toISOString(), fmtClock) : null),
@@ -525,6 +536,9 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
         </button>
         <button class="btn" onClick={() => downloadGpx(shown)}>
           GPX
+        </button>
+        <button class="btn" onClick={() => onPrint({ route: shown, depart, finish, ride: rideToPrint })}>
+          Print
         </button>
         {circuit && (
           <button class="btn btn-turn" onClick={() => setTurned(!turned)} aria-pressed={turned} title={run ? 'Run it the other way round' : 'Walk it the other way round'}>

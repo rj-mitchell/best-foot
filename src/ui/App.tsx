@@ -6,6 +6,7 @@ import { FindPanel, type FindState } from './components/FindPanel';
 import { FollowBar } from './components/FollowBar';
 import { InstallHint } from './components/InstallHint';
 import { Notices, markNoticeSeen, noticeSeen, type NoticePage } from './components/Notices';
+import { PrintView, type PrintJob } from './components/PrintView';
 import { PlanPanel } from './components/PlanPanel';
 import { RouteDetail } from './components/RouteDetail';
 import { DoneList, FinishSheet } from './components/Walked';
@@ -56,6 +57,7 @@ export function App() {
   const [trailNote, setTrailNote] = useState('');
   const [toast, setToast] = useState('');
   /** The safety, privacy and terms pages: the first is put up once before the app is first used. */
+  const [printing, setPrinting] = useState<PrintJob | null>(null);
   const [notice, setNotice] = useState<{ page: NoticePage; first?: boolean } | null>(() => (noticeSeen() ? null : { page: 'safety', first: true }));
   const [saved, setSaved] = useState<SavedWalk[]>(loadSaved);
   const [last, setLast] = useState<RouteResult | null>(loadLast);
@@ -579,6 +581,15 @@ export function App() {
 
       {trailNote && !following && sheet !== 'full' && <div key="note" class="map-note">{trailNote}</div>}
       {toast && <div key="toast" class="toast" role="alert">{toast}</div>}
+      {printing && (
+        <PrintView
+          key="print"
+          job={printing}
+          units={units}
+          picture={() => mapRef.current?.snapshot(printing.route) ?? Promise.resolve(null)}
+          onClose={() => setPrinting(null)}
+        />
+      )}
       {notice && (
         <Notices
           key="notice"
@@ -647,6 +658,7 @@ export function App() {
               <RouteDetail
                 key="detail"
                 onSafety={() => setNotice({ page: 'safety' })}
+                onPrint={setPrinting}
                 route={detailRoute!}
                 colour={colourOf(detailRoute!.id)}
                 units={units}

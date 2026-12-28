@@ -18,6 +18,7 @@ import {
   type Walk,
   type WalkStats,
 } from './route';
+import { going } from './profile';
 import { taste } from './scenic';
 import { isRefreshment, type Poi } from './types';
 
@@ -40,6 +41,8 @@ export interface Candidate {
   how?: string;
   /** Why it is walked this way round and not the other, where there was a reason (see direction.ts). */
   way?: string;
+  /** Times round, for a run made of laps of one circuit. */
+  laps?: number;
 }
 
 export interface Highlight extends Poi {
@@ -307,29 +310,55 @@ export function scoreTerms(c: Omit<Candidate, 'score'>, target: number): Record<
   // Places of interest, with less and less added by each one more.
   const interest = 1 - Math.exp(-interestAlong(c.highlights) / 2.2);
   const refresh = c.highlights.some((h) => isRefreshment(h.kind)) ? 1 : 0;
+  const run = going.mode === 'run';
+  // A runner stops to look at less, and is out for the going underfoot as much as for where it leads.
+  const sights = run ? 0.5 : 1;
+  // What is wanted underfoot: for a walker, and a runner who asked for trails, as little road as
+  // possible; for one who asked for tarmac, as much sealed surface; for one who did not say, off
+  // road still counts, for half as much.
+  let underfoot = 0.3 * natural;
+  if (run && going.surface === 'road') underfoot = 0.3 * ((s.ground.hard + 0.7 * s.ground.firm) / L);
+  else if (run && going.surface === 'any') underfoot = 0.15 * natural;
+  // After dark nobody is looking for a field path.
+  if (going.lit) underfoot *= 0.25;
   const terms: Record<string, number> = {
     length: 0.3 * distFit,
-    offRoad: 0.3 * natural,
+    offRoad: underfoot,
     waymarked: 0.08 * waymarked,
     scenery: 0.22 * taste.weight * scenery,
-    interest: (0.07 + 0.13 * taste.weight) * interest,
+    interest: (0.07 + 0.13 * taste.weight) * interest * sights,
     // Once round a lake is somewhere to go as much as a summit is.
-    headline: 0.1 * taste.weight * Math.max(headline(c.highlights, L, c.shape === 'linear'), c.how === 'round a lake' ? 0.7 : 0),
-    refreshment: 0.03 * refresh,
+    headline: 0.1 * taste.weight * sights * Math.max(headline(c.highlights, L, c.shape === 'linear'), c.how === 'round a lake' ? 0.7 : 0),
+    // A walker wants somewhere to stop on the way; a runner, water on the way.
+    refreshment: run ? (c.highlights.some((h) => h.kind === 'tap') ? 0.03 : 0) : 0.03 * refresh,
     grim: -0.3 * taste.weight * Math.min(1, s.scenic.grim / L / 0.25),
     // Right beside a motorway is worse than anything else on the list: a tenth of the walk there costs as much as the wrong length.
     motorway: -0.3 * taste.weight * Math.min(1, s.scenic.loud / L / 0.1),
-    busyRoad: -0.45 * (s.byKind.road / L),
+    // (For a runner on tarmac the cost of each road already tells pavement from none: see classifyWay.)
+    busyRoad: (run && going.surface === 'road' ? -0.3 : -0.45) * (s.byKind.road / L),
     unverified: -0.15 * (s.unverified / L),
-    demanding: -0.1 * (s.demanding / L),
+    demanding: (run ? -0.35 : -0.1) * (s.demanding / L),
     paid: -0.1 * (s.paid / L),
   };
+  const km = L / 1000;
+  if (run) {
+    // Whatever stops a run: a stile, a kissing gate, a flight of steps. Two to the kilometre is as bad as it gets.
+    terms.stopStart = -0.18 * Math.min(1, (s.stiles + 0.35 * s.gates + s.steps / 40) / km / 2);
+    terms.rough = -0.2 * (s.ground.rough / L);
+  }
+  if (going.dog) terms.stiles = -0.1 * Math.min(1, s.stiles / km / 2);
+  if (going.lit) terms.lit = 0.35 * (s.lit / L);
   if (c.shape === 'linear') {
     terms.shape = 0.2;
+  } else if (c.laps) {
+    // Laps are chosen on purpose, and are no worse for being the same ground again: a little less than a single round, all the same.
+    terms.fresh = 0.03;
+    terms.shape = 0.05 * Math.min(1, (4 * Math.PI * enclosedArea(c.coords) * c.laps) / (L * L) / 0.35);
   } else {
     const round = Math.min(1, (4 * Math.PI * enclosedArea(c.coords)) / (L * L) / 0.35);
-    terms.fresh = 0.16 * fresh;
-    terms.shape = 0.1 * round - (c.shape === 'out-and-back' ? 0.12 : 0);
+    // Out and back the same way is a poor walk and a perfectly good run.
+    terms.fresh = (run ? 0.06 : 0.16) * fresh;
+    terms.shape = (run ? 0.05 : 0.1) * round - (c.shape === 'out-and-back' && !run ? 0.12 : 0);
   }
   return terms;
 }
@@ -366,6 +395,19 @@ function finish(
   const shape: Shape = forced ?? (frac < 0.12 ? 'loop' : frac < 0.6 ? 'lollipop' : 'out-and-back');
   const coords = walkCoords(g, walk);
   const base = { shape, walk, stats, coords, highlights: findHighlights(g.pois, coords), stop };
+  return { ...base, score: scoreCandidate(base, target) };
+}
+
+/**
+ * A run made of `laps` times round one circuit: for a runner, a good loop of a third of the
+ * distance run three times can beat one long round that has to leave the park to make its length.
+ */
+export function lapsOf(g: Graph, c: Candidate, laps: number, target: number): Candidate {
+  const walk = joinWalks(...Array.from({ length: laps }, () => c.walk));
+  const stats = walkStats(g, walk);
+  const coords = walkCoords(g, walk);
+  // What it passes, it passes every time round: listed once, where first met.
+  const base = { shape: 'loop' as const, walk, stats, coords, highlights: c.highlights, laps, how: 'laps' };
   return { ...base, score: scoreCandidate(base, target) };
 }
 

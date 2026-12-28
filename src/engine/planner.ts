@@ -9,6 +9,7 @@ import { turnsOf, type Turn } from './turns';
 import { Elevation, highGround, profileOf, valleyFloor, walkingMinutes } from './elevation';
 import { openAt } from './hours';
 import { Graph } from './graph';
+import { going, setGoing, type Going, type Ground, type Mode, type Surface } from './profile';
 import { TILE_ZOOM, TileStore, type FetchLike } from './osm';
 import { joinWalks, shortestPath, walkCoords, walkStats, type Walk, type WalkStats } from './route';
 import type { ScenicLengths, WaterBeside } from './scenic';
@@ -19,6 +20,7 @@ import {
   goalOf,
   interestOf,
   generateLoops,
+  lapsOf,
   overlap,
   pickDiverse,
   rescore,
@@ -47,8 +49,14 @@ export interface SuggestRequest {
   hills?: HillWish;
   /** What the walker is after today: walks with more of these are found and put first. */
   likes?: Like[];
-  /** A dog is coming: the stop for a break should be one that lets dogs in. */
+  /** A dog is coming: the stop for a break should be one that lets dogs in, and stiles are counted against a walk. */
   dog?: boolean;
+  /** A walk (the default) or a run: see Going in profile.ts for what that changes. */
+  mode?: Mode;
+  /** For a run: trails, tarmac, or either. */
+  surface?: Surface;
+  /** Keep to streets and paths with lighting. */
+  lit?: boolean;
 }
 
 export type StopWish = 'none' | 'pub' | 'cafe' | 'either';
@@ -146,6 +154,19 @@ export interface RouteResult {
   planFor?: string;
   /** "Why this walk?": what it is for and how it differs from the others offered with it (see why.ts). */
   why?: string;
+  /** Planned as a run. Absent on walks, and on anything saved by older versions. */
+  mode?: Mode;
+  /** For a run of several laps of one circuit: how many. */
+  laps?: number;
+  /** Metres on each kind of ground: sealed, firm, soft and rough. */
+  ground?: Record<Ground, number>;
+  /** Metres of steps. */
+  steps?: number;
+  /** Stiles and kissing gates on the way, where the map records them. */
+  stiles?: number;
+  gates?: number;
+  /** Metres recorded as lit, on a route planned to keep to lighting. */
+  lit?: number;
   repeated: number;
   trails: { name: string; length: number }[];
   /** Metres beside water, on the coast, in woods, in open country, and somewhere grim. Absent on walks saved by older versions. */
@@ -299,18 +320,23 @@ function kindRank(h: Highlight): number {
 }
 
 /** Up to `n` distinct named features that best describe where a walk goes. */
+/** A name without a note in brackets after it. */
+const bare = (name: string): string => name.replace(/\s*\([^)]*\)\s*$/, '');
+
 function namedFeatures(c: { highlights: Highlight[]; length: number }, avoid: Set<string>, n: number): string[] {
   const picked = c.highlights
-    .filter((h) => h.name && !avoid.has(h.name) && h.at > 0.08 * c.length && h.at < 0.94 * c.length)
+    // (A name of a letter or two is a slip of someone's keyboard, not somewhere to name a walk after.)
+    .filter((h) => h.name && h.name.trim().length >= 3 && !avoid.has(h.name) && h.at > 0.08 * c.length && h.at < 0.94 * c.length)
     .map((h) => ({ h, rank: nameRank(h) }))
     .filter((p) => p.rank > 0)
     .sort((a, b) => b.rank - a.rank);
   const names: Highlight[] = [];
   for (const p of picked) {
     if (names.length >= n) break;
-    if (names.every((x) => x.name !== p.h.name && Math.abs(x.at - p.h.at) > 0.12 * c.length)) names.push(p.h);
+    // (Compared as they will be printed: "Roundhay Castle (folly)" and "Roundhay Castle" are one name.)
+    if (names.every((x) => bare(x.name!) !== bare(p.h.name!) && Math.abs(x.at - p.h.at) > 0.12 * c.length)) names.push(p.h);
   }
-  return names.sort((a, b) => a.at - b.at).map((h) => h.name!.replace(/\s*\([^)]*\)\s*$/, ''));
+  return names.sort((a, b) => a.at - b.at).map((h) => bare(h.name!));
 }
 
 /** Trim the highlight list for display: no clutter from the town you start in. */
@@ -526,9 +552,13 @@ export class Planner {
   }
 
   private async graphForTiles(tiles: Tile[], progress?: Progress): Promise<Graph> {
-    const key = tiles.map(tileKey).sort().join(',');
+    // The same paths cost a runner and a walker differently, so the network is built for one or the other.
+    const who = { ...going };
+    const key = `${setGoing(who)}|${tiles.map(tileKey).sort().join(',')}`;
     if (this.graph && this.graphKey === key) return this.graph;
     const data = await this.deps.tiles.ensureTiles(tiles, progress);
+    // (Not before the wait: who it is for must be as set when the costs are worked out.)
+    setGoing(who);
     this.graph = Graph.fromTiles(data);
     this.graphKey = key;
     return this.graph;
@@ -568,7 +598,7 @@ export class Planner {
     shape: Shape | 'custom',
     walk: Walk,
     paceKmh: number,
-    pre?: { coords: number[]; highlights: Highlight[]; stats?: WalkStats; profile?: Candidate['profile']; way?: string },
+    pre?: { coords: number[]; highlights: Highlight[]; stats?: WalkStats; profile?: Candidate['profile']; way?: string; laps?: number },
   ): Promise<RouteResult> {
     const stats = pre?.stats ?? walkStats(g, walk);
     const coords = pre?.coords ?? walkCoords(g, walk);
@@ -582,7 +612,14 @@ export class Planner {
       shape,
       coords,
       length: stats.length,
-      minutes: walkingMinutes(stats.length, ascent, paceKmh),
+      minutes: walkingMinutes(stats.length, ascent, paceKmh, going.mode === 'run'),
+      ...(going.mode === 'run' ? { mode: 'run' as const } : {}),
+      ...(pre?.laps ? { laps: pre.laps } : {}),
+      ground: stats.ground,
+      steps: stats.steps,
+      stiles: stats.stiles,
+      gates: stats.gates,
+      ...(going.lit ? { lit: stats.lit } : {}),
       ascent,
       descent: prof?.descent ?? 0,
       profile: prof ? { dist: prof.dist, ele: prof.ele } : null,
@@ -615,6 +652,9 @@ export class Planner {
     onFirst?: (soFar: SuggestResponse) => void,
   ): Promise<SuggestResponse> {
     const notes: string[] = [];
+    setGoing({ mode: req.mode, surface: req.surface, lit: req.lit, dog: req.dog });
+    const run = going.mode === 'run';
+    const word = run ? 'run' : 'walk';
     const pace = req.paceKmh;
     const byTime = req.target.kind === 'time';
     const targetMin = req.target.kind === 'time' ? req.target.minutes : 0;
@@ -626,7 +666,7 @@ export class Planner {
     const likes: Like[] = [...new Set(req.likes ?? [])];
     const dog = !!req.dog;
     const choosy = wish !== 'none' || hills !== 'any' || likes.length > 0;
-    const flatMinutes = (len: number) => walkingMinutes(len, len * 0.02, pace);
+    const flatMinutes = (len: number) => walkingMinutes(len, len * 0.02, pace, run);
     /** Places of the wished-for kind that walks could be built around. */
     const viaFor = (gr: Graph): Poi[] | undefined => {
       if (wish === 'none' && !likes.length) return undefined;
@@ -697,7 +737,7 @@ export class Planner {
     };
 
     // Buses and trains are asked about straight away: that needs no map data.
-    const walkMs = (byTime ? targetMin : walkingMinutes(D, D * 0.02, pace)) * 60000;
+    const walkMs = (byTime ? targetMin : walkingMinutes(D, D * 0.02, pace, run)) * 60000;
     const stopsAsked: Promise<ReachableStop[] | null> = req.linear
       ? reachableStops(req.start, new Date(depart.getTime() + walkMs + 30 * 60000), { fetchFn: this.fetchFn }).catch(
           () => null,
@@ -793,9 +833,12 @@ export class Planner {
       for (const s of list) {
         const oneWay = s.c.shape === 'linear';
         // The stop asked for if there is one, otherwise any decent place for a break.
+        // (Nobody stops for a pint halfway round a run, unless they said they meant to.)
         const stop =
-          pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, wish, dog) ??
-          (wish === 'none' ? null : pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, 'none', dog));
+          run && wish === 'none'
+            ? null
+            : (pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, wish, dog) ??
+              (wish === 'none' ? null : pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, 'none', dog)));
         s.r.refreshment = stop ?? undefined;
         // Places right at the end are listed separately as "at the finish".
         const atEnd = new Set((s.r.atFinish ?? []).map((p) => p.id));
@@ -810,7 +853,7 @@ export class Planner {
     let loops: Scored[] = [];
     let allLoops: Candidate[] = [];
     if (req.loops) {
-      progress('Looking for circular walks…');
+      progress(`Looking for circular ${word}s…`);
       const pool = choosy ? 16 : 10;
       allLoops = favourStops(await this.withHeights(generateLoops(g, snap.vertex, D, { via: viaFor(g) }), D, settle(g)));
       let cands = pickDiverse(g, allLoops, pool, 0.75);
@@ -830,7 +873,29 @@ export class Planner {
         }
       }
       loops = loops.filter((l) => fit(l.r) <= 0.22);
-      if (!loops.length) notes.push('No circular walk of that length was found from here — try a different distance.');
+      if (run) {
+        // Laps: the best short circuit from here, two or three times round. Offered beside the
+        // single rounds, and chosen or not on the same score.
+        let best: Candidate | null = null;
+        for (const laps of [2, 3]) {
+          const per = D / laps;
+          if (per < 1500) break;
+          const rounds = generateLoops(g, snap.vertex, per)
+            .filter((c) => c.shape === 'loop' && Math.abs(c.stats.length - per) <= 0.12 * per)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 2);
+          for (const c of rounds) {
+            const lap = lapsOf(g, c, laps, D);
+            if (!best || lap.score > best.score) best = lap;
+          }
+        }
+        if (best) {
+          const lapped = (await measure(await this.withHeights([best], D), g)).filter((l) => fit(l.r) <= 0.22);
+          loops.push(...lapped);
+          allLoops.push(...lapped.map((l) => l.c));
+        }
+      }
+      if (!loops.length) notes.push(`No circular ${word} of that length was found from here — try a different distance.`);
     }
     const loopGraph = g;
     // Walks that spend a good part of their length right beside a motorway are shown only for want of others.
@@ -838,8 +903,9 @@ export class Planner {
     let pickedLoops = takeDiverse(quiet, loopGraph, 4, 0.55);
     if (pickedLoops.length < 2) pickedLoops = takeDiverse(loops, loopGraph, 4, 0.55);
     // Only show there-and-back walks when there are few real circuits.
+    // (For a run, out and back is as good a shape as any, and stands or falls by its score.)
     const circuits = pickedLoops.filter((l) => l.c.shape !== 'out-and-back');
-    if (circuits.length >= 2) pickedLoops = circuits;
+    if (circuits.length >= 2 && !run) pickedLoops = circuits;
 
     // One of the walks should go to the best-known place within reach, if a good walk does:
     // from Glenridding that is Helvellyn, however well its neighbours score.
@@ -942,6 +1008,7 @@ export class Planner {
     const titles = new Set<string>();
     for (const s of pickedLoops) {
       s.r.title = titleFor(s.c.shape, s.r.highlights, s.r, s.r.coords, startName, null, usedNames);
+      if (s.c.laps) s.r.title += `, ${s.c.laps} laps`;
     }
     // Two walks that still end up with the same name are too alike to offer both.
     pickedLoops = pickedLoops.filter((s) => (titles.has(s.r.title) ? false : (titles.add(s.r.title), true)));
@@ -965,7 +1032,7 @@ export class Planner {
       progress('Checking buses and trains…');
       const all = await stopsAsked;
       if (all) stops = all;
-      else notes.push('Public transport information is unavailable right now, so only circular walks are shown.');
+      else notes.push(`Public transport information is unavailable right now, so only circular ${word}s are shown.`);
       if (all && !all.length) {
         // Nothing runs back at that hour: late in the evening, most likely, by someone looking for
         // tomorrow's walk. One-way walks are still worth showing, by the morning's buses and trains.
@@ -980,7 +1047,7 @@ export class Planner {
         const plot = plotLinear(stops, D, bbox);
         inBand = plot.inBand;
         if (inBand.length) {
-          progress('Looking for one-way walks…');
+          progress(`Looking for one-way ${word}s…`);
           linGraph = await this.graphForTiles(plot.tiles, progress);
           const ls = linGraph.snap(req.start, 600);
           if (ls) {
@@ -997,10 +1064,10 @@ export class Planner {
           }
         }
         if (!linear.length)
-          notes.push('No one-way walk of that length ends near a bus or train back to the start.');
+          notes.push(`No one-way ${word} of that length ends near a bus or train back to the start.`);
       } else if (!notes.length || req.loops) {
         if (!notes.some((n) => n.startsWith('Public transport')))
-          notes.push('No bus or train back to this starting point was found, so only circular walks are shown.');
+          notes.push(`No bus or train back to this starting point was found, so only circular ${word}s are shown.`);
       }
     }
 
@@ -1028,11 +1095,11 @@ export class Planner {
     // A one-way walk is only useful if something actually runs back that day.
     const usable = pickedLinear.filter((s) => s.r.transit === null || s.r.transit!.services.length > 0);
     if (pickedLinear.length && !usable.length)
-      notes.push('One-way walks were found, but nothing runs back from them on that day.');
+      notes.push(`One-way ${word}s were found, but nothing runs back from them on that day.`);
 
     if (usable.length && rideFrom !== depart) {
       const on = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long' }).format(rideFrom);
-      notes.push(`Nothing runs back at the time you would finish, so the one-way walks go by ${on} morning's buses and trains. Change "Setting off" to plan for another time.`);
+      notes.push(`Nothing runs back at the time you would finish, so the one-way ${word}s go by ${on} morning's buses and trains. Change "Setting off" to plan for another time.`);
     }
     finish(usable);
     explain([...pickedLoops, ...usable]);
@@ -1046,7 +1113,7 @@ export class Planner {
       // Say so when what was asked for is not to be had: better than leaving the walker to wonder whether it was heard.
       const all = [...pickedLoops, ...usable];
       const lacking = likes.filter((like) => all.length > 0 && all.every((s) => likedBy(like, { stats: { length: s.r.length, scenic: s.c.stats.scenic }, highlights: s.c.highlights }) < 0.35));
-      for (const like of lacking) notes.push(`No walk of this length from here ${LIKE_LACK[like]} — these are the best there are.`);
+      for (const like of lacking) notes.push(`No ${word} of this length from here ${LIKE_LACK[like]} — these are the best there are.`);
     }
 
     // Interleave so both kinds are visible near the top.
@@ -1061,7 +1128,8 @@ export class Planner {
   }
 
   /** Route through the given points in order, following paths and trails. */
-  async route(waypoints: LatLon[], paceKmh: number, progress?: Progress): Promise<RouteResult> {
+  async route(waypoints: LatLon[], paceKmh: number, progress?: Progress, who?: Partial<Going>): Promise<RouteResult> {
+    setGoing(who);
     if (waypoints.length < 2) throw new Error('Add at least two points.');
     const g = await this.graphFor(bboxOfPoints(waypoints, 1500), progress);
     const snaps = waypoints.map((p) => g.snap(p, 800));
@@ -1079,7 +1147,8 @@ export class Planner {
    * A walk that arrives as a bare line (a shared link, a GPX file), laid back on the paths:
    * routed through points dropped along it (see trace.ts).
    */
-  async trace(line: number[], paceKmh: number, title?: string, shape?: string, progress?: Progress): Promise<RouteResult> {
+  async trace(line: number[], paceKmh: number, title?: string, shape?: string, progress?: Progress, who?: Partial<Going>): Promise<RouteResult> {
+    setGoing(who);
     const points = waypointsAlong(line);
     if (points.some((p) => !inBritishIsles(p))) throw new Error('That walk is outside Britain and Ireland, which is all the app covers.');
     const g = await this.graphFor(bboxOfPoints(points, 800), progress);

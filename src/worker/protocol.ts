@@ -1,5 +1,6 @@
 /** Messages between the page and the engine worker. */
 import type { BBox, LatLon } from '../engine/geo';
+import type { Going } from '../engine/profile';
 import type { RouteResult, StartPoint, SuggestRequest, SuggestResponse } from '../engine/planner';
 import type { TransitInfo } from '../engine/transit';
 
@@ -21,9 +22,9 @@ export interface TrailsGeoJSON {
 
 export interface Methods {
   suggest: { args: SuggestRequest; result: SuggestResponse };
-  route: { args: { waypoints: LatLon[]; paceKmh: number }; result: RouteResult };
+  route: { args: { waypoints: LatLon[]; paceKmh: number; who?: Partial<Going> }; result: RouteResult };
   /** A walk given as a bare line (flat lat/lon), laid back on the paths. */
-  trace: { args: { line: number[]; paceKmh: number; title?: string; shape?: string }; result: RouteResult };
+  trace: { args: { line: number[]; paceKmh: number; title?: string; shape?: string; who?: Partial<Going> }; result: RouteResult };
   transit: { args: { from: LatLon; to: LatLon; when: string }; result: TransitInfo };
   trails: { args: { bbox: BBox }; result: TrailsGeoJSON };
   /** Car parks and stations near a point; with `remote`, only if the point itself is away from any road. */

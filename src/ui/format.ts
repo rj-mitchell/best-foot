@@ -24,8 +24,9 @@ export function fmtClimb(m: number, units: Units): string {
   return units === 'mi' ? `${Math.round((m * 3.28084) / 10) * 10} ft` : `${Math.round(m / 5) * 5} m`;
 }
 
-export function fmtDuration(minutes: number): string {
-  const total = Math.max(5, Math.round(minutes / 5) * 5);
+/** How long, to the nearest five minutes; or to the minute with `exact`, as a runner wants it. */
+export function fmtDuration(minutes: number, exact = false): string {
+  const total = exact ? Math.max(1, Math.round(minutes)) : Math.max(5, Math.round(minutes / 5) * 5);
   const h = Math.floor(total / 60);
   const m = total % 60;
   if (!h) return `${m} min`;
@@ -69,6 +70,20 @@ export function toLocalInput(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+
+/** A pace as runners say it: "5:30 /km", "8:51 /mi". */
+export function fmtPace(secPerKm: number, units: Units): string {
+  const sec = Math.round(units === 'mi' ? secPerKm * 1.609344 : secPerKm);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} /${units === 'mi' ? 'mi' : 'km'}`;
+}
+
+/** The same four grades, as they read for a run (see gradeOf). */
+export const GRADE_LABEL_RUN: Record<Grade, string> = {
+  easy: 'Flat',
+  moderate: 'Undulating',
+  challenging: 'Hilly',
+  strenuous: 'Mountainous',
+};
 
 export const GRADE_LABEL: Record<Grade, string> = {
   easy: 'Easy',

@@ -3,7 +3,7 @@
  * plain shape points collapsed so that vertices are only junctions and ends.
  */
 import { fastDist, projectOnSegment, type LatLon, inScotland } from './geo';
-import { MIN_FACTOR, PAID, classifyWay, type WayClass } from './profile';
+import { MIN_FACTOR, PAID, barrierCost, classifyWay, type WayClass } from './profile';
 import { mergeScenic, scenicAlong, taste, type ScenicLengths } from './scenic';
 import type { OsmRoute, OsmWay, Poi, TileData } from './types';
 
@@ -34,6 +34,9 @@ export interface Edge {
   i1: number;
   /** On a path for paying visitors: what it would cost to walk for someone who has paid to be there. */
   easy?: number;
+  /** Stiles and kissing gates crossed along it, where there are any. */
+  stiles?: number;
+  gates?: number;
   /** Explicit flat lat/lon shape from u to v, for edges split at a snapped point. */
   geom?: number[];
   /** For a split half: the whole edge it was cut from. */
@@ -217,8 +220,28 @@ export class Graph {
             const sc = scenicAlong(w.coords, gw.scenic, i0, i);
             sway = (1 - sc.appeal * SCENIC_PULL[gw.kind] * taste.weight) * (1 + (taste.weight * (GRIM_PUSH * sc.grim + LOUD_PUSH * sc.loud)) / (sc.length || 1));
           }
-          const cost = len * Math.max(MIN_FACTOR, gw.factor * sway);
-          g.addEdge({ u, v, len, cost, way: wi, i0, i1: i, easy: gw.paid ? len * Math.max(MIN_FACTOR, (gw.factor / PAID) * sway) : undefined });
+          // Stiles and gates on this stretch (one at the far end of the way belongs to its last stretch).
+          const on = (at: number[] | undefined) => {
+            let k = 0;
+            if (at) for (const x of at) if ((x >= i0 && x < i) || (x === i && i === n.length - 1)) k++;
+            return k;
+          };
+          const stiles = on(w.stiles);
+          const gates = on(w.gates);
+          const held = barrierCost(stiles, gates);
+          const cost = len * Math.max(MIN_FACTOR, gw.factor * sway) + held;
+          g.addEdge({
+            u,
+            v,
+            len,
+            cost,
+            way: wi,
+            i0,
+            i1: i,
+            easy: gw.paid ? len * Math.max(MIN_FACTOR, (gw.factor / PAID) * sway) + held : undefined,
+            ...(stiles ? { stiles } : {}),
+            ...(gates ? { gates } : {}),
+          });
         }
         i0 = i;
       }
@@ -358,11 +381,16 @@ export class Graph {
     head.push(lat, lon);
     const tail = [lat, lon, ...c.slice(2 * seg + 2, 2 * e.i1 + 2)];
     const base = { way: wi, i0: e.i0, i1: e.i1, parent: ei };
+    // (A stile on a stretch cut in two is shared between the halves by length: near enough for a count along a whole walk.)
+    const share = (len: number) => ({
+      ...(e.stiles ? { stiles: (e.stiles * len) / e.len } : {}),
+      ...(e.gates ? { gates: (e.gates * len) / e.len } : {}),
+    });
     const rest = e.len - before;
     const perMetre = e.cost / e.len;
     const easy = (len: number) => (e.easy === undefined ? undefined : (len * e.easy) / e.len);
-    const a = this.addEdge({ ...base, u: e.u, v: x, len: before, cost: before * perMetre, easy: easy(before), geom: head }, false);
-    const b = this.addEdge({ ...base, u: x, v: e.v, len: rest, cost: rest * perMetre, easy: easy(rest), geom: tail }, false);
+    const a = this.addEdge({ ...base, u: e.u, v: x, len: before, cost: before * perMetre, easy: easy(before), geom: head, ...share(before) }, false);
+    const b = this.addEdge({ ...base, u: x, v: e.v, len: rest, cost: rest * perMetre, easy: easy(rest), geom: tail, ...share(rest) }, false);
     (e.kids ??= []).push(a, b);
     // Two points on the same stretch of path are joined to each other directly as well: without
     // that, the way from one to the other would be out to the end of the stretch and back.
@@ -370,7 +398,7 @@ export class Graph {
       const [p, q] = first ? [k, { at: before, seg, lat, lon, vertex: x }] : [{ at: before, seg, lat, lon, vertex: x }, k];
       const len = q.at - p.at;
       const geom = [p.lat, p.lon, ...c.slice(2 * p.seg + 2, 2 * q.seg + 2), q.lat, q.lon];
-      (e.kids ??= []).push(this.addEdge({ ...base, u: p.vertex, v: q.vertex, len, cost: len * perMetre, easy: easy(len), geom }, false));
+      (e.kids ??= []).push(this.addEdge({ ...base, u: p.vertex, v: q.vertex, len, cost: len * perMetre, easy: easy(len), geom, ...share(len) }, false));
     };
     const at = cuts.findIndex((k) => k.at > before);
     const prev = at < 0 ? cuts[cuts.length - 1] : cuts[at - 1];

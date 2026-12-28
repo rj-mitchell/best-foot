@@ -3,7 +3,7 @@ import type { LatLon } from '../../engine/geo';
 import type { RouteResult } from '../../engine/planner';
 import { addFix, newTrack, resumeTrack, storeTrack, type Track } from '../done';
 import { cumulative, locate, type Progress } from '../follow';
-import { fmtDist, fmtDuration, fmtShort, type Units } from '../format';
+import { fmtDist, fmtDuration, fmtPace, fmtShort, type Units } from '../format';
 import { buzz, Guide, nextTurn, OFF, speak } from '../guide';
 
 interface Props {
@@ -17,11 +17,21 @@ interface Props {
   onStop: (track: Track) => void;
 }
 
+/** Time on the move as a stopwatch shows it: "17:20", "1:02:05". */
+const clock = (seconds: number): string => {
+  const s = Math.max(0, Math.round(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return h ? `${h}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`;
+};
+
 const arrow = (angle: number, back?: boolean) => (back ? '↶' : angle <= -120 ? '↲' : angle <= -55 ? '←' : angle < 0 ? '↖' : angle >= 120 ? '↳' : angle >= 55 ? '→' : '↗');
 
 /** Live progress along the chosen route, from the device's GPS, with the next turn and a record of the way walked. */
 export function FollowBar({ route, units, voice, onVoice, onPosition, onStop }: Props) {
   const cum = useMemo(() => cumulative(route.coords), [route]);
+  const run = route.mode === 'run';
   // The walk's length and its turns are measured along the paths; progress is measured along the
   // drawn line, which comes out a fraction of a per cent different. One is scaled to the other,
   // or by the end of a long walk the turns would be called tens of metres out.
@@ -43,7 +53,7 @@ export function FollowBar({ route, units, voice, onVoice, onPosition, onStop }: 
       setError('This device does not share its location.');
       return;
     }
-    const guide = new Guide(route.turns, route.length, units);
+    const guide = new Guide(route.turns, route.length, units, run);
     // Pick up a walk that was being recorded when the app was closed.
     track.current = resumeTrack(route, Date.now()) ?? newTrack(route, Date.now());
     setWalked(track.current.walked);
@@ -95,16 +105,19 @@ export function FollowBar({ route, units, voice, onVoice, onPosition, onStop }: 
   const minsLeft = route.minutes * (left / (total || 1));
   const off = prog && prog.off > OFF ? prog.off : 0;
   const done = prog && left < 40 && prog.off < 60;
-  const next = prog && !off && !done ? nextTurn(route.turns, prog.along) : null;
+  const next = prog && !off && !done ? nextTurn(route.turns, prog.along, run) : null;
+  // For a run: how far has been covered, in how long, and so at what pace.
+  const took = (track.current.latest - track.current.started) / 1000;
+  const paceLine = run && walked > 200 && took > 30 ? `${fmtDist(walked, units, 2)} in ${clock(took)} · ${fmtPace(took / (walked / 1000), units)}` : '';
   const headline = error
     ? error
     : !prog
       ? 'Finding your position…'
       : done
-        ? "You've arrived. Well walked!"
+        ? `You've arrived. Well ${run ? 'run' : 'walked'}!`
         : off
           ? `Off the route by ${fmtShort(off, units)}`
-          : `${fmtDist(left, units)} to go · about ${fmtDuration(minsLeft)}`;
+          : `${fmtDist(left, units)} to go · about ${fmtDuration(minsLeft, run)}`;
   const turnLine = next ? `${next.dist < 20 ? 'Now' : `In ${fmtShort(next.dist, units)}`}: ${next.phrase.charAt(0).toLowerCase()}${next.phrase.slice(1)}` : '';
 
   // Pocket mode: the screen stays on but goes dark and ignores touches until it is held.
@@ -125,8 +138,9 @@ export function FollowBar({ route, units, voice, onVoice, onPosition, onStop }: 
               {next.then ? `, ${next.then}` : ''}
             </div>
           ) : (
-            <div class="follow-sub">{route.title}</div>
+            <div class="follow-sub">{paceLine || route.title}</div>
           )}
+          {next && paceLine && <div class="follow-sub">{paceLine}</div>}
           <div class="follow-track" aria-hidden="true">
             <span style={{ width: `${Math.round(((total - left) / (total || 1)) * 100)}%` }} />
           </div>
@@ -161,7 +175,7 @@ export function FollowBar({ route, units, voice, onVoice, onPosition, onStop }: 
           <div class="pocket-in">
             <b>{headline}</b>
             {turnLine && <div>{turnLine}</div>}
-            <div class="pocket-walked">{fmtDist(walked, units)} walked</div>
+            <div class="pocket-walked">{paceLine || `${fmtDist(walked, units)} ${run ? 'run' : 'walked'}`}</div>
             <div class="pocket-hint">Hold anywhere to unlock</div>
           </div>
         </div>

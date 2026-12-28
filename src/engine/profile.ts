@@ -4,6 +4,70 @@
  */
 import type { Kind } from './types';
 
+/** On foot at a walk, or at a run. */
+export type Mode = 'walk' | 'run';
+/** What a runner wants underfoot: paths and trails, tarmac, or whatever makes the best route. */
+export type Surface = 'any' | 'trail' | 'road';
+
+/**
+ * Who the route is for. Set for each search (see setGoing), and read wherever a way is costed
+ * or a route scored: a runner minds steps, stiles and rough ground far more than a walker does,
+ * may want tarmac where a walker wants a field path, and has no objection to a quiet street.
+ */
+export interface Going {
+  mode: Mode;
+  /** Only heeded at a run. */
+  surface: Surface;
+  /** Keep to streets and paths with lighting, for going out after dark. */
+  lit: boolean;
+  /** A dog is coming: a stile is something to be lifted over. */
+  dog: boolean;
+}
+export const going: Going = { mode: 'walk', surface: 'any', lit: false, dog: false };
+
+/** Say who the next routes are for. Returns a short key that differs whenever the costs of ways would. */
+export function setGoing(g: Partial<Going> = {}): string {
+  going.mode = g.mode === 'run' ? 'run' : 'walk';
+  going.surface = going.mode === 'run' ? (g.surface ?? 'any') : 'any';
+  going.lit = !!g.lit;
+  going.dog = !!g.dog;
+  return `${going.mode}:${going.surface}:${going.lit ? 'lit' : ''}:${going.dog ? 'dog' : ''}`;
+}
+
+/** What is underfoot: sealed and hard, firm (a made-up path, a good track), soft (earth and grass) or rough (mud, sand, rock). */
+export type Ground = 'hard' | 'firm' | 'soft' | 'rough';
+
+const HARD = /^(asphalt|concrete(:plates|:lanes)?|paving_stones|paved|sett|chipseal|metal|tartan|bricks?)$/;
+const FIRM = /^(compacted|fine_gravel)$/;
+const ROUGH = /^(mud|sand|rock|pebblestone|cobblestone|unhewn_cobblestone|stepping_stones)$/;
+
+/** What a way is like underfoot, from what the map records of it and otherwise from what kind of way it is. */
+export function groundOf(tags: Record<string, string>): Ground {
+  const s = tags.surface;
+  if (s) return HARD.test(s) ? 'hard' : FIRM.test(s) ? 'firm' : ROUGH.test(s) ? 'rough' : 'soft';
+  const hw = tags.highway ?? '';
+  if (hw === 'track') {
+    const t = tags.tracktype;
+    return t === 'grade1' ? 'hard' : t === 'grade3' || t === 'grade4' || t === 'grade5' ? 'soft' : 'firm';
+  }
+  // A path or bridleway nobody has described is earth; anything else nobody has described is tarmac.
+  return hw === 'path' || hw === 'bridleway' ? 'soft' : 'hard';
+}
+
+/** Whether a way has lighting, where the map says either way. */
+export function litOf(tags: Record<string, string>): boolean | undefined {
+  const v = tags.lit;
+  if (!v) return undefined;
+  return v !== 'no' && v !== 'disused';
+}
+
+/** What each stile and kissing gate costs, in metres of path, to whoever is going (see Going). */
+export function barrierCost(stiles: number, gates: number): number {
+  if (!stiles && !gates) return 0;
+  // At a run each one is a stop and a restart. With a dog, a stile may mean lifting it over.
+  return (going.mode === 'run' ? 60 * stiles + 20 * gates : 0) + (going.dog ? 80 * stiles : 0);
+}
+
 export interface WayClass {
   kind: Kind;
   /** Cost multiplier applied to length; lower is more attractive. */
@@ -16,6 +80,12 @@ export interface WayClass {
   demanding: boolean;
   /** A path open to paying visitors only (a waterfall trail, the grounds of a house). */
   paid: boolean;
+  /** What it is like underfoot. */
+  ground: Ground;
+  /** A flight of steps. */
+  steps: boolean;
+  /** Has lighting (true), is known to have none (false), or the map does not say. */
+  lit?: boolean;
 }
 
 /** The lowest any way's own factor goes… */
@@ -117,6 +187,10 @@ export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: bool
   let kind: Kind;
   let factor: number;
   let unverified = false;
+  const run = going.mode === 'run';
+  const ground = groundOf(tags);
+  /** A road with a pavement, or a street taken to have one. */
+  let pavement = false;
 
   switch (hw) {
     case 'path':
@@ -129,7 +203,8 @@ export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: bool
       break;
     case 'steps':
       kind = 'path';
-      factor = 1.1;
+      // A flight of steps breaks a runner's stride going up and is no place to hurry going down.
+      factor = run ? 4 : 1.1;
       break;
     case 'cycleway':
       kind = 'path';
@@ -158,27 +233,54 @@ export function classifyWay(tags: Record<string, string>, onWaymarkedRoute: bool
       factor = base;
       // Pavements are recorded for a minority of streets: where traffic is slow or there are houses about, assume one.
       const street = builtUp || mph(tags.maxspeed) <= 30;
-      if (hasSidewalk(tags) || (street && !noSidewalk(tags))) factor = paved(base);
-      else if (street) factor = Math.max(1.3, base * 0.75);
+      if (hasSidewalk(tags) || (street && !noSidewalk(tags))) {
+        factor = paved(base);
+        pavement = true;
+      } else if (street) factor = Math.max(1.3, base * 0.75);
       else if (hw === 'trunk' && !footAllowed) factor *= 2;
+      // A runner is on a street for the going, not the view: a quiet one, or a pavement beside a
+      // busier one, is no hardship. How much of the walker's dislike is left depends on what was
+      // asked for. (Never on a road with traffic and no pavement: that is as bad at any speed.)
+      if (run && going.surface !== 'trail' && (kind === 'lane' || pavement)) {
+        const left = going.surface === 'road' ? (kind === 'lane' ? 0.35 : 0.6) : kind === 'lane' ? 0.7 : 0.85;
+        factor = 1 + (factor - 1) * left;
+      }
     }
+  }
+
+  if (run && hw !== 'steps') {
+    // Underfoot, for a runner who asked for tarmac, for trails, or did not say.
+    const by: Record<Surface, Record<Ground, number>> = {
+      road: { hard: kind === 'path' ? 0.85 : 1, firm: 1.05, soft: 1.7, rough: 2.4 },
+      trail: { hard: kind === 'path' || kind === 'track' ? 1.2 : 1, firm: 1, soft: 1, rough: 1.5 },
+      any: { hard: 1, firm: 1, soft: 1.05, rough: 1.8 },
+    };
+    factor *= by[going.surface][ground];
   }
 
   if (onWaymarkedRoute) factor *= kind === 'path' || kind === 'track' ? 0.92 : 0.8;
 
   let demanding = false;
   if (sac === 'demanding_mountain_hiking') {
-    factor *= 1.4;
+    factor *= run ? 2.4 : 1.4;
     demanding = true;
   } else if (sac === 'alpine_hiking') {
-    factor *= 3;
+    factor *= run ? 6 : 3;
     demanding = true;
   }
   const vis = tags.trail_visibility;
-  if (vis === 'bad' || vis === 'horrible' || vis === 'no') factor *= 1.35;
-  if (tags.ford === 'yes') factor *= 1.25;
+  if (vis === 'bad' || vis === 'horrible' || vis === 'no') factor *= run ? 1.7 : 1.35;
+  if (tags.ford === 'yes') factor *= run ? 2 : 1.25;
   if (foot === 'discouraged') factor *= 2;
   if (paid) factor *= PAID;
 
-  return { kind, factor: Math.max(WAY_MIN, factor), rightOfWay, unverified, demanding, paid };
+  const lit = litOf(tags);
+  if (going.lit && lit !== true) {
+    // Lighting is recorded for a minority of streets. Where the map is silent, a street among
+    // houses very likely has it and a path across a field very likely has not.
+    const street = hw === 'residential' || hw === 'living_street' || hw === 'pedestrian' || pavement;
+    factor *= lit === undefined && street ? 1.35 : 3;
+  }
+
+  return { kind, factor: Math.max(WAY_MIN, factor), rightOfWay, unverified, demanding, paid, ground, steps: hw === 'steps', ...(lit === undefined ? {} : { lit }) };
 }

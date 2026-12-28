@@ -12,8 +12,8 @@ import { daylight } from '../daylight';
 import { cumulative, pointAt } from '../follow';
 import { ukDayOf } from '../../engine/transit';
 import { rideAdvice } from '../../engine/why';
-import { fmtClimb, fmtClock, fmtDist, fmtDuration, fmtShort, fmtWhen, toLocalInput, type Units } from '../format';
-import { downloadGpx } from '../gpx';
+import { fmtClimb, fmtClock, fmtDist, fmtDuration, fmtPace, fmtShort, fmtWhen, toLocalInput, type Units } from '../format';
+import { downloadGpx, downloadTcx } from '../gpx';
 import { writtenDirections } from '../guide';
 import { POI_ICON, POI_LABEL } from '../icons';
 import { reverseRoute } from '../reverse';
@@ -347,6 +347,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
   const customOneWay = custom && Math.hypot(route.start.lat - route.end.lat, route.start.lon - route.end.lon) > 0.002;
   const [rideFirst, setRideFirst] = useState(false);
   // A circuit can be walked either way round; the one suggested is only the app's best guess.
+  const run = route.mode === 'run';
   const circuit = route.shape === 'loop' || route.shape === 'lollipop';
   const [turned, setTurned] = useState(false);
   // When the walker means to go, if not at the time the walk was found for.
@@ -441,22 +442,29 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
           <span>distance</span>
         </div>
         <div class="stat">
-          <b>{fmtDuration(shown.minutes)}</b>
-          <span>walking</span>
+          <b>{fmtDuration(shown.minutes, run)}</b>
+          <span>{run ? 'running' : 'walking'}</span>
         </div>
         <div class="stat">
           <b>{fmtClimb(shown.ascent, units)}</b>
           <span>climb</span>
         </div>
-        <div class="stat">
-          <b>{offRoadPct(shown)}%</b>
-          <span>off-road</span>
-        </div>
+        {run ? (
+          <div class="stat" title="Your pace on the flat, slowed for the climbing">
+            <b>{fmtPace((shown.minutes * 60) / (L / 1000), units).replace(/ \/.*/, '')}</b>
+            <span>min/{units === 'mi' ? 'mile' : 'km'}</span>
+          </div>
+        ) : (
+          <div class="stat">
+            <b>{offRoadPct(shown)}%</b>
+            <span>off-road</span>
+          </div>
+        )}
       </div>
 
       {route.why && (
         <div class="why">
-          <h3>Why this walk?</h3>
+          <h3>Why this {run ? 'run' : 'walk'}?</h3>
           <p>{route.why}</p>
         </div>
       )}
@@ -474,11 +482,11 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
       )}
       {advice && (
         <div class="why">
-          <h3>Ride first or walk first?</h3>
+          <h3>Ride first or {run ? 'run' : 'walk'} first?</h3>
           <p>{advice.text}</p>
           {advice.rideFirst !== rideFirst && (
             <button class="pill" onClick={() => chooseRideFirst(advice.rideFirst)}>
-              {advice.rideFirst ? 'Show it ride first' : 'Show it walk first'}
+              {advice.rideFirst ? 'Show it ride first' : `Show it ${run ? 'run' : 'walk'} first`}
             </button>
           )}
         </div>
@@ -487,7 +495,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
       {done && <DoneBefore d={done} />}
       <div class="actions actions-two">
         <button class="btn btn-primary" onClick={() => onFollow(shown)}>
-          Start walking
+          Start {run ? 'running' : 'walking'}
         </button>
         <button class="btn" onClick={() => onToggleSave(turned ? shown : route)} aria-pressed={saved}>
           {saved ? '★ Saved' : '☆ Save'}
@@ -503,6 +511,14 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
             ⇄ Reverse
           </button>
         )}
+      </div>
+
+      <div class="muted small watch-line">
+        For a watch: the GPX file carries every turn as a waypoint, and{' '}
+        <button class="linkish" onClick={() => downloadTcx(shown)}>
+          this TCX course
+        </button>{' '}
+        carries them as course points, which Garmin, Coros and Wahoo read as turn prompts.
       </div>
 
       {saved && kept !== undefined && (
@@ -545,14 +561,14 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
           <h3>Getting {rideFirst ? 'there' : 'back'}</h3>
           <div class="segmented" role="group" aria-label="Order of walk and ride">
             <button class={!rideFirst ? 'on' : ''} onClick={() => chooseRideFirst(false)} aria-pressed={!rideFirst}>
-              Walk first
+              {run ? 'Run' : 'Walk'} first
             </button>
             <button class={rideFirst ? 'on' : ''} onClick={() => chooseRideFirst(true)} aria-pressed={rideFirst}>
               Ride first
             </button>
           </div>
           <div class="muted small seg-note">
-            {rideFirst ? 'Take the ride out, then walk back to where you started.' : 'Walk out, then take the ride back to where you started.'}
+            {rideFirst ? `Take the ride out, then ${run ? 'run' : 'walk'} back to where you started.` : `${run ? 'Run' : 'Walk'} out, then take the ride back to where you started.`}
           </div>
           {rideFirst ? (
             <TransitBox info={outInfo} loading={loading} readyAt={depart} direction="out" />
@@ -609,8 +625,44 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
             ).
           </div>
         )}
-        {shown.repeated / L > 0.08 && (
-          <div class="muted small">{fmtDist(shown.repeated, units)} is walked twice (out and back along the same path).</div>
+        {run && shown.ground && (
+          <div class="muted small">
+            {[
+              [shown.ground.hard, 'sealed (tarmac, paving)'],
+              [shown.ground.firm, 'firm (made-up paths, good tracks)'],
+              [shown.ground.soft, 'soft (earth, grass)'],
+              [shown.ground.rough, 'rough (mud, sand, rock)'],
+            ]
+              .filter(([m]) => (m as number) > 0.03 * L)
+              .map(([m, what]) => `${fmtDist(m as number, units, 1)} ${what}`)
+              .join(' · ')}
+            . Where the map does not say what a path is made of, it is taken to be earth.
+          </div>
+        )}
+        {((shown.stiles ?? 0) > 0 || (shown.gates ?? 0) > 0 || (shown.steps ?? 0) >= 30) && (
+          <div class="muted small">
+            {[
+              shown.stiles ? `${shown.stiles} stile${shown.stiles === 1 ? '' : 's'}` : '',
+              shown.gates ? `${shown.gates} kissing gate${shown.gates === 1 ? '' : 's'}` : '',
+              (shown.steps ?? 0) >= 30 ? `${fmtShort(shown.steps!, units)} of steps` : '',
+            ]
+              .filter(Boolean)
+              .join(', ')}{' '}
+            on the way, as far as the map records them.
+          </div>
+        )}
+        {shown.lit !== undefined && (
+          <div class="muted small">
+            {fmtDist(shown.lit, units, 1)} of it is recorded as lit. Lighting is on the map for a minority of streets, so the rest is not known to be dark:
+            where the map does not say, the route keeps to streets among houses.
+          </div>
+        )}
+        {shown.laps ? (
+          <div class="muted small">
+            {shown.laps} laps of a {fmtDist(L / shown.laps, units, 1)} circuit.
+          </div>
+        ) : (
+          shown.repeated / L > 0.08 && <div class="muted small">{fmtDist(shown.repeated, units)} is {run ? 'run' : 'walked'} twice (out and back along the same path).</div>
         )}
         {shown.unverified > 150 && (
           <div class="warn">

@@ -60,6 +60,7 @@ export interface WhyContext {
 export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): string {
   const L = r.length || 1;
   const oneWay = r.shape === 'linear';
+  const run = r.mode === 'run';
   const sc = r.scenic ?? { water: 0, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 };
   const out: string[] = [];
 
@@ -106,7 +107,7 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
     out.push(sentence(answers('water', true), `it follows ${theRiver(r.waters[0].name)} for ${shareWord(r.waters[0].length / L) ?? 'a good stretch'} of the way.`));
     followsWater = true;
   } else if (sc.coast >= 0.3 * L) {
-    out.push(sentence(answers('water', true), 'it is a walk along the coast.'));
+    out.push(sentence(answers('water', true), `it is a ${run ? 'run' : 'walk'} along the coast.`));
     followsWater = true;
   }
   if (met.has('summit') && !answered.has('summit')) {
@@ -163,12 +164,39 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   // Underfoot.
   if (off >= 0.9) out.push('Almost all of it is off-road.');
   else if (off >= 0.72) out.push('It is mostly off-road.');
+  // (For a run, what is underfoot is said below, in the terms a runner asks about.)
+  else if (run && r.ground) void 0;
   else if (off >= 0.5) out.push('Rather more than half is on paths and tracks, the rest on lanes and streets.');
   else out.push('Paths are scarce here, so a good deal of it is on lanes and streets.');
   const trail = r.trails[0] && r.trails[0].length >= 0.29 * L ? r.trails[0] : null;
   if (trail) out.push(`${cap(shareWord(trail.length / L) ?? 'part')} of it follows ${/^the /i.test(trail.name) ? trail.name : `the ${trail.name}`}.`);
   if (r.byKind.road >= 0.06 * L) out.push('There is a stretch along a busier road.');
-  if (!oneWay && r.repeated >= 0.2 * L) out.push('Part of it is there and back along the same path.');
+  if (r.laps) out.push(`It is ${NUMBER[r.laps] ?? r.laps} laps of one circuit, so you pass your start each time round and can stop a lap short.`);
+  else if (!oneWay && r.repeated >= 0.2 * L) out.push('Part of it is there and back along the same path.');
+  if (run) {
+    // What a runner asks first: what is underfoot, and what will break the stride.
+    const g = r.ground;
+    if (g) {
+      const firm = (g.hard + g.firm) / L;
+      const share = shareWord(firm);
+      if (firm >= 0.85) out.push('It is firm underfoot nearly all the way: tarmac, paving and made-up paths.');
+      else if (g.rough >= 0.1 * L) out.push('Some of it is rough going: mud, sand or rock.');
+      else if (firm < 0.19) out.push('It is soft underfoot nearly all the way: earth and grass.');
+      else if (share) out.push(`${cap(share)} of it is on tarmac or firm paths, the rest on earth and grass.`);
+    }
+    const stiles = r.stiles ?? 0;
+    const gates = r.gates ?? 0;
+    const steps = (r.steps ?? 0) >= 30;
+    if (!stiles && !gates && !steps) out.push('Nothing on the map breaks your stride: no stiles, kissing gates or flights of steps.');
+    else {
+      const what = [stiles ? `${NUMBER[stiles] ?? stiles} stile${stiles === 1 ? '' : 's'}` : '', gates ? `${NUMBER[gates] ?? gates} kissing gate${gates === 1 ? '' : 's'}` : '', steps ? 'some steps' : ''].filter(Boolean);
+      out.push(`There ${stiles === 1 || (!stiles && gates === 1) ? 'is' : 'are'} ${list(what)} to slow for.`);
+    }
+    if (r.lit !== undefined) {
+      const lit = shareWord(r.lit / L);
+      out.push(lit ? `${cap(lit)} of it is recorded as lit.` : 'Little of it is recorded as lit, which is as likely to be a gap in the map as a dark street.');
+    }
+  }
 
   // What else it passes.
   const sofar = out.join(' ');
@@ -205,10 +233,12 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
     else if (most(steep, 0.008) && steep(r) >= 1.25 * Math.max(...others.map(steep))) marks.push('is the hilliest');
     if (most(wet, 0.1) && wet(r) >= 0.25) marks.push('has the most time by water');
     if (most(offRoad, 0.08)) marks.push('is the most off-road');
+    const firmness = (o: RouteResult) => (o.ground ? (o.ground.hard + o.ground.firm) / Math.max(1, o.length) : 0);
+    if (run && most(firmness, 0.12)) marks.push('is the firmest underfoot');
     const two = marks.slice(0, 2);
     // "is the hilliest and the most off-road", not "is the hilliest and is the most off-road".
     if (two.length === 2 && two[0].startsWith('is ') && two[1].startsWith('is ')) two[1] = two[1].slice(3);
-    if (two.length) out.push(`Of the ${NUMBER[set.length] ?? set.length} walks found here, it ${list(two)}.`);
+    if (two.length) out.push(`Of the ${NUMBER[set.length] ?? set.length} ${run ? 'runs' : 'walks'} found here, it ${list(two)}.`);
   }
 
   return out.join(' ');
@@ -250,16 +280,18 @@ export function rideAdvice(r: RouteResult, back: TransitInfo | null | undefined,
   const last = leaves[leaves.length - 1];
   // Walked first it is downhill overall, or uphill: riding first turns that round.
   const net = r.descent - r.ascent;
-  const walkingBack = net >= 80 ? ' Walking back is uphill overall, though.' : net <= -80 ? ' Walking back is downhill overall, too.' : '';
+  const run = r.mode === 'run';
+  const go = run ? 'run' : 'walk';
+  const walkingBack = net >= 80 ? ` ${run ? 'Running' : 'Walking'} back is uphill overall, though.` : net <= -80 ? ` ${run ? 'Running' : 'Walking'} back is downhill overall, too.` : '';
 
   if (!back.partial && !after.length) {
-    return { rideFirst: true, text: `Ride first. Nothing runs back after about ${clock(finish)}, when you would finish, so take ${s.label} out at the start and walk back.${walkingBack}` };
+    return { rideFirst: true, text: `Ride first. Nothing runs back after about ${clock(finish)}, when you would finish, so take ${s.label} out at the start and ${go} back.${walkingBack}` };
   }
   if (!back.partial && (after.length === 1 || last - ready < 75 * 60000)) {
     const spare = Math.max(5, Math.round((last - ready) / 300000) * 5);
     return {
       rideFirst: true,
-      text: `Ride first. The last ride back leaves at ${clock(new Date(last).toISOString())}, only about ${spare} minutes after you would finish. Taking ${s.label} out and walking back leaves nothing to miss.${walkingBack}`,
+      text: `Ride first. The last ride back leaves at ${clock(new Date(last).toISOString())}, only about ${spare} minutes after you would finish. Taking ${s.label} out and ${run ? 'running' : 'walking'} back leaves nothing to miss.${walkingBack}`,
     };
   }
   const sparse = s.headway ? s.headway.hi >= 50 : leaves.length <= 5;
@@ -267,12 +299,12 @@ export function rideAdvice(r: RouteResult, back: TransitInfo | null | undefined,
     const often = s.headway ? every(s.headway) : `${NUMBER[leaves.length] ?? leaves.length} time${leaves.length === 1 ? '' : 's'} a day`;
     return {
       rideFirst: true,
-      text: `Ride first. ${s.label} runs only ${often}, so take it out at a time you know and walk back at your own pace, with no wait and nothing to miss at the end.${walkingBack}`,
+      text: `Ride first. ${s.label} runs only ${often}, so take it out at a time you know and ${go} back at your own pace, with no wait${run ? ' getting cold' : ''} and nothing to miss at the end.${walkingBack}`,
     };
   }
   const until = back.partial ? '' : ` until ${clock(new Date(last).toISOString())}`;
   return {
     rideFirst: false,
-    text: `Walk first and ride back. ${s.label} runs ${s.headway ? every(s.headway) : 'often'}${until}, so there is no need to time the walk.${net >= 80 ? ' This way it is downhill overall, too.' : ''}`,
+    text: `${run ? 'Run' : 'Walk'} first and ride back. ${s.label} runs ${s.headway ? every(s.headway) : 'often'}${until}, so there is no need to time the ${go}.${net >= 80 ? ' This way it is downhill overall, too.' : ''}`,
   };
 }

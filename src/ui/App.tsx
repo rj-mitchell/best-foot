@@ -18,7 +18,7 @@ import { MapView, ROUTE_COLOURS, type BaseMap } from './map';
 import { canKeepMaps, keepMap, mapKept, pruneMaps, type KeptMap } from './offline';
 import { keepAbout } from './about';
 import { addSaved, forgetLast, keyOf, loadLast, loadSaved, rememberLast, removeSaved, type SavedWalk } from './saved';
-import { loadSettings, saveSettings, type Settings } from './state';
+import { goingOf, hoursOf, kmOf, loadSettings, paceOf, saveSettings, type Settings } from './state';
 
 type SheetSize = 'peek' | 'half' | 'full';
 type Tab = 'find' | 'plan';
@@ -248,7 +248,7 @@ export function App() {
   // Start fetching the paths around the chosen start while the rest of the search is being set up.
   const warmLat = settings.start?.lat;
   const warmLon = settings.start?.lon;
-  const warmMeters = settings.targetKind === 'time' ? settings.hours * settings.paceKmh * 900 : settings.km * 1000;
+  const warmMeters = settings.targetKind === 'time' ? hoursOf(settings) * paceOf(settings) * 900 : kmOf(settings) * 1000;
   useEffect(() => {
     if (warmLat == null || warmLon == null || !inBritishIsles({ lat: warmLat, lon: warmLon })) return;
     // Not on a connection the person has asked to go easy on.
@@ -277,13 +277,17 @@ export function App() {
           start: { lat: settings.start.lat, lon: settings.start.lon },
           target:
             settings.targetKind === 'time'
-              ? { kind: 'time', minutes: settings.hours * 60 }
-              : { kind: 'distance', meters: settings.km * 1000 },
+              ? { kind: 'time', minutes: hoursOf(settings) * 60 }
+              : { kind: 'distance', meters: kmOf(settings) * 1000 },
           loops: settings.loops,
           linear: settings.linear,
-          paceKmh: settings.paceKmh,
+          paceKmh: paceOf(settings),
           depart: departIso,
-          stop: settings.stop,
+          // (A stop for a drink is a walker's question: it is not asked of a runner.)
+          stop: settings.mode === 'run' ? 'none' : settings.stop,
+          mode: settings.mode,
+          surface: settings.surface,
+          lit: settings.lit,
           hills: settings.hills,
           likes: settings.likes,
           dog: settings.dog,
@@ -294,7 +298,7 @@ export function App() {
         (soFar) => {
           if (seq !== searchSeq.current || !soFar.routes.length) return;
           early.routes = soFar.routes;
-          setFind({ status: 'done', message: 'Looking for one-way walks…', routes: soFar.routes, notes: [], more: true });
+          setFind({ status: 'done', message: settings.mode === 'run' ? 'Looking for one-way runs…' : 'Looking for one-way walks…', routes: soFar.routes, notes: [], more: true });
           setSelected(soFar.routes[0].id);
           mapRef.current?.fitRoutes(soFar.routes);
         },
@@ -340,7 +344,7 @@ export function App() {
   /* ---------- walks from elsewhere: a shared link, a GPX file ---------- */
   const bringIn = (w: SharedWalk, what: string) => {
     setBringing(`Opening ${what}…`);
-    call('trace', { line: w.line, paceKmh: settings.paceKmh, title: w.title || undefined, shape: w.shape }, (m) => setBringing(m))
+    call('trace', { line: w.line, paceKmh: paceOf(settings), title: w.title || undefined, shape: w.shape, who: goingOf(settings) }, (m) => setBringing(m))
       .then((r) => {
         setBringing('');
         openSaved(r);
@@ -468,7 +472,7 @@ export function App() {
     }
     const seq = ++planSeq.current;
     setPlan((p) => ({ ...p, status: 'loading', message: 'Finding the way…' }));
-    call('route', { waypoints, paceKmh: settings.paceKmh }, (message) => {
+    call('route', { waypoints, paceKmh: paceOf(settings), who: goingOf(settings) }, (message) => {
       if (seq === planSeq.current) setPlan((p) => ({ ...p, message }));
     })
       .then((route) => {
@@ -477,7 +481,7 @@ export function App() {
       .catch((e: Error) => {
         if (seq === planSeq.current) setPlan({ route: null, status: 'error', message: e.message });
       });
-  }, [waypoints, settings.paceKmh]);
+  }, [waypoints, paceOf(settings), settings.mode, settings.surface, settings.lit, settings.dog]);
 
   const locateMe = () => {
     if (!navigator.geolocation) return flash('This device does not share its location.');
@@ -597,7 +601,7 @@ export function App() {
           {!inDetail && !finished && (
             <div key="tabs" class="tabs" role="tablist">
               <button role="tab" aria-selected={tab === 'find'} class={tab === 'find' ? 'on' : ''} onClick={() => setTab('find')}>
-                Find a walk
+                {settings.mode === 'run' ? 'Find a run' : 'Find a walk'}
               </button>
               <button role="tab" aria-selected={tab === 'plan'} class={tab === 'plan' ? 'on' : ''} onClick={() => setTab('plan')}>
                 Plan a route
@@ -630,9 +634,9 @@ export function App() {
                 route={detailRoute!}
                 colour={colourOf(detailRoute!.id)}
                 units={units}
-                paceKmh={settings.paceKmh}
+                paceKmh={detailRoute!.mode === 'run' ? settings.runPaceKmh : settings.paceKmh}
                 depart={fromSearch ? searchDepart : openedAt}
-                backLabel={fromSearch ? 'All walks' : extra ? 'Back' : 'Back to planner'}
+                backLabel={fromSearch ? (settings.mode === 'run' ? 'All runs' : 'All walks') : extra ? 'Back' : 'Back to planner'}
                 onBack={closeDetail}
                 onFollow={(r) => {
                   setFollowing(r);

@@ -3,7 +3,8 @@ import { useState } from 'preact/hooks';
 import type { LatLon } from '../../engine/geo';
 import type { HillWish, Like, RouteResult, StopWish } from '../../engine/planner';
 import { fmtClimb, fmtDist, fmtDuration, toLocalInput, type Units } from '../format';
-import { PACES, type Settings } from '../state';
+import type { Surface } from '../../engine/profile';
+import { PACES, RUN_DISTANCES, hoursOf, kmOf, runPaces, type Settings } from '../state';
 import type { SavedWalk } from '../saved';
 import { RouteCard } from './RouteCard';
 import { StartPicker } from './StartPicker';
@@ -54,6 +55,17 @@ const tomorrowMorning = (): string => {
   return toLocalInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0));
 };
 
+const SURFACES: [Surface, string][] = [
+  ['any', 'Either'],
+  ['trail', 'Trails'],
+  ['road', 'Roads'],
+];
+const SURFACE_NOTE: Record<Surface, string> = {
+  any: 'Whatever makes the best run: paths where they are good, quiet streets where they are not.',
+  trail: 'Paths and tracks, as little tarmac as possible.',
+  road: 'Tarmac and firm paths: pavements, quiet streets, cycleways. Mud and field paths are avoided.',
+};
+
 const LIKES: [Like, string][] = [
   ['water', 'By water'],
   ['summit', 'A summit'],
@@ -65,14 +77,23 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
   const units: Units = s.units;
   const [optionsOpen, setOptionsOpen] = useState(false);
   const byTime = s.targetKind === 'time';
-  const targetText = byTime ? fmtDuration(s.hours * 60) : fmtDist(s.km * 1000, units, units === 'mi' ? 1 : s.km % 1 ? 1 : 0);
+  const run = s.mode === 'run';
+  const km = kmOf(s);
+  const hours = hoursOf(s);
+  const named = run && !byTime ? RUN_DISTANCES.find((d) => d.km === km) : undefined;
+  const targetText = byTime ? fmtDuration(hours * 60, run) : fmtDist(km * 1000, units, units === 'mi' ? 1 : km % 1 ? 1 : 0);
+  /** One for a walk, one for a run. */
+  const word = run ? 'run' : 'walk';
+  const paces = runPaces(units);
+  // The pace on the list nearest the one chosen (the list changes with the units).
+  const nearestPace = paces.reduce((a, b) => (Math.abs(b.kmh - s.runPaceKmh) < Math.abs(a.kmh - s.runPaceKmh) ? b : a));
 
   if (find.status === 'done' || find.status === 'loading') {
     return (
       <div class="panel">
         <div class="summary">
           <div>
-            <b>{targetText}</b> from <b>{s.start?.label ?? 'start'}</b>
+            <b>{named ? named.label : targetText}</b> {run ? 'run ' : ''}from <b>{s.start?.label ?? 'start'}</b>
           </div>
           <button class="btn btn-quiet" onClick={onEdit}>
             Change
@@ -88,11 +109,11 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
           </div>
         ) : (
           <>
-            {find.routes.length === 0 && !find.more && <div class="empty">No walks found. Try a different distance, or a start nearer to paths.</div>}
+            {find.routes.length === 0 && !find.more && <div class="empty">No {word}s found. Try a different distance, or a start nearer to paths.</div>}
             {find.more && (
               <div class="more" role="status">
                 <span class="spinner" aria-hidden="true" />
-                <span>{find.message || 'Looking for one-way walks…'}</span>
+                <span>{find.message || `Looking for one-way ${word}s…`}</span>
               </div>
             )}
             <ul class="cards">
@@ -123,6 +144,14 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
   const canSearch = !!s.start && (s.loops || s.linear);
   return (
     <div class="panel">
+      <div class="segmented mode-switch" role="group" aria-label="A walk or a run">
+        <button class={!run ? 'on' : ''} onClick={() => update({ mode: 'walk' })} aria-pressed={!run}>
+          Walk
+        </button>
+        <button class={run ? 'on' : ''} onClick={() => update({ mode: 'run' })} aria-pressed={run}>
+          Run
+        </button>
+      </div>
       <h2 class="panel-title">Where from?</h2>
       <StartPicker start={s.start} near={near} units={units} onPick={(p) => update({ start: p })} onClear={() => update({ start: null })} />
 
@@ -139,28 +168,57 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
         {byTime ? (
           <input
             type="range"
-            min="0.5"
-            max="8"
-            step="0.25"
-            value={s.hours}
-            aria-label="Walking time"
-            onInput={(e) => update({ hours: parseFloat((e.target as HTMLInputElement).value) })}
+            min={run ? '10' : '30'}
+            max={run ? '240' : '480'}
+            step={run ? '5' : '15'}
+            value={Math.round(hours * 60)}
+            aria-label={run ? 'Running time' : 'Walking time'}
+            onInput={(e) => {
+              const h = parseFloat((e.target as HTMLInputElement).value) / 60;
+              update(run ? { runHours: h } : { hours: h });
+            }}
           />
         ) : (
           <input
             type="range"
             min="2"
-            max="30"
+            max={run ? '42' : '30'}
             step="0.5"
-            value={s.km}
-            aria-label="Walk distance"
-            onInput={(e) => update({ km: parseFloat((e.target as HTMLInputElement).value) })}
+            value={km}
+            aria-label={run ? 'Run distance' : 'Walk distance'}
+            onInput={(e) => {
+              const v = parseFloat((e.target as HTMLInputElement).value);
+              update(run ? { runKm: v } : { km: v });
+            }}
           />
         )}
         <output class="slider-value">{targetText}</output>
       </div>
+      {run && !byTime && (
+        <div class="chips run-distances">
+          {RUN_DISTANCES.map((d) => (
+            <button key={d.km} class={`chip ${km === d.km ? 'on' : ''}`} onClick={() => update({ runKm: d.km })} aria-pressed={km === d.km}>
+              {d.label}
+            </button>
+          ))}
+        </div>
+      )}
 
-      <h2 class="panel-title">What kind of walk?</h2>
+      {run && (
+        <>
+          <h2 class="panel-title">Underfoot?</h2>
+          <div class="segmented" role="group" aria-label="What to run on">
+            {SURFACES.map(([id, label]) => (
+              <button key={id} class={s.surface === id ? 'on' : ''} onClick={() => update({ surface: id })} aria-pressed={s.surface === id}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div class="muted small seg-note">{SURFACE_NOTE[s.surface]} Steps, stiles and rough ground are avoided either way.</div>
+        </>
+      )}
+
+      <h2 class="panel-title">What kind of {word}?</h2>
       <div class="chips">
         <label class={`chip ${s.loops ? 'on' : ''}`}>
           <input type="checkbox" checked={s.loops} onChange={(e) => update({ loops: (e.target as HTMLInputElement).checked })} />
@@ -172,16 +230,20 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
         </label>
       </div>
 
-      <h2 class="panel-title">Stop on the way?</h2>
-      <div class="segmented" role="group" aria-label="Stop for a drink or a bite on the way">
-        {STOPS.map(([id, label]) => (
-          <button key={id} class={s.stop === id ? 'on' : ''} onClick={() => update({ stop: id })} aria-pressed={s.stop === id}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {s.stop !== 'none' && (
-        <div class="muted small seg-note">Walks will be planned to pass {s.stop === 'pub' ? 'a pub' : s.stop === 'cafe' ? 'a café' : 'a pub, café or restaurant'} partway round.</div>
+      {!run && (
+        <>
+          <h2 class="panel-title">Stop on the way?</h2>
+          <div class="segmented" role="group" aria-label="Stop for a drink or a bite on the way">
+            {STOPS.map(([id, label]) => (
+              <button key={id} class={s.stop === id ? 'on' : ''} onClick={() => update({ stop: id })} aria-pressed={s.stop === id}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {s.stop !== 'none' && (
+            <div class="muted small seg-note">Walks will be planned to pass {s.stop === 'pub' ? 'a pub' : s.stop === 'cafe' ? 'a café' : 'a pub, café or restaurant'} partway round.</div>
+          )}
+        </>
       )}
 
       <h2 class="panel-title">Setting off</h2>
@@ -203,7 +265,7 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
           onInput={(e) => setDepart((e.target as HTMLInputElement).value)}
         />
       )}
-      <div class="muted small seg-note">For the forecast, the daylight, what will be open, and bus and train times. You can change it on each walk.</div>
+      <div class="muted small seg-note">For the forecast, the daylight, what will be open, and bus and train times. You can change it on each {word}.</div>
 
       <h2 class="panel-title">Anything in particular?</h2>
       <div class="chips">
@@ -220,11 +282,16 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
           <input type="checkbox" checked={s.dog} onChange={(e) => update({ dog: (e.target as HTMLInputElement).checked })} />
           Dog with me
         </label>
+        <label class={`chip ${s.lit ? 'on' : ''}`}>
+          <input type="checkbox" checked={s.lit} onChange={(e) => update({ lit: (e.target as HTMLInputElement).checked })} />
+          Lit streets
+        </label>
       </div>
-      {(s.likes.length > 0 || s.dog) && (
+      {(s.likes.length > 0 || s.dog || s.lit) && (
         <div class="muted small seg-note">
-          {s.likes.length > 0 ? 'Walks with more of what you picked come first. ' : ''}
-          {s.dog ? 'Stops that say no dogs are left out, and ones that welcome them preferred.' : ''}
+          {s.likes.length > 0 ? `${run ? 'Runs' : 'Walks'} with more of what you picked come first. ` : ''}
+          {s.dog ? `Routes with fewer stiles are preferred${run ? '' : ', stops that say no dogs are left out, and ones that welcome them preferred'}. ` : ''}
+          {s.lit ? 'For after dark: keeps to streets and paths with lighting where the map records it, and to streets among houses where it does not say.' : ''}
         </div>
       )}
 
@@ -234,19 +301,29 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
           <span>Hills</span>
           <select class="input" value={s.hills} onChange={(e) => update({ hills: (e.target as HTMLSelectElement).value as HillWish })}>
             <option value="any">Don't mind</option>
-            <option value="gentle">Flatter walks</option>
-            <option value="hilly">Hillier walks</option>
+            <option value="gentle">Flatter {word}s</option>
+            <option value="hilly">Hillier {word}s</option>
           </select>
         </label>
         <label class="field">
           <span>Pace</span>
-          <select class="input" value={String(s.paceKmh)} onChange={(e) => update({ paceKmh: parseFloat((e.target as HTMLSelectElement).value) })}>
-            {PACES.map((p) => (
-              <option key={p.kmh} value={String(p.kmh)}>
-                {p.label} ({units === 'mi' ? `${(p.kmh / 1.609).toFixed(1)} mph` : `${p.kmh} km/h`})
-              </option>
-            ))}
-          </select>
+          {run ? (
+            <select class="input" value={String(nearestPace.kmh)} onChange={(e) => update({ runPaceKmh: parseFloat((e.target as HTMLSelectElement).value) })}>
+              {paces.map((p) => (
+                <option key={p.label} value={String(p.kmh)}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select class="input" value={String(s.paceKmh)} onChange={(e) => update({ paceKmh: parseFloat((e.target as HTMLSelectElement).value) })}>
+              {PACES.map((p) => (
+                <option key={p.kmh} value={String(p.kmh)}>
+                  {p.label} ({units === 'mi' ? `${(p.kmh / 1.609).toFixed(1)} mph` : `${p.kmh} km/h`})
+                </option>
+              ))}
+            </select>
+          )}
         </label>
         <label class="field">
           <span>Units</span>
@@ -259,7 +336,7 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
 
       {find.status === 'error' && <div class="warn">{find.message}</div>}
       <button class="btn btn-primary btn-big" disabled={!canSearch} onClick={onSearch}>
-        Find walks
+        Find {word}s
       </button>
       {!s.start && <div class="hint center">Choose a starting point first.</div>}
 

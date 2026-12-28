@@ -7,7 +7,7 @@ import { markScenic, scenicClass, scenicName, type ScenicFeature } from './sceni
 import { isRefreshment, type KV, type OsmRoute, type OsmWay, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
 export const TILE_ZOOM = 12;
-export const TILE_VERSION = 6;
+export const TILE_VERSION = 7;
 const TILE_MAX_AGE_MS = 45 * 24 * 3600 * 1000;
 /** Largest block of tiles requested from Overpass in one query (per side). */
 const CHUNK = 3;
@@ -46,6 +46,7 @@ const KEEP_TAGS = new Set([
   'tunnel',
   'ford',
   'service',
+  'lit',
   'motorroad',
   'informal',
   'area',
@@ -77,6 +78,8 @@ export function buildQuery(b: BBox): string {
   way[highway=service][~"^(foot|designation)$"~"."];
 )->.w;
 .w out body geom qt;
+node(w.w)[barrier~"^(stile|kissing_gate)$"];
+out tags qt;
 rel[route~"^(hiking|foot)$"](bw.w)->.r;
 foreach.r->.x(.x out tags; way(r.x)(${box}); out ids;);
 (
@@ -281,12 +284,32 @@ function poiInfo(t: Record<string, string>): Record<string, string> | undefined 
 
 const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
 
+/**
+ * Note on each way where it is crossed by a stile or a kissing gate, given the map's ids for
+ * those. They matter to anyone running, or walking with a dog that has to be lifted over.
+ */
+export function markBarriers(ways: OsmWay[], stiles: ReadonlySet<number>, gates: ReadonlySet<number>): void {
+  if (!stiles.size && !gates.size) return;
+  for (const w of ways) {
+    let s: number[] | undefined;
+    let k: number[] | undefined;
+    for (let i = 0; i < w.nodes.length; i++) {
+      if (stiles.has(w.nodes[i])) (s ??= []).push(i);
+      else if (gates.has(w.nodes[i])) (k ??= []).push(i);
+    }
+    if (s) w.stiles = s;
+    if (k) w.gates = k;
+  }
+}
+
 /** Turn a raw Overpass response (in the order `buildQuery` emits it) into ways, routes and POIs. */
 export function parseOverpass(json: { elements: OverpassElement[] }): ParsedArea {
   const ways: OsmWay[] = [];
   const routes: OsmRoute[] = [];
   const pois: Poi[] = [];
   const scenery: ScenicFeature[] = [];
+  const stiles = new Set<number>();
+  const gates = new Set<number>();
   const flat = (g: ({ lat: number; lon: number } | null)[] | undefined): number[] => {
     const line: number[] = [];
     if (g) for (const p of g) if (p) line.push(p.lat, p.lon);
@@ -312,6 +335,11 @@ export function parseOverpass(json: { elements: OverpassElement[] }): ParsedArea
       continue;
     }
     const t = el.tags;
+    if (el.type === 'node' && t && (t.barrier === 'stile' || t.barrier === 'kissing_gate')) {
+      (t.barrier === 'stile' ? stiles : gates).add(el.id);
+      // Sent without a position, as a mark on the paths above and nothing more.
+      if (el.lat == null) continue;
+    }
     if (el.type === 'relation' && t && t.type === 'route' && /^(hiking|foot)$/.test(t.route ?? '')) {
       current = null;
       const name = t.name ?? t.ref;
@@ -383,6 +411,7 @@ export function parseOverpass(json: { elements: OverpassElement[] }): ParsedArea
     pois.push(poi);
   }
   markScenic(ways, scenery);
+  markBarriers(ways, stiles, gates);
   return { ways, routes: routes.filter((r) => r.ways.length > 0), pois };
 }
 

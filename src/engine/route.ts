@@ -1,7 +1,7 @@
 /** Shortest-path search over the walking network, and route assembly. */
 import { Graph } from './graph';
 import { fastDist } from './geo';
-import { MIN_FACTOR } from './profile';
+import { MIN_FACTOR, type Ground } from './profile';
 import type { ScenicLengths, WaterBeside } from './scenic';
 import type { Kind } from './types';
 
@@ -196,6 +196,15 @@ export interface WalkStats {
   scenic: ScenicLengths;
   /** Named rivers, lakes and beaches walked beside, longest first. */
   waters: WaterBeside[];
+  /** Metres on each kind of ground: sealed, firm, soft and rough. */
+  ground: Record<Ground, number>;
+  /** Metres of steps. */
+  steps: number;
+  /** Stiles to climb and kissing gates to go through, where the map records them. */
+  stiles: number;
+  gates: number;
+  /** Metres recorded as having lighting. */
+  lit: number;
 }
 
 export function walkStats(g: Graph, walk: Walk): WalkStats {
@@ -206,6 +215,11 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
   let demanding = 0;
   let paid = 0;
   let repeated = 0;
+  let steps = 0;
+  let stiles = 0;
+  let gates = 0;
+  let lit = 0;
+  const ground: Record<Ground, number> = { hard: 0, firm: 0, soft: 0, rough: 0 };
   const scenic: ScenicLengths = { water: 0, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 };
   const beside = new Map<string, number>();
   const seen = new Set<string>();
@@ -219,6 +233,11 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
     if (w.unverified) unverified += e.len;
     if (w.demanding) demanding += e.len;
     if (w.paid) paid += e.len;
+    ground[w.ground] += e.len;
+    if (w.steps) steps += e.len;
+    if (w.lit) lit += e.len;
+    stiles += e.stiles ?? 0;
+    gates += e.gates ?? 0;
     // Split edges share their parent's stretch of way, so key on geometry not edge id.
     const key = e.geom ? `${e.way}:${e.u}:${e.v}` : `${e.way}:${e.i0}`;
     const again = seen.has(key);
@@ -240,7 +259,7 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
     .map(([r, l]) => ({ name: g.routes[r].name, length: l }))
     .sort((a, b) => b.length - a.length);
   const waters = [...beside.entries()].map(([name, l]) => ({ name, length: l })).sort((a, b) => b.length - a.length);
-  return { length, byKind, rightOfWay, unverified, demanding, paid, repeated, trails, scenic, waters };
+  return { length, byKind, rightOfWay, unverified, demanding, paid, repeated, trails, scenic, waters, ground, steps, stiles: Math.round(stiles), gates: Math.round(gates), lit };
 }
 
 /** Flat [lat, lon, …] line for a walk. */

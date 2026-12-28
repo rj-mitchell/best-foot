@@ -250,7 +250,11 @@ export function highGround(prof: Profile, floor: Floor): number {
  * Walking time in minutes: flat pace plus Naismith's allowance for climbing
  * (one hour per 600 m of ascent).
  */
-export function walkingMinutes(lengthM: number, ascentM: number, paceKmh: number): number {
+export function walkingMinutes(lengthM: number, ascentM: number, paceKmh: number, run = false): number {
+  // A runner does not lose a minute to every 10 m of climb: at a run the same rule comes out as
+  // so much extra distance, each metre climbed costing what about eight metres along the flat do
+  // (the equivalence Naismith's own figures give, and which holds for fell runners' times too).
+  if (run) return ((lengthM + 8 * ascentM) / 1000 / paceKmh) * 60;
   return (lengthM / 1000 / paceKmh) * 60 + ascentM / 10;
 }
 
@@ -291,8 +295,18 @@ export function hardestStretch(dist: number[], ele: number[], span = 4000): numb
  * Rough, scrambly ground takes a walk up one grade, though not into the top
  * one by itself.
  */
-export function gradeOf(lengthM: number, ascentM: number, hardestM = 0, demandingM = 0): Grade {
+export function gradeOf(lengthM: number, ascentM: number, hardestM = 0, demandingM = 0, run = false): Grade {
   const rate = ascentM / Math.max(0.5, lengthM / 1000);
+  if (run) {
+    // The same two measures, on a runner's scale: what a walker hardly notices is a hilly run.
+    // The four grades read flat, undulating, hilly and mountainous (see GRADE_LABEL_RUN).
+    let r = rate >= 40 ? 3 : rate >= 20 ? 2 : rate >= 8 ? 1 : 0;
+    if (r === 3 && hardestM < 250) r = 2;
+    if (r === 2 && hardestM < 80) r = 1;
+    r = Math.max(r, hardestM >= 400 ? 3 : hardestM >= 150 ? 2 : hardestM >= 50 ? 1 : 0);
+    if (demandingM > 200 && r < 2) r++;
+    return (['easy', 'moderate', 'challenging', 'strenuous'] as const)[r];
+  }
   let g = rate >= 55 ? 3 : rate >= 40 ? 2 : rate >= 15 ? 1 : 0;
   if (g === 3 && hardestM < 300) g = 2;
   if (g === 2 && hardestM < 150) g = 1;

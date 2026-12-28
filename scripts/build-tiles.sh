@@ -36,6 +36,8 @@ filters=(
   nwr/man_made=lighthouse,windmill,watermill,obelisk,cairn,survey_point
   nwr/leisure=garden
   nwr/railway=station,halt
+  # Stiles and kissing gates on the paths (they come along with the paths anyway; this says so).
+  n/barrier=stile,kissing_gate
   # Scenery, good and bad: water, coast, woodland, open country; industry and car parks
   # (see scenicClass in src/engine/scenic.ts).
   w/waterway=river,canal,stream

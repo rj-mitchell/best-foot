@@ -19,6 +19,11 @@ const AHEAD = 90;
 const HERE = 25;
 /** Two turns this close together are given as one instruction. */
 const THEN = 45;
+/**
+ * The same for a runner, who covers the walker's 90 metres in half a minute and the last 25 in
+ * the time it takes to say the turn: both warnings come from further back.
+ */
+const RUN = { ahead: 170, here: 50, then: 80 };
 /** While off the route, say so again this often (seconds). */
 const NAG = 90;
 
@@ -35,7 +40,7 @@ export interface Next {
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** The next junction that needs something doing, from `along` metres into the walk. */
-export function nextTurn(turns: Turn[] | undefined, along: number): Next | null {
+export function nextTurn(turns: Turn[] | undefined, along: number, run = false): Next | null {
   if (!turns) return null;
   for (let i = 0; i < turns.length; i++) {
     const t = turns[i];
@@ -44,7 +49,7 @@ export function nextTurn(turns: Turn[] | undefined, along: number): Next | null 
     const phrase = turnPhrase(t);
     if (!phrase) continue;
     let then: string | undefined;
-    for (let j = i + 1; j < turns.length && turns[j].at - t.at <= THEN; j++) {
+    for (let j = i + 1; j < turns.length && turns[j].at - t.at <= (run ? RUN.then : THEN); j++) {
       const p = turnPhrase(turns[j]);
       if (p) {
         then = `then ${lower(p)}`;
@@ -82,6 +87,17 @@ export function writtenDirections(r: RouteResult): Step[] {
   return [{ at: 0, text: first ? `Set off along ${first}` : 'Set off' }, ...steps, { at: r.length, text: closed ? 'Arrive back where you started' : 'Arrive at the end of the walk' }];
 }
 
+/** A time as it is said aloud: "5 minutes 40", "1 hour 2 minutes". */
+export function spokenTime(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mins = `${m} minute${m === 1 ? '' : 's'}`;
+  if (h) return `${h} hour${h === 1 ? '' : 's'} ${mins}`;
+  return sec ? `${mins} ${sec}` : mins;
+}
+
 /** A distance as it is said aloud: "60 metres", "70 yards". */
 export function spoken(m: number, units: Units): string {
   if (units === 'mi') {
@@ -104,12 +120,43 @@ export class Guide {
   private offSaidAt = -Infinity;
   private wasOff = false;
   private arrived = false;
+  /** For a run: when and where the first fix on the route was, and the last whole kilometre or mile passed. */
+  private began: { at: number; along: number } | null = null;
+  private split: { n: number; at: number; whole: boolean } | null = null;
+  private pending: { text: string; at: number } | null = null;
 
   constructor(
     private readonly turns: Turn[] | undefined,
     private readonly length: number,
     private readonly units: Units,
+    /** Running, not walking: turns are called from further back, and each kilometre or mile is called with its time. */
+    private readonly run = false,
   ) {}
+
+  /**
+   * Note each whole kilometre or mile as it is passed, and word what there is to say of it:
+   * "3 kilometres. 17 minutes 20. Last kilometre, 5 minutes 40." Kept until there is a moment to say it.
+   */
+  private noteSplit(pr: Progress, now: number): void {
+    const unit = this.units === 'mi' ? 1609.344 : 1000;
+    const n = Math.floor(pr.along / unit);
+    if (!this.began) {
+      this.began = { at: now, along: pr.along };
+      this.split = { n, at: now, whole: pr.along - n * unit < 60 };
+      return;
+    }
+    const last = this.split!;
+    if (n <= last.n) return;
+    this.split = { n, at: now, whole: true };
+    const name = this.units === 'mi' ? 'mile' : 'kilometre';
+    const parts = [`${n} ${name}${n === 1 ? '' : 's'}`];
+    // The time so far means something only if the run was followed from its start…
+    const fromStart = this.began.along < 150;
+    if (fromStart) parts.push(spokenTime(now - this.began.at));
+    // …and the time for the last one only if the whole of it was seen (and is not the same figure again).
+    if (n === last.n + 1 && last.whole && !(fromStart && n === 1)) parts.push(`Last ${name}, ${spokenTime(now - last.at)}`);
+    this.pending = { text: `${parts.join('. ')}.`, at: now };
+  }
 
   /**
    * One position fix: `pr` is where it falls on the route, `accuracy` how good
@@ -141,21 +188,30 @@ export class Guide {
 
     if (!this.arrived && this.length - pr.along < 30) {
       this.arrived = true;
-      return { text: 'You have arrived. Well walked.' };
+      if (this.run && this.began && this.began.along < 150) return { text: `You have arrived, in ${spokenTime(now - this.began.at)}. Well run.` };
+      return { text: this.run ? 'You have arrived. Well run.' : 'You have arrived. Well walked.' };
     }
 
-    const next = nextTurn(this.turns, pr.along);
-    if (!next) return null;
-    const id = next.turn.at;
-    if (next.dist <= HERE) {
-      if (this.hereFor === id) return null;
-      this.hereFor = id;
-      this.aheadFor = id;
-      return { text: next.then ? `${next.phrase}, ${next.then}.` : `${next.phrase}.` };
-    }
-    if (next.dist <= AHEAD && this.aheadFor !== id) {
+    if (this.run) this.noteSplit(pr, now);
+    const ahead = this.run ? RUN.ahead : AHEAD;
+    const here = this.run ? RUN.here : HERE;
+    const next = nextTurn(this.turns, pr.along, this.run);
+    const id = next?.turn.at ?? -1;
+    if (next && next.dist <= here) {
+      if (this.hereFor !== id) {
+        this.hereFor = id;
+        this.aheadFor = id;
+        return { text: next.then ? `${next.phrase}, ${next.then}.` : `${next.phrase}.` };
+      }
+    } else if (next && next.dist <= ahead && this.aheadFor !== id) {
       this.aheadFor = id;
       return { text: `In ${spoken(next.dist, this.units)}, ${lower(next.phrase)}${next.then ? `, ${next.then}` : ''}.` };
+    }
+    // A split is said when there is no turn to say, never over the top of one about to be needed, and not once it is stale.
+    if (this.pending && !(next && next.dist <= here + 40 && this.hereFor !== id)) {
+      const { text, at } = this.pending;
+      this.pending = null;
+      if (now - at < 45) return { text };
     }
     return null;
   }

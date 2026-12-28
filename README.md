@@ -29,6 +29,11 @@ everything runs in the browser, on open data.
   descent, a difficulty grade, an elevation profile, what is underfoot (paths /
   tracks / lanes / roads), the named trails it follows and what you pass on the
   way.
+- **Or a run.** A switch at the top turns the same search into one for runs,
+  which want different things (see "Runs" below): a choice of trails, roads or
+  either underfoot, pace in minutes to the kilometre or mile, 5K, 10K and
+  half-marathon at a tap, laps, no objection to out-and-back, and steps,
+  stiles and rough ground kept out of the way.
 - **Start where walks start.** Search understands "Edale station" and "Malham
   car park" (the map lists them as plain "Edale" and "Malham"), and puts
   stations, car parks, villages and hills ahead of bus stops and shops of the
@@ -130,6 +135,17 @@ everything runs in the browser, on open data.
   following is picked up again if the app is closed part-way.
 - **Export GPX** for use in other apps or on a GPS: the walk as planned, or
   the track as it was actually walked.
+- **Turn prompts on a watch.** The GPX carries every turn as a waypoint, in
+  order, along with the places passed. The same route can be had as a TCX
+  course, with each turn as a course point tied to the line: that is the form
+  Garmin, Coros and Wahoo take turn prompts from, and it does not need a phone
+  screen left on.
+- **Stiles, gates and steps.** Each walk says how many stiles and kissing
+  gates it crosses and how much of it is steps, as far as the map records
+  them. With "Dog with me" on, routes with fewer stiles are preferred.
+- **Lit streets.** For going out after dark: keeps to streets and paths the
+  map records as lit, and where it says nothing (which is most places) to
+  streets among houses over paths across fields.
 
 Time estimates use your chosen pace plus Naismith's rule (an extra minute for
 every 10 m of climb), so a time target gives shorter routes in the hills. The
@@ -193,6 +209,38 @@ curl -X POST "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/pages/pr
 
 ### Ready-made path tiles
 
+### Runs
+
+The same paths cost a runner and a walker differently, so the path network is
+priced afresh for a run (`Going` in `src/engine/profile.ts`).
+
+- **Underfoot.** Every way is sealed, firm, soft or rough, from its `surface`
+  and `tracktype` where the map gives them, and otherwise from what kind of
+  way it is (an undescribed path is taken to be earth; anything else,
+  tarmac). "Roads" prefers sealed and firm ground and stops minding a quiet
+  street or a pavement; "Trails" is the walker's taste, with made-up paths
+  marked down a little; "Either" sits between.
+- **What breaks a run.** A flight of steps costs four times its length, a
+  stile sixty metres and a kissing gate twenty, and mud, sand, rock, fords and
+  scrambly ground far more than they cost a walker. A main road with no
+  pavement is as bad at any speed.
+- **Shape.** Out and back along the same path is a poor walk and a perfectly
+  good run, so it is not marked down; and the best short circuit from the
+  start is offered two or three times round as laps, beside the single
+  rounds, to be chosen or not on the same score.
+- **Time.** A runner does not lose a minute to every 10 m of climb. Each metre
+  climbed counts as eight along the flat (which is what Naismith's rule comes
+  to at walking pace, and holds for fell runners' times), so the pace chosen
+  is slowed in proportion. Times are given to the minute.
+- **Grades** read flat, undulating, hilly and mountainous, on a runner's
+  scale: 8, 20 and 40 m of climb a kilometre, or 50, 150 and 400 m in the
+  hardest 4 km.
+- **On the way.** No pub is planned into the middle of a run. A tap on the
+  route and a café at the finish are shown instead.
+- **While running**, turns are called from 170 m and again at 50 m (90 m and
+  25 m at a walk), and each kilometre or mile is called with the time so far
+  and the time for the last one.
+
 Left to itself the app asks public Overpass servers to work out the paths of
 each area it is shown. Those servers are shared and often full, which is where
 nearly all of a slow first search goes. The fix is to do that work once for
@@ -203,7 +251,8 @@ scripts/build-tiles.sh <output dir>
 ```
 
 downloads OpenStreetMap extracts for the UK and Ireland (plus the Isle of Man),
-keeps what the app uses, works out the scenery along every path, and cuts it
+keeps what the app uses, works out the scenery along every path, notes the
+stiles and kissing gates on each, and cuts it
 into one small file per map tile with a `manifest.json` listing them: about
 11,000 files and 850 MB in all, in around twenty minutes. It needs `osmium-tool`. The tiles hold exactly
 what a live query would have returned, because both go through the same code.
@@ -219,6 +268,7 @@ Try the engine without the UI:
 npx tsx scripts/try-suggest.ts 54.6013 -3.1347 10            # 10 km from Keswick
 npx tsx scripts/try-suggest.ts 53.3649 -1.8160 180min linear # 3 hours from Edale, one-way only
 STOP=pub HILLS=gentle npx tsx scripts/try-suggest.ts 54.6006 -3.1347 10   # with a pub stop, flatter
+MODE=run SURFACE=road npx tsx scripts/try-suggest.ts 53.8008 -1.5491 10   # a 10K on tarmac from Leeds
 ```
 
 ## How it works
@@ -475,6 +525,17 @@ Attribution for whichever layers are showing is displayed on the map.
 - **Not for navigation in poor conditions.** Terrain difficulty is only
   roughly reflected (routes over ground tagged as demanding are flagged).
   Carry a proper map in the hills.
+- **Surfaces, stiles and lighting are only as good as the map.** What a path
+  is made of is recorded for a minority of them: the rest are guessed from the
+  kind of way, so a "firm" share is an estimate. Stiles and kissing gates are
+  well mapped in some counties and hardly at all in others, so "no stiles"
+  means none recorded. Street lighting is on the map for a minority of
+  streets; the lit-streets option leans on streets among houses where the map
+  is silent, and cannot promise any of them is lit.
+- **Turn prompts on a watch depend on the watch.** The TCX course follows
+  Garmin's course-point format, which most makers read; some watches and
+  apps show the points without announcing them, and names are cut to ten
+  characters. Guidance in the app itself still needs the screen on.
 - **Postcodes are the UK's only.** A British or Northern Irish postcode
   works, whole or part typed ("CA12", "LS5 3"), and puts the start at the
   middle of that postcode. Irish Eircodes cannot be looked up (they are not
@@ -491,7 +552,8 @@ Attribution for whichever layers are showing is displayed on the map.
 ## Ideas for later
 
 - Offline maps for a whole area, and finding walks offline.
-- Stiles and gates, once the map files carry them: a count per walk, and walks with fewer for dogs.
+- Miles-first presets for runs (5 miles, 10 miles), and a marathon.
+- Sending a route straight to a watch maker's account, where they allow it, in place of a file.
 - Open access land in Wales, and routing across access land and Scottish hillsides where there is no mapped path.
 - A setting for how much scenery should count against distance and directness.
 - Live departures where operators publish them.

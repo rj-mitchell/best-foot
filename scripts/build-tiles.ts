@@ -28,6 +28,7 @@ import { latToTileY, lonToTileX, tileKey, type Tile } from '../src/engine/geo';
 import {
   isPlace,
   isWalkWay,
+  markBarriers,
   parseOverpass,
   splitIntoTiles,
   TILE_VERSION,
@@ -123,6 +124,9 @@ let waysSeen = false;
 const routes: OsmRoute[] = [];
 /** Way id → the waymarked routes that use it. */
 const routesOfWay = new Map<number, number[]>();
+/** Stiles and kissing gates, by the map's id for the point each stands at. */
+const stileIds = new Set<number>();
+const gateIds = new Set<number>();
 
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   if (++counts.lines % 2_000_000 === 0) say(`${(counts.lines / 1e6).toFixed(0)}M objects read, ${counts.ways} ways kept`);
@@ -143,7 +147,11 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
 
   if (type === 'n') {
     if (isNaN(lat) || isNaN(lon)) continue;
+    if (tagField.length < 2) continue;
     const tags = tagsOf(tagField);
+    // Nodes come before the ways they are on, so these are known by the time a path is read.
+    if (tags.barrier === 'stile') stileIds.add(id);
+    else if (tags.barrier === 'kissing_gate') gateIds.add(id);
     if (isPlace('node', tags)) dropPoi({ type: 'node', id, tags, lat, lon });
   } else if (type === 'w') {
     const nodes: number[] = [];
@@ -193,6 +201,7 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (isWalkWay(tags)) {
       const way = parseOverpass({ elements: [{ type: 'way', id, tags, nodes, geometry }] }).ways[0];
       if (way) {
+        markBarriers([way], stileIds, gateIds);
         drop('w', way, south, west, north, east);
         counts.ways++;
       }
@@ -243,7 +252,7 @@ for (const g of groups) {
 groups.length = 0;
 groupsOfWay.clear();
 flush();
-say(`read ${counts.lines} objects: ${counts.ways} ways, ${counts.places} places, ${counts.routes} waymarked routes, ${counts.scenery} pieces of scenery`);
+say(`read ${counts.lines} objects: ${counts.ways} ways, ${counts.places} places, ${counts.routes} waymarked routes, ${counts.scenery} pieces of scenery, ${stileIds.size} stiles, ${gateIds.size} kissing gates`);
 
 /* ---------- pass 2 ---------- */
 const built = Date.now();

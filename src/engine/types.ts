@@ -16,6 +16,10 @@ export interface OsmWay {
   scenic?: string;
   /** The named water it runs beside, if any: "River Ouse", "Derwent Water". */
   beside?: string;
+  /** Where along it there is a stile to climb: positions in `nodes`. Absent when there is none. */
+  stiles?: number[];
+  /** …and where there is a kissing gate to squeeze through. */
+  gates?: number[];
 }
 
 /** A waymarked walking route (OSM route relation), e.g. "Cumbria Way". */

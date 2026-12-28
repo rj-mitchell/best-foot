@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { RouteResult } from '../../engine/planner';
 import type { DoneWalk, Track } from '../done';
-import { fmtDist, fmtDuration, type Units } from '../format';
+import { fmtDist, fmtDuration, fmtPace, type Units } from '../format';
 
 /** One to five stars, as buttons or (with no `onRate`) just to look at. */
 export function Stars({ value, onRate }: { value: number; onRate?: (n: number) => void }) {
@@ -41,12 +41,14 @@ export function FinishSheet({ route, track, units, onKeep, onDiscard, onResume }
   const [note, setNote] = useState('');
   const mins = (track.latest - track.started) / 60000;
   const whole = track.walked > 0.85 * route.length;
+  const run = route.mode === 'run';
   return (
     <div class="panel walked">
-      <h2 class="panel-title">{whole ? 'Walk finished' : 'Walk stopped'}</h2>
+      <h2 class="panel-title">{run ? (whole ? 'Run finished' : 'Run stopped') : whole ? 'Walk finished' : 'Walk stopped'}</h2>
       <div class="walked-title">{route.title}</div>
       <div class="walked-stats">
-        <b>{fmtDist(track.walked, units)}</b> walked in <b>{fmtDuration(mins)}</b>
+        <b>{fmtDist(track.walked, units, run ? 2 : undefined)}</b> {run ? 'run' : 'walked'} in <b>{fmtDuration(mins, run)}</b>
+        {run && track.walked > 300 && mins > 0.5 && <span> · {fmtPace((mins * 60) / (track.walked / 1000), units)}</span>}
         {!whole && <span class="muted"> · of {fmtDist(route.length, units)}</span>}
       </div>
       <p class="hint">How was it? This is for your own record: it does not change which walks are suggested.</p>

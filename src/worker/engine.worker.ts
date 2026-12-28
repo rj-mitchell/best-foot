@@ -72,8 +72,8 @@ const handlers: {
   ) => Promise<Methods[M]['result']>;
 } = {
   suggest: (args, progress, first) => planner.suggest(args, progress, first),
-  route: (args, progress) => planner.route(args.waypoints, args.paceKmh, progress),
-  trace: (args, progress) => planner.trace(args.line, args.paceKmh, args.title, args.shape, progress),
+  route: (args, progress) => planner.route(args.waypoints, args.paceKmh, progress, args.who),
+  trace: (args, progress) => planner.trace(args.line, args.paceKmh, args.title, args.shape, progress, args.who),
   transit: (args) => planner.transit(args.from, args.to, args.when),
   trails: async (args) => trailsGeoJSON(await planner.loadTiles(args.bbox)),
   warm: (args) => planner.warm(args.start, args.meters),

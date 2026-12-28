@@ -1,5 +1,6 @@
 import { reverseTurns } from '../engine/turns';
 import type { RouteResult } from '../engine/planner';
+import { walkingMinutes } from '../engine/elevation';
 
 /** A stop for a break is worth having from this far round a walk to this far. */
 const BREAK_FROM = 0.3;
@@ -34,7 +35,7 @@ export function reverseRoute(r: RouteResult, paceKmh: number): RouteResult {
     end: r.start,
     ascent: r.descent,
     descent: r.ascent,
-    minutes: (r.length / 1000 / paceKmh) * 60 + r.descent / 10,
+    minutes: walkingMinutes(r.length, r.descent, paceKmh, r.mode === 'run'),
     profile: r.profile
       ? { dist: r.profile.dist.map((d) => total - d).reverse(), ele: [...r.profile.ele].reverse() }
       : null,

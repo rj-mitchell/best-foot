@@ -1,7 +1,7 @@
 import type { RouteResult } from '../../engine/planner';
 import { gradeOf, hardestStretch } from '../../engine/elevation';
 import { daylight } from '../daylight';
-import { GRADE_LABEL, fmtClimb, fmtClock, fmtDist, fmtDuration, fmtHeadway, type Units } from '../format';
+import { GRADE_LABEL, GRADE_LABEL_RUN, fmtClimb, fmtClock, fmtDist, fmtDuration, fmtHeadway, fmtShort, type Units } from '../format';
 import { POI_ICON } from '../icons';
 import { kindsOf, RideIcon } from './RideIcon';
 
@@ -63,10 +63,11 @@ interface Props {
 }
 
 export function GradeBadge({ route }: { route: RouteResult }) {
-  const grade = gradeOf(route.length, route.ascent, route.profile ? hardestStretch(route.profile.dist, route.profile.ele) : 0, route.demanding);
+  const run = route.mode === 'run';
+  const grade = gradeOf(route.length, route.ascent, route.profile ? hardestStretch(route.profile.dist, route.profile.ele) : 0, route.demanding, run);
   return (
     <span class={`badge badge-grade-${grade}`} title="Graded by how steeply it climbs and by its hardest stretch, not by its length">
-      {GRADE_LABEL[grade]}
+      {(run ? GRADE_LABEL_RUN : GRADE_LABEL)[grade]}
     </span>
   );
 }
@@ -76,6 +77,12 @@ export function RouteCard({ route, colour, units, selected, depart, onSelect, on
   const stop = route.refreshment;
   const light = depart ? daylight(route.start, depart, route.minutes) : null;
   const scenery = sceneryShort(route, units);
+  const run = route.mode === 'run';
+  // For a run: water on the way, and somewhere for afterwards.
+  const tap = run ? route.highlights.find((h) => h.kind === 'tap' && h.at > 0.2 * route.length) : undefined;
+  const after = run ? route.atFinish?.find((p) => p.kind === 'cafe' || p.kind === 'pub') : undefined;
+  const L = route.length || 1;
+  const sealed = route.ground ? Math.round(((route.ground.hard + route.ground.firm) / L) * 100) : null;
   return (
     <li class={`card ${selected ? 'card-selected' : ''}`} style={{ '--route': colour }}>
       <button class="card-main" onClick={selected ? onOpen : onSelect} aria-pressed={selected}>
@@ -90,15 +97,31 @@ export function RouteCard({ route, colour, units, selected, depart, onSelect, on
         <div class="card-title">{route.title}</div>
         <div class="card-stats">
           <b>{fmtDist(route.length, units)}</b>
-          <span>{fmtDuration(route.minutes)}</span>
+          <span>{fmtDuration(route.minutes, run)}</span>
           <span>↑ {fmtClimb(route.ascent, units)}</span>
           <span>{offRoadPct(route)}% off-road</span>
+          {run && sealed !== null && <span>{sealed}% firm</span>}
         </div>
         <KindBar route={route} />
         {scenery.length > 0 && <div class="card-scenery">{scenery.join(' · ')}</div>}
         {stop && (
           <div class="card-transit">
             <span aria-hidden="true">{POI_ICON[stop.kind]}</span> {stop.name} at {fmtDist(stop.at, units, 1)}
+          </div>
+        )}
+        {tap && (
+          <div class="card-transit">
+            <span aria-hidden="true">{POI_ICON.tap}</span> Drinking water at {fmtDist(tap.at, units, 1)}
+          </div>
+        )}
+        {after && (
+          <div class="card-transit">
+            <span aria-hidden="true">{POI_ICON[after.kind]}</span> {after.name} at the finish
+          </div>
+        )}
+        {run && ((route.stiles ?? 0) > 0 || (route.steps ?? 0) >= 30) && (
+          <div class="card-transit">
+            {[route.stiles ? `${route.stiles} stile${route.stiles === 1 ? '' : 's'}` : '', (route.steps ?? 0) >= 30 ? `${fmtShort(route.steps!, units)} of steps` : ''].filter(Boolean).join(' · ')}
           </div>
         )}
         {light?.afterDark && (

@@ -501,6 +501,14 @@ What these terms ask of whoever publishes the app, beyond what the code does:
 - **None of them promises to be there.** Each failure is reported in the app
   and the rest carries on.
 
+## Licence
+
+The app's own code is under the [MIT licence](LICENSE). That covers the code
+only. The path tiles the build makes, and the recorded extract the tests use,
+are OpenStreetMap data under the Open Database Licence; the other sources
+above keep their own terms. The libraries the app is built with (MapLibre GL
+JS, Preact) carry their own open licences.
+
 ## Limitations
 
 - **Without ready-made tiles, map data can be slow.** A host that carries the

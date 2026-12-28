@@ -196,6 +196,10 @@ function Terms() {
         the law allows, those who make Best Foot accept no liability for loss, damage or injury arising from its use. Nothing here limits any
         liability that cannot by law be limited, including for death or personal injury caused by negligence.
       </p>
+      <p>
+        The app's own code is open source, free for anyone to use, copy and change under the MIT licence. The map data and other material it
+        draws on belong to those credited below, on their own terms.
+      </p>
       <h3>Whose work this is built on</h3>
       <ul class="credits">
         <li>

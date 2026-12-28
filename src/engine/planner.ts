@@ -28,7 +28,7 @@ import {
   type Highlight,
   type Shape,
 } from './suggest';
-import { dayTimetable, nextMorning, reachableStops, ukDayOf, type ReachableStop, type ServiceSummary, type TransitInfo } from './transit';
+import { dayTimetable, discomfort, nextMorning, reachableStops, ukDayOf, type ReachableStop, type ServiceSummary, type TransitInfo } from './transit';
 import { whyWalk } from './why';
 import { isRefreshment, type Kind, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
@@ -427,6 +427,17 @@ function titleFor(
   }
   const dir = COMPASS[Math.round(bearing(coords[0], coords[1], lat / n, lon / n) / 45) % 8];
   return `${kind[0].toUpperCase()}${kind.slice(1)} ${going.mode === 'run' ? 'run' : 'walk'} to the ${dir}${startName ? ` of ${startName}` : ''}`;
+}
+
+/**
+ * How much a walk gains by ending at this stop, for the ride back it offers: a direct one, a quick
+ * one, and one by rail (a station counts as its best kind of service). Worth about as much as
+ * ending a tenth nearer the length asked for: enough to choose the station over the bus stop
+ * between two good walks, not enough to choose a poor walk.
+ */
+export function rideWorth(stop: Pick<ReachableStop, 'rides' | 'minutes' | 'modes'>): number {
+  const seat = stop.modes.length ? Math.min(...stop.modes.map(discomfort)) : 10;
+  return (stop.rides === 1 ? 0.05 : 0) + 0.1 * (1 - seat / 10) + 0.05 * (1 - Math.min(1, stop.minutes / 60));
 }
 
 /** Keep the services a walker would actually use: drop roundabout and one-off ones when better exist. */
@@ -1060,11 +1071,9 @@ export class Planner {
             const cands = favourStops(
               await this.withHeights(generateLinear(linGraph, ls.vertex, D, inBand, { via: viaFor(linGraph) }), D),
             );
-            // Prefer direct, quick rides back when routes are otherwise similar.
-            for (const c of cands) {
-              const s = inBand[c.stop!];
-              c.score += s.rides === 1 ? 0.05 : 0;
-            }
+            // Prefer the better ride back when routes are otherwise similar: direct, quick, and by
+            // train or tram sooner than by bus, though that end may be a little further to walk to.
+            for (const c of cands) c.score += rideWorth(inBand[c.stop!]);
             linear = await measure(pickDiverse(linGraph, cands, choosy ? 9 : 6, 0.7), linGraph);
             linear = linear.filter((l) => fit(l.r) <= 0.25);
           }

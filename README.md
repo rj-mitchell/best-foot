@@ -109,7 +109,12 @@ everything runs in the browser, on open data.
   The app reads that day's timetable and shows which service, where to board,
   how often it runs ("every 30–60 min"), the next departures after you expect
   to finish, and the last one. You can flip any one-way walk to "ride first",
-  taking the bus out and walking home.
+  taking the bus out and walking home. Where there is a choice the better
+  ride comes first: the quickest door to door, counting the walk to it, the
+  wait a thin timetable means and any change, and a train or tram sooner than
+  a bus, though its station is a few minutes further. Between two good walks
+  the one that ends at a station is preferred to the one that ends at a bus
+  stop.
   The ride need not stop at the very start: one that sets you down within 25
   minutes' walk of it counts, and the walk says how far that is.
   Searched for late at night, when nothing runs back, one-way walks are still

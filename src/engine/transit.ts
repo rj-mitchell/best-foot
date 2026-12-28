@@ -187,6 +187,36 @@ export function modeName(mode: string): string {
   return MODE_NAME[mode] ?? 'Service';
 }
 
+/**
+ * How much less pleasant than a train each kind of ride is to sit on, as minutes added to its
+ * journey: a bus that takes as long as the train, door to door, is the worse way home by this much.
+ */
+export function discomfort(mode: string): number {
+  const kind = modeName(mode);
+  if (kind === 'Train' || kind === 'Funicular' || kind === 'Cable car') return 0;
+  if (kind === 'Ferry') return 2;
+  if (kind === 'Tram' || kind === 'Metro' || kind === 'Underground') return 3;
+  if (kind === 'Coach') return 6;
+  return 10;
+}
+
+/**
+ * What a service costs to use, in minutes: the journey door to door, and on top of it the things
+ * that make one way home worse than another of the same length. Walking to and from it counts half
+ * as much again (so a ride that stops by the start beats one a walk away, other things equal);
+ * each change, the wait a thin timetable means, and a bus rather than a train all count too. So a
+ * train from a station ten minutes off is preferred to a bus from the door, and one twenty-five
+ * minutes off is not.
+ */
+export function serviceCost(s: ServiceSummary): number {
+  const js = s.journeys;
+  const onFoot = median(js.map((j) => j.walkBefore + j.walkAfter));
+  const gap = s.headway ? (s.headway.lo + s.headway.hi) / 2 : Infinity;
+  const waiting = js.length < 2 ? 40 : js.length < 4 ? 20 : Math.min(15, gap / 4);
+  const seat = Math.max(0, ...js[0].rides.map((r) => discomfort(r.mode)));
+  return s.typicalMinutes + 0.5 * onFoot + 12 * s.changes + waiting + seat;
+}
+
 const isRide = (l: ApiLeg) => l.mode !== 'WALK' && l.mode !== 'BIKE' && l.mode !== 'CAR';
 
 /**
@@ -316,11 +346,9 @@ export function summarise(journeys: Journey[]): ServiceSummary[] {
       changes: j0.rides.length - 1,
     });
   }
-  // Direct before changes, then most frequent, then quickest.
-  out.sort(
-    (a, b) =>
-      a.changes - b.changes || b.journeys.length - a.journeys.length || a.typicalMinutes - b.typicalMinutes,
-  );
+  // Best first: the quickest and most comfortable way, all told (see serviceCost).
+  const cost = new Map(out.map((s) => [s, serviceCost(s)]));
+  out.sort((a, b) => cost.get(a)! - cost.get(b)! || b.journeys.length - a.journeys.length);
   return out;
 }
 

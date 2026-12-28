@@ -210,6 +210,38 @@ export interface WalkStats {
   range: number;
 }
 
+/** A stretch of a walk to be warned of: where it begins and ends, in metres from the start. */
+export interface Hazard {
+  kind: 'tidal' | 'range';
+  from: number;
+  to: number;
+}
+
+/**
+ * Where on a walk the tide covers the way, and where it crosses a firing range: each as a stretch,
+ * to the nearest edge of the graph. Stretches of a kind that all but touch are one stretch, and a
+ * few metres of either are not worth a word.
+ */
+export function hazardsOf(g: Graph, walk: Walk): Hazard[] {
+  const out: Hazard[] = [];
+  const add = (kind: Hazard['kind'], from: number, to: number) => {
+    const last = [...out].reverse().find((h) => h.kind === kind);
+    if (last && from - last.to < 150) last.to = to;
+    else out.push({ kind, from, to });
+  };
+  let at = 0;
+  for (const ei of walk.edges) {
+    const e = g.edges[ei];
+    if ((e.tidal ?? 0) >= 10) add('tidal', at, at + e.len);
+    if ((e.range ?? 0) >= 10) add('range', at, at + e.len);
+    at += e.len;
+  }
+  return out
+    .filter((h) => h.to - h.from >= (h.kind === 'tidal' ? 20 : 50))
+    .map((h) => ({ kind: h.kind, from: Math.round(h.from), to: Math.round(h.to) }))
+    .sort((a, b) => a.from - b.from);
+}
+
 export function walkStats(g: Graph, walk: Walk): WalkStats {
   const byKind: Record<Kind, number> = { path: 0, track: 0, lane: 0, road: 0 };
   let length = 0;

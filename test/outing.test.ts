@@ -80,14 +80,14 @@ describe('the forecast for a walk', () => {
     const a = await forecast({ lat: 54.07123, lon: -2.15456 }, 233, net, 1000);
     await forecast({ lat: 54.0744, lon: -2.1512 }, 240, net, 2000);
     expect(a).toHaveLength(1);
-    expect(asked).toEqual(['https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=54.07&lon=-2.15&altitude=250']);
+    expect(asked).toEqual(['/api/weather?lat=54.07&lon=-2.15&alt=250']);
     // Half an hour on it is asked again; and a failure is not remembered.
     await forecast({ lat: 54.07123, lon: -2.15456 }, 233, net, 1000 + 31 * 60000);
     expect(asked).toHaveLength(2);
     const down = (async () => reply({}, 503)) as unknown as typeof fetch;
     await expect(forecast({ lat: 50, lon: -5 }, undefined, down, 0)).rejects.toThrow();
     await expect(forecast({ lat: 50, lon: -5 }, undefined, net, 1)).resolves.toHaveLength(1);
-    expect(asked[2]).toBe('https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=50.00&lon=-5.00');
+    expect(asked[2]).toBe('/api/weather?lat=50.00&lon=-5.00');
   });
 
   it('gives the top of a hill its own forecast only when it is well above the start', () => {

@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { Graph } from '../src/engine/graph';
 import { buildQuery, OVERPASS_ENDPOINTS, parseOverpass } from '../src/engine/osm';
 import type { RouteResult } from '../src/engine/planner';
-import { shortestPath, walkStats } from '../src/engine/route';
+import { hazardsOf, shortestPath, walkStats } from '../src/engine/route';
 import { markScenic, RANGE, riskAlong, scenicClass, scenicFlags, TIDAL, type ScenicFeature } from '../src/engine/scenic';
 import { rateWalk, TIDE_LIMIT } from '../src/engine/suggest';
 import type { OsmWay } from '../src/engine/types';
-import { cautionsOf, topOf } from '../src/ui/cautions';
+import { cautionsOf, reportLink, topOf } from '../src/ui/cautions';
+import { Guide, hazardNear } from '../src/ui/guide';
+import { reverseRoute } from '../src/ui/reverse';
 
 const LAT0 = 55;
 const LON0 = -2;
@@ -186,5 +188,69 @@ describe('starting by the shore', () => {
     expect(Math.round((s.lat - LAT0) * 111000)).toBe(80);
     const only = Graph.build(ways([{ pts: [[0, 0], [400, 0], [2400, 0]], tags: { highway: 'path', tidal: 'yes' } }]), [], []);
     expect(only.snap({ lat, lon }, 600)!.dist).toBeCloseTo(10, 0);
+  });
+});
+
+describe('warned on the way', () => {
+  it('finds where on a walk the tide covers the way', () => {
+    const list = ways([
+      { pts: [[0, 0], [300, 0]], tags: { highway: 'path' } },
+      { pts: [[300, 0], [700, 0]], tags: { highway: 'path', tidal: 'yes' } },
+      { pts: [[700, 0], [1000, 0]], tags: { highway: 'path' } },
+    ]);
+    const g = Graph.build(list, [], []);
+    const a = g.snap({ lat: at(0, 0)[0], lon: at(0, 0)[1] }, 50)!;
+    const b = g.snap({ lat: at(1000, 0)[0], lon: at(1000, 0)[1] }, 50)!;
+    const walk = shortestPath(g, a.vertex, b.vertex)!;
+    const hz = hazardsOf(g, walk);
+    expect(hz).toHaveLength(1);
+    expect(hz[0].kind).toBe('tidal');
+    expect(Math.abs(hz[0].from - 300)).toBeLessThan(5);
+    expect(Math.abs(hz[0].to - 700)).toBeLessThan(5);
+  });
+
+  const hazards = [{ kind: 'tidal' as const, from: 1000, to: 1400 }, { kind: 'range' as const, from: 3000, to: 5000 }];
+  const fix = (along: number) => ({ along, off: 2 }) as Parameters<Guide['update']>[0];
+
+  it('says so once, shortly before each stretch, and buzzes', () => {
+    const g = new Guide([], 8000, 'km', false, hazards);
+    expect(g.update(fix(500), 5, 0)).toBeNull();
+    const said = g.update(fix(880), 5, 10)!;
+    expect(said.text).toMatch(/^Take care\. The next 400 metres is covered at high tide/);
+    expect(said.alert).toBe(true);
+    expect(g.update(fix(950), 5, 20)).toBeNull();
+    expect(g.update(fix(1200), 5, 30)).toBeNull();
+    expect(g.update(fix(2900), 5, 40)!.text).toMatch(/crosses a military firing range.*red flags/);
+    expect(g.update(fix(4000), 5, 50)).toBeNull();
+  });
+
+  it('says nothing of a stretch joined half way along, where it is too late to choose', () => {
+    const g = new Guide([], 8000, 'km', false, hazards);
+    expect(g.update(fix(1300), 5, 0)).toBeNull();
+  });
+
+  it('warns a runner from further back', () => {
+    const walk = new Guide([], 8000, 'km', false, hazards);
+    const run = new Guide([], 8000, 'km', true, hazards);
+    expect(walk.update(fix(780), 5, 0)).toBeNull();
+    expect(run.update(fix(780), 5, 0)!.text).toMatch(/high tide/);
+  });
+
+  it('shows it on the bar for as long as it applies', () => {
+    expect(hazardNear(hazards, 500, 'km')).toBeNull();
+    expect(hazardNear(hazards, 900, 'km')).toBe('🌊 Covered at high tide in 100 m: only with the tide out');
+    expect(hazardNear(hazards, 1300, 'km')).toMatch(/^🌊 Covered at high tide for 100 m more/);
+    expect(hazardNear(hazards, 1500, 'km')).toBeNull();
+    expect(hazardNear(hazards, 4000, 'km')).toMatch(/^🚩 Firing range for 1(\.0)? km more: only if it is open/);
+    expect(hazardNear(undefined, 4000, 'km')).toBeNull();
+  });
+
+  it('turns the stretches round with the route', () => {
+    const r = { coords: [LAT0, LON0, LAT0 + 0.01, LON0], length: 8000, hazards, highlights: [], start: { lat: LAT0, lon: LON0 }, end: { lat: LAT0 + 0.01, lon: LON0 }, ascent: 0, descent: 0, minutes: 100, profile: null, shape: 'linear' } as unknown as RouteResult;
+    expect(reverseRoute(r, 4.5).hazards).toEqual([{ kind: 'range', from: 3000, to: 5000 }, { kind: 'tidal', from: 6600, to: 7000 }]);
+  });
+
+  it('opens a note on the map at the middle of the route', () => {
+    expect(reportLink({ coords: [54, -3, 54.01, -3.01, 54.02, -3.02, 54.03, -3.03] })).toBe('https://www.openstreetmap.org/note/new#map=15/54.02000/-3.02000');
   });
 });

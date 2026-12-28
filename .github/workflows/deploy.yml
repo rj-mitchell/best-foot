@@ -75,6 +75,14 @@ jobs:
           cp -r tiles dist/tiles
           echo "$(find dist -type f | wc -l) files, $(du -sh dist | cut -f1)"
 
+      # The tests check the parts; this opens what was built in a browser and asks it for a walk.
+      - name: Try the app before it goes out
+        if: steps.cf.outputs.ready == 'true'
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          node scripts/smoke.cjs dist
+
       - name: Deploy to Cloudflare Pages
         if: steps.cf.outputs.ready == 'true'
         run: npx wrangler@4 pages deploy dist --project-name trails --branch main --commit-dirty=true

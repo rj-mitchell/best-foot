@@ -15,6 +15,8 @@ export const TRANSITOUS = 'https://api.transitous.org/api';
  */
 export const WALK_TO_RIDE = 1500;
 
+const QUARTER = 15 * 60000;
+
 export interface Stop extends LatLon {
   id: string;
   name: string;
@@ -90,7 +92,8 @@ export async function reachableStops(
     '/v6/one-to-all',
     {
       one: ll(origin),
-      time: time.toISOString(),
+      // To the quarter hour: near enough, and the same question asked again a minute later is the same question.
+      time: new Date(Math.round(time.getTime() / QUARTER) * QUARTER).toISOString(),
       arriveBy: !opts.outbound,
       maxTravelTime: opts.maxMinutes ?? 75,
       maxTransfers: 1,

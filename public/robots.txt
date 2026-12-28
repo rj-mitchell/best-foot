@@ -1,0 +1,5 @@
+# Best Foot: one page, and nothing to keep anyone out of.
+User-agent: *
+Allow: /
+Disallow: /tiles/
+Disallow: /api/

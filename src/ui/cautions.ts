@@ -69,3 +69,13 @@ export function cautionsOf(r: RouteResult, when: Date, units: Units): Caution[] 
   }
   return out;
 }
+
+/**
+ * Where to tell the map's makers that a path is wrong: a new note on OpenStreetMap, opened over
+ * the middle of the route for the pin to be dragged to the spot. Fixed there, it is fixed here
+ * when the paths are next rebuilt, and for everyone else who uses the map.
+ */
+export function reportLink(route: Pick<RouteResult, 'coords'>): string {
+  const mid = 2 * Math.floor(route.coords.length / 4);
+  return `https://www.openstreetmap.org/note/new#map=15/${route.coords[mid].toFixed(5)}/${route.coords[mid + 1].toFixed(5)}`;
+}

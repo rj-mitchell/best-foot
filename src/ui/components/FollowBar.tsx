@@ -4,7 +4,7 @@ import type { RouteResult } from '../../engine/planner';
 import { addFix, newTrack, resumeTrack, storeTrack, type Track } from '../done';
 import { cumulative, locate, type Progress } from '../follow';
 import { fmtDist, fmtDuration, fmtPace, fmtShort, type Units } from '../format';
-import { buzz, Guide, nextTurn, OFF, speak } from '../guide';
+import { buzz, Guide, hazardNear, nextTurn, OFF, speak } from '../guide';
 
 interface Props {
   route: RouteResult;
@@ -53,7 +53,7 @@ export function FollowBar({ route, units, voice, onVoice, onPosition, onStop }: 
       setError('This device does not share its location.');
       return;
     }
-    const guide = new Guide(route.turns, route.length, units, run);
+    const guide = new Guide(route.turns, route.length, units, run, route.hazards);
     // Pick up a walk that was being recorded when the app was closed.
     track.current = resumeTrack(route, Date.now()) ?? newTrack(route, Date.now());
     setWalked(track.current.walked);
@@ -118,6 +118,7 @@ export function FollowBar({ route, units, voice, onVoice, onPosition, onStop }: 
         : off
           ? `Off the route by ${fmtShort(off, units)}`
           : `${fmtDist(left, units)} to go · about ${fmtDuration(minsLeft, run)}`;
+  const danger = prog && !off && !done ? hazardNear(route.hazards, prog.along, units) : null;
   const turnLine = next ? `${next.dist < 20 ? 'Now' : `In ${fmtShort(next.dist, units)}`}: ${next.phrase.charAt(0).toLowerCase()}${next.phrase.slice(1)}` : '';
 
   // Pocket mode: the screen stays on but goes dark and ignores touches until it is held.
@@ -141,6 +142,7 @@ export function FollowBar({ route, units, voice, onVoice, onPosition, onStop }: 
             <div class="follow-sub">{paceLine || route.title}</div>
           )}
           {next && paceLine && <div class="follow-sub">{paceLine}</div>}
+          {danger && <div class="follow-danger">{danger}</div>}
           <div class="follow-track" aria-hidden="true">
             <span style={{ width: `${Math.round(((total - left) / (total || 1)) * 100)}%` }} />
           </div>

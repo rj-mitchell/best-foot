@@ -125,8 +125,9 @@ everything runs in the browser, on open data.
 - **Follow a walk.** Shows your position, distance left and time left, and the
   next turn ("In 60 m: turn left onto the bridleway"), and keeps the screen
   awake. Turns can be spoken aloud, and leaving the route gets a buzz and a
-  spoken warning. Pocket mode darkens the screen and ignores touches until
-  it is held.
+  spoken warning; so does coming up to ground the tide covers or to a firing
+  range, which the bar also shows for as long as it applies. Pocket mode
+  darkens the screen and ignores touches until it is held.
 - **Written directions.** Every walk has its turns as a list, with the named
   places passed between them, for anyone who would sooner read than be told.
 - **A record of walks done.** What is walked is recorded: distance, time and
@@ -163,6 +164,9 @@ everything runs in the browser, on open data.
   which outside services see what) and the terms and credits are at the foot
   of the search panel. The privacy page has a button that deletes everything
   the app has kept on the device.
+- **Put the map right.** Each route's page has a link that opens a note on
+  OpenStreetMap over the route, for saying that a path is wrong or missing.
+  Mended there, it is mended here when the paths are next rebuilt.
 
 Time estimates use your chosen pace plus Naismith's rule (an extra minute for
 every 10 m of climb), so a time target gives shorter routes in the hills. The
@@ -196,7 +200,9 @@ home screen both need HTTPS).
 The app is hosted on Cloudflare Pages as the project `trails`.
 
 `.github/workflows/deploy.yml` does the whole job: it tests and builds the app,
-builds the ready-made path tiles (below), and deploys both. It runs on every
+builds the ready-made path tiles (below), opens what it has built in a browser
+and asks it for a walk (`scripts/smoke.cjs`: a build that cannot find one from
+Keswick does not go out), and deploys. It runs on every
 push to the repository's default branch and once a month, so the paths keep up
 with OpenStreetMap. Until two repository secrets are set it only tests and
 builds; with them it deploys. They are `CLOUDFLARE_API_TOKEN` (a
@@ -209,6 +215,15 @@ npm run build
 scripts/build-tiles.sh dist/tiles     # optional: see below
 npx wrangler pages deploy dist --project-name trails --branch main
 ```
+
+Run from the top of the repository, that also deploys the one thing in the app
+that is not a file: `functions/api/weather.ts`, a Pages Function that fetches
+each square kilometre's forecast from MET Norway once and hands it to everyone
+who asks until it goes stale (try it with `npx wrangler pages dev dist`). Where
+the app is served without it, the app asks MET Norway itself.
+
+The site's address is built into the page for link previews: set `SITE_URL`
+when building for another (`SITE_URL=https://example.org npm run build`).
 
 Where that upload step is not available (it needs a second, short-lived
 credential that some locked-down environments cannot pass on), the app alone
@@ -473,9 +488,13 @@ What these terms ask of whoever publishes the app, beyond what the code does:
   be told (on its Matrix channel) before use passes roughly 720 journey
   requests a day.
 - **MET Norway** wants low-volume sites only to call it straight from the
-  browser; with real traffic it asks for a caching proxy, which this app,
-  having no server, does not have. Its terms are to be read and accepted by a
-  person.
+  browser; with real traffic it asks for a caching proxy. The app has one
+  (`functions/api/weather.ts`), which keeps each forecast until the service
+  says it is stale and names the site in its User-Agent, as the terms ask. The
+  terms themselves are to be read and accepted by a person.
+- **Transitous** is asked as little as can be: stops and timetables once
+  fetched are kept on the device for six hours (`src/engine/remember.ts`), so
+  a search repeated, or a saved route reopened, asks nothing.
 - **The public Overpass servers** are a last resort only (when the app's own
   tiles cannot be had), and the main one, overpass-api.de, is not used at all:
   its keepers ask that public apps do not lean on it.
@@ -598,6 +617,8 @@ What these terms ask of whoever publishes the app, beyond what the code does:
 ## Ideas for later
 
 - Offline maps for a whole area, and finding walks offline.
+- Loading the map library after the first screen has drawn (it is two thirds
+  of the app's size, and the search panel waits for it).
 - Miles-first presets for runs (5 miles, 10 miles), and a marathon.
 - Sending a route straight to a watch maker's account, where they allow it, in place of a file.
 - Open access land in Wales, and routing across access land and Scottish hillsides where there is no mapped path.

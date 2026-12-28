@@ -1,4 +1,4 @@
-import { cautionsOf } from '../cautions';
+import { cautionsOf, reportLink } from '../cautions';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { inScotland, type LatLon } from '../../engine/geo';
 import { openAt } from '../../engine/hours';
@@ -770,6 +770,10 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
         <button class="linkish" onClick={onSafety}>
           Before you set out
         </button>
+        {' · '}
+        <a href={reportLink(route)} target="_blank" rel="noopener">
+          Path wrong or missing? Tell OpenStreetMap
+        </a>
       </div>
     </div>
   );

@@ -3,3 +3,7 @@ dist
 .DS_Store
 *.local
 test/.cache
+.env
+.env.*
+tiles/
+.wrangler/

@@ -307,8 +307,8 @@ describe('which way round', () => {
   it('gets the road done first, and keeps the best till later', () => {
     const [lat, lon] = at(1500, 1000);
     const pike: Poi = { id: 'pike', kind: 'peak', lat, lon, name: 'Test Pike', ele: 600, info: { wikipedia: 'en:Test Pike' } };
-    // (A B-road: anything busier and the router would sooner walk the other three sides.)
-    const { g, c } = round([{ highway: 'tertiary' }, path, path, path], [pike]);
+    // (A minor road through a village, no pavement: anything busier or faster and the router would sooner walk the other three sides.)
+    const { g, c } = round([{ highway: 'tertiary', maxspeed: '30 mph', sidewalk: 'no' }, path, path, path], [pike]);
     const lean = directionLean(g, c);
     expect(lean.roads).toBeGreaterThan(0.03);
     // The pike comes a little before half way, which counts a little against this way round.

@@ -101,13 +101,20 @@ const BLOCKED = new Set(['no', 'private', 'customers', 'delivery', 'agricultural
  * footpath, with no pavement: in effect, how far round by path a walker would
  * go to avoid it. The busier and faster the traffic, the worse. (Larger
  * numbers were tried and sent walks 5 km round to avoid 1 km of quiet B-road.)
+ *
+ * A minor road through the country (tertiary) is set just above what it costs
+ * to go back along a path already walked (REUSE in suggest.ts), so that a walk
+ * returns the way it came sooner than along a road with traffic and no
+ * pavement; quiet lanes and streets are below it, and are taken to make a
+ * round of it. Tried against thirteen well-known walks, that took a fifth off
+ * the road walking suggested and added no retracing.
  */
 const ROAD_FACTOR: Record<string, number> = {
   living_street: 1.2,
   residential: 1.45,
   unclassified: 1.7,
   road: 1.8,
-  tertiary: 2.6,
+  tertiary: 3.3,
   secondary: 3.8,
   primary: 5.5,
   trunk: 9,

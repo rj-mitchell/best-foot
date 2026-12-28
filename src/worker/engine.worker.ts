@@ -3,6 +3,8 @@
 import { Elevation, type PngLoader } from '../engine/elevation';
 import { TileStore } from '../engine/osm';
 import { Planner } from '../engine/planner';
+import { remembering } from '../engine/remember';
+import { TRANSITOUS } from '../engine/transit';
 import type { TileData } from '../engine/types';
 import { IdbKV } from './idb';
 import type { Methods, Reply, Request, TrailsGeoJSON } from './protocol';
@@ -24,9 +26,12 @@ const pngLoader: PngLoader = async (url) => {
 const appRoot = import.meta.env.DEV ? new URL('/', self.location.href) : new URL('..', self.location.href);
 const readyTiles = (import.meta.env.VITE_TILES_URL as string | undefined) || new URL('tiles', appRoot).href;
 
+const store = new IdbKV();
 const planner = new Planner({
-  tiles: new TileStore(new IdbKV(), fetch, undefined, readyTiles),
+  tiles: new TileStore(store, fetch, undefined, readyTiles),
   elevation: new Elevation(pngLoader),
+  // Stops and timetables asked for once are kept on the device for some hours: see remember.ts.
+  fetchFn: remembering(store, (u, i) => fetch(u, i), TRANSITOUS),
 });
 
 /** Paths and tracks of the given tiles as map-ready lines. */

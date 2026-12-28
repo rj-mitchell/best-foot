@@ -11,7 +11,7 @@ import { openAt } from './hours';
 import { Graph } from './graph';
 import { going, setGoing, type Going, type Ground, type Mode, type Surface } from './profile';
 import { TILE_ZOOM, TileStore, type FetchLike } from './osm';
-import { joinWalks, shortestPath, walkCoords, walkStats, type Walk, type WalkStats } from './route';
+import { hazardsOf, joinWalks, shortestPath, walkCoords, walkStats, type Hazard, type Walk, type WalkStats } from './route';
 import type { ScenicLengths, WaterBeside } from './scenic';
 import {
   fameOf,
@@ -171,6 +171,8 @@ export interface RouteResult {
   tidal?: number;
   /** Metres across a military firing range or danger area: open on some days and closed on others. */
   range?: number;
+  /** Where those stretches are, so that someone following the route can be told as they come to one. */
+  hazards?: Hazard[];
   repeated: number;
   trails: { name: string; length: number }[];
   /** Metres beside water, on the coast, in woods, in open country, and somewhere grim. Absent on walks saved by older versions. */
@@ -621,6 +623,8 @@ export class Planner {
     const prof = pre?.profile ?? (await profileOf(this.deps.elevation, coords).catch(() => null));
     const ascent = prof?.ascent ?? 0;
     const n = coords.length;
+    // A run of laps goes round the same ground again: warned of on the first lap, which is warning enough.
+    const hazards = stats.tidal >= 20 || stats.range >= 50 ? hazardsOf(g, walk) : [];
     return {
       id: `r${nextId++}`,
       title: '',
@@ -637,6 +641,7 @@ export class Planner {
       ...(going.lit ? { lit: stats.lit } : {}),
       ...(stats.tidal >= 20 ? { tidal: Math.round(stats.tidal) } : {}),
       ...(stats.range >= 50 ? { range: Math.round(stats.range) } : {}),
+      ...(hazards.length ? { hazards } : {}),
       ascent,
       descent: prof?.descent ?? 0,
       profile: prof ? { dist: prof.dist, ele: prof.ele } : null,

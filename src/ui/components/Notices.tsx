@@ -133,7 +133,8 @@ function Privacy() {
       <h3>What is kept on your device</h3>
       <p>
         Your settings, the routes you save, the walks and runs you finish (with the track your phone recorded, your rating and your note), and
-        maps downloaded for use without signal. All of it stays in this browser on this device, and is there only to do what you asked of the
+        maps downloaded for use without signal. Paths, bus stops and timetables the app has looked up are also kept for a while, so that it need
+        not ask for them again. All of it stays in this browser on this device, and is there only to do what you asked of the
         app. You can remove it here at any time; clearing the site's data in your browser's settings does the same.
       </p>
       <Forget />
@@ -162,7 +163,8 @@ function Privacy() {
           <b>postcodes.io</b>: a postcode, when you type one.
         </li>
         <li>
-          <b>MET Norway</b>: where a route is, to about a kilometre, for its forecast.
+          <b>MET Norway</b>: where a route is, to about a kilometre, for its forecast. The app asks for this through its own site, which
+          passes the question on without saying who asked; only if that fails does your browser ask MET Norway itself.
         </li>
         <li>
           <b>Wikipedia, Wikidata and Wikimedia Commons</b>: the places a route passes, for what is written about them and their photographs.
@@ -336,7 +338,7 @@ export function Notices({ page, first, onPage, onClose }: Props) {
             </button>
           ))}
         </div>
-        <div class="notice-body" ref={body}>
+        <div class="notice-body" ref={body} tabIndex={0} role="region" aria-label={TITLE[page]}>
           <h2>{TITLE[page]}</h2>
           {page === 'safety' ? <Safety /> : page === 'privacy' ? <Privacy /> : <Terms />}
         </div>

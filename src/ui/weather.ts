@@ -60,6 +60,9 @@ export function readForecast(json: any): Hour[] {
   return out;
 }
 
+const MET = 'https://api.met.no/weatherapi/locationforecast/2.0/complete';
+const OWN = '/api/weather';
+
 const cache = new Map<string, { at: number; hours: Promise<Hour[]> }>();
 const FRESH = 30 * 60000;
 
@@ -73,13 +76,20 @@ export function forecast(at: LatLon, altitude?: number, fetchFn: typeof fetch = 
   const key = `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${alt ?? ''}`;
   const hit = cache.get(key);
   if (hit && now - hit.at < FRESH) return hit.hours;
-  const url = `https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${at.lat.toFixed(2)}&lon=${at.lon.toFixed(2)}${alt == null ? '' : `&altitude=${alt}`}`;
-  const hours = fetchFn(url, { headers: { Accept: 'application/json' } }).then(async (res) => {
+  const where = `lat=${at.lat.toFixed(2)}&lon=${at.lon.toFixed(2)}`;
+  const read = async (url: string) => {
+    const res = await fetchFn(url, { headers: { Accept: 'application/json' } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const got = readForecast(await res.json());
     if (!got.length) throw new Error('No forecast');
     return got;
-  });
+  };
+  // Through this site's own keeper of forecasts (functions/api/weather.ts), which asks the weather
+  // service once for everyone in the same square. Straight to the service only if that fails, as
+  // it does where the app is served without it.
+  const hours = read(`${OWN}?${where}${alt == null ? '' : `&alt=${alt}`}`).catch(() =>
+    read(`${MET}?${where}${alt == null ? '' : `&altitude=${alt}`}`),
+  );
   cache.set(key, { at: now, hours });
   hours.catch(() => cache.delete(key));
   return hours;

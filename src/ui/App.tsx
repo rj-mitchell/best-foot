@@ -520,7 +520,7 @@ export function App() {
   const inDetail = !!detailRoute && !following;
 
   return (
-    <div class={`app ${following ? 'is-following' : ''}`} style={{ '--sheet-h': following ? '0px' : sheet === 'peek' ? '132px' : '52dvh' }}>
+    <main class={`app ${following ? 'is-following' : ''}`} style={{ '--sheet-h': following ? '0px' : sheet === 'peek' ? '132px' : '52dvh' }}>
       <div key="map" ref={mapEl} class="map" />
 
       <div key="buttons" class="map-buttons">
@@ -756,6 +756,6 @@ export function App() {
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }

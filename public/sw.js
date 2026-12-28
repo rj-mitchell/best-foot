@@ -91,10 +91,14 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   // Ready-made path tiles are big and kept elsewhere (IndexedDB): don't store them twice.
   if (url.pathname.includes('/tiles/')) return;
+  // Forecasts are kept where they are asked for, and go stale: not for the shelf.
+  if (url.pathname.startsWith('/api/')) return;
   // Network first, so a new version is picked up straight away; cache as the offline fallback.
   event.respondWith(
     fetch(req)
       .then((res) => keep(SHELL, req, res))
-      .catch(() => caches.match(req, { cacheName: SHELL }).then((hit) => hit || caches.match('./', { cacheName: SHELL }))),
+      // A file is the same file whoever asked for it and however (a script tag and a plain request
+      // differ in their headers, which some servers say the answer varies by): match on the address.
+      .catch(() => caches.match(req, { cacheName: SHELL, ignoreVary: true }).then((hit) => hit || caches.match('./', { cacheName: SHELL, ignoreVary: true }))),
   );
 });

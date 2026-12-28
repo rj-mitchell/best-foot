@@ -7,10 +7,11 @@
  * can be tested; FollowBar does the speaking and the buzzing.
  */
 import type { RouteResult } from '../engine/planner';
+import type { Hazard } from '../engine/route';
 import type { Turn } from '../engine/turns';
 import { turnPhrase } from '../engine/turns';
 import type { Progress } from './follow';
-import type { Units } from './format';
+import { fmtShort, type Units } from './format';
 
 /** How far from the line counts as off it, given how good the fix is. */
 export const OFF = 40;
@@ -107,6 +108,17 @@ export function spoken(m: number, units: Units): string {
   return `${Math.max(10, Math.round(m / 10) * 10)} metres`;
 }
 
+/**
+ * A stretch to be warned of that someone `along` the route is coming up to or is on: what to show
+ * them, for as long as it applies. (What is said aloud, once, is the Guide's business.)
+ */
+export function hazardNear(hazards: Hazard[] | undefined, along: number, units: Units): string | null {
+  const h = hazards?.find((x) => along >= x.from - 200 && along <= x.to);
+  if (!h) return null;
+  const where = along < h.from ? `in ${fmtShort(Math.max(10, h.from - along), units)}` : `for ${fmtShort(Math.max(10, h.to - along), units)} more`;
+  return h.kind === 'tidal' ? `🌊 Covered at high tide ${where}: only with the tide out` : `🚩 Firing range ${where}: only if it is open`;
+}
+
 export interface Said {
   text: string;
   /** Worth a buzz as well: leaving the route. */
@@ -124,6 +136,8 @@ export class Guide {
   private began: { at: number; along: number } | null = null;
   private split: { n: number; at: number; whole: boolean } | null = null;
   private pending: { text: string; at: number } | null = null;
+  /** Stretches to be warned of that have been spoken of already. */
+  private warned = new Set<number>();
 
   constructor(
     private readonly turns: Turn[] | undefined,
@@ -131,7 +145,24 @@ export class Guide {
     private readonly units: Units,
     /** Running, not walking: turns are called from further back, and each kilometre or mile is called with its time. */
     private readonly run = false,
+    /** Where the tide covers the way or a firing range is crossed: said once each, on the way up to it. */
+    private readonly hazards: Hazard[] = [],
   ) {}
+
+  /** A stretch to be warned of that is now close ahead (or just begun) and has not been spoken of. */
+  private hazardAhead(along: number): string | null {
+    const lead = this.run ? 250 : 150;
+    for (let i = 0; i < this.hazards.length; i++) {
+      const h = this.hazards[i];
+      if (this.warned.has(i) || along < h.from - lead || along > Math.min(h.to, h.from + 60)) continue;
+      this.warned.add(i);
+      const far = spoken(h.to - h.from, this.units);
+      return h.kind === 'tidal'
+        ? `Take care. The next ${far} is covered at high tide. Go on only if the tide is out and falling, and you have time to cross.`
+        : `Take care. The next ${far} crosses a military firing range. Go on only if it is open: turn back at red flags or red lamps, and keep to the path.`;
+    }
+    return null;
+  }
 
   /**
    * Note each whole kilometre or mile as it is passed, and word what there is to say of it:
@@ -193,6 +224,9 @@ export class Guide {
     }
 
     if (this.run) this.noteSplit(pr, now);
+    // A warning matters more than a turn: it is said first, and the turn at the next fix.
+    const danger = this.hazardAhead(pr.along);
+    if (danger) return { text: danger, alert: true };
     const ahead = this.run ? RUN.ahead : AHEAD;
     const here = this.run ? RUN.here : HERE;
     const next = nextTurn(this.turns, pr.along, this.run);

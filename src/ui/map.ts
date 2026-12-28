@@ -17,6 +17,7 @@ import type { BBox, LatLon } from '../engine/geo';
 import type { RouteResult } from '../engine/planner';
 import type { TrailsGeoJSON } from '../worker/protocol';
 import { POI_ICON } from './icons';
+import { rideKind, rideSvg } from './transport';
 
 setWorkerUrl(workerUrl);
 
@@ -57,10 +58,12 @@ function lineOf(coords: number[], properties: Record<string, unknown>): Line {
   return { type: 'Feature', properties, geometry: { type: 'LineString', coordinates } };
 }
 
-function pin(className: string, label = ''): HTMLElement {
+function pin(className: string, label = '', drawing = ''): HTMLElement {
   const el = document.createElement('div');
   el.className = `pin ${className}`;
-  el.textContent = label;
+  // A drawing is one of the app's own symbols, never text from elsewhere.
+  if (drawing) el.innerHTML = drawing;
+  else el.textContent = label;
   return el;
 }
 
@@ -376,7 +379,8 @@ export class MapView {
     }
     const svc = sel.transit?.services[0];
     if (svc) {
-      this.markers.push(new Marker({ element: pin('pin-stop', '🚌') }).setLngLat([svc.boardPos.lon, svc.boardPos.lat]).addTo(this.map));
+      // Where the ride is boarded, marked with what it is: a bus, a train, a tram…
+      this.markers.push(new Marker({ element: pin('pin-stop', '', rideSvg(rideKind(svc.journeys[0]?.rides[0]?.mode))) }).setLngLat([svc.boardPos.lon, svc.boardPos.lat]).addTo(this.map));
     }
   }
 

@@ -4,6 +4,7 @@ import { inBritishIsles } from '../../engine/geo';
 import type { StartPoint } from '../../engine/planner';
 import { call } from '../api';
 import { fmtShort, type Units } from '../format';
+import { RideIcon } from './RideIcon';
 import { describePoint, noMatch, readPostcode, searchPlaces, type Place } from '../geocode';
 
 interface Props {
@@ -111,7 +112,7 @@ export function StartPicker({ start, near, units, onPick, onClear }: Props) {
                   class="start-chip"
                   onClick={() => onPick({ lat: n.lat, lon: n.lon, label: n.name === 'Car park' ? `Car park near ${start.label.replace(/^Car park near /, '')}` : n.name })}
                 >
-                  <span aria-hidden="true">{n.kind === 'station' ? '🚉' : '🅿'}</span> {n.name}
+                  {n.kind === 'station' ? <RideIcon kind="train" /> : <span aria-hidden="true">🅿</span>} {n.name}
                   <span class="muted">
                     {' '}
                     · {fmtShort(n.distance, units)}

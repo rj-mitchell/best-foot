@@ -3,6 +3,7 @@ import { gradeOf, hardestStretch } from '../../engine/elevation';
 import { daylight } from '../daylight';
 import { GRADE_LABEL, fmtClimb, fmtClock, fmtDist, fmtDuration, fmtHeadway, type Units } from '../format';
 import { POI_ICON } from '../icons';
+import { kindsOf, RideIcon } from './RideIcon';
 
 export const SHAPE_LABEL: Record<RouteResult['shape'], string> = {
   loop: 'Circular',
@@ -107,7 +108,7 @@ export function RouteCard({ route, colour, units, selected, depart, onSelect, on
         )}
         {svc && (
           <div class="card-transit">
-            <span aria-hidden="true">🚌</span> {svc.label} back from {svc.boardAt}
+            <RideIcon kind={kindsOf(svc)[0]} /> {svc.label} back from {svc.boardAt}
             {svc.headway ? `, ${fmtHeadway(svc.headway)}` : `, ${svc.journeys.length} a day`}
           </div>
         )}

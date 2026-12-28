@@ -4,6 +4,7 @@ import { rideAdvice, whyWalk } from '../src/engine/why';
 import type { TransitInfo } from '../src/engine/transit';
 import type { Highlight } from '../src/engine/suggest';
 import { readAbout, saysNothing } from '../src/ui/about';
+import { RIDE_NAME, rideKind, rideSvg } from '../src/ui/transport';
 import { accessLand } from '../src/ui/access';
 import { fmtWhen } from '../src/ui/format';
 import { forecast, highPoint, outlook, readForecast, topLine, type Hour } from '../src/ui/weather';
@@ -206,6 +207,18 @@ describe('saying when', () => {
     expect(fmtWhen(new Date(2027, 0, 5, 14, 30), now)).toBe('Today 14:30');
     expect(fmtWhen(new Date(2027, 0, 6, 9, 0), now)).toBe('Tomorrow 09:00');
     expect(fmtWhen(new Date(2027, 0, 9, 9, 0), now)).toBe('Sat 9 Jan 09:00');
+  });
+});
+
+describe('symbols for public transport', () => {
+  it('tells a bus from a train from a tram', () => {
+    expect(['BUS', 'COACH', 'RAIL', 'REGIONAL_RAIL', 'HIGHSPEED_RAIL', 'SUBURBAN', 'LONG_DISTANCE', 'TRAM', 'SUBWAY', 'METRO', 'FERRY', 'AERIAL_LIFT', 'FUNICULAR', 'OTHER', undefined].map(rideKind)).toEqual([
+      'bus', 'bus', 'train', 'train', 'train', 'train', 'train', 'tram', 'metro', 'metro', 'ferry', 'cable', 'cable', 'bus', 'bus',
+    ]);
+    // Every kind has a drawing of its own, and a name to be read out.
+    const drawn = (Object.keys(RIDE_NAME) as (keyof typeof RIDE_NAME)[]).map(rideSvg);
+    expect(new Set(drawn).size).toBe(6);
+    for (const svg of drawn) expect(svg).toMatch(/^<svg [^>]*viewBox="0 0 24 24"[^>]*>.+<\/svg>$/);
   });
 });
 

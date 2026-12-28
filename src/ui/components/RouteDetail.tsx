@@ -22,6 +22,7 @@ import { GradeBadge, KindBar, SHAPE_LABEL, offRoadPct } from './RouteCard';
 import { TransitBox } from './TransitBox';
 import { DoneBefore } from './Walked';
 import { Weather } from './Weather';
+import { RideIcon } from './RideIcon';
 
 interface Props {
   route: RouteResult;
@@ -201,7 +202,7 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   return (
     <li>
       <span class="along-at">{where}</span>
-      <span class="along-icon" aria-hidden="true">{POI_ICON[place.kind] ?? '•'}</span>
+      <span class="along-icon" aria-hidden="true">{place.kind === 'station' ? <RideIcon kind="train" /> : (POI_ICON[place.kind] ?? '•')}</span>
       <div>
         <button class="along-name" onClick={() => onFocus(place, name)} title="Show on the map">
           {name}

@@ -1,5 +1,6 @@
 import type { ServiceSummary, TransitInfo } from '../../engine/transit';
 import { fmtClock, fmtDay, fmtHeadway } from '../format';
+import { kindsOf, RideIcon } from './RideIcon';
 
 interface Props {
   info: TransitInfo | null | undefined;
@@ -23,7 +24,14 @@ function Service({ s, readyAt, direction, main, partial }: { s: ServiceSummary; 
   return (
     <div class={`service ${main ? 'service-main' : ''}`}>
       <div class="service-head">
-        <span class="service-badge">{s.label}</span>
+        <span class="service-badge">
+          {kindsOf(s)
+            .filter((k, i, all) => all.indexOf(k) === i)
+            .map((k) => (
+              <RideIcon key={k} kind={k} />
+            ))}{' '}
+          {s.label}
+        </span>
         <span class="service-freq">
           {s.headway ? fmtHeadway(s.headway) : j.length === 1 ? 'one a day' : `${j.length} a day`} · {s.typicalMinutes} min
         </span>

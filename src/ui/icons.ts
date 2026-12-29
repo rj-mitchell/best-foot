@@ -18,7 +18,7 @@ export const POI_ICON: Record<PoiKind, string> = {
   picnic: '🧺',
   place: '⌂',
   water: '≈',
-  wood: '♣',
+  wood: '🌳',
   toilets: 'WC',
   parking: 'P',
   station: '🚆',

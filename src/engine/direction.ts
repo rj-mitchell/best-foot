@@ -212,6 +212,7 @@ export function turnRound(c: Candidate): void {
   c.walk = { vertices: [...c.walk.vertices].reverse(), edges: [...c.walk.edges].reverse() };
   c.coords = flip(c.coords);
   c.highlights = c.highlights.map((h) => ({ ...h, at: L - h.at })).reverse();
+  c.stats = { ...c.stats, waters: c.stats.waters?.map((w) => ({ ...w, at: L - w.at })), lands: c.stats.lands?.map((l) => ({ ...l, at: L - l.at })) };
   const p = c.profile;
   if (p) {
     const total = p.dist[p.dist.length - 1] ?? 0;

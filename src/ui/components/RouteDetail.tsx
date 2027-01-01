@@ -7,6 +7,9 @@ import type { TransitInfo } from '../../engine/transit';
 import type { PrintJob } from './PrintView';
 import { isRefreshment, type Poi } from '../../engine/types';
 import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, saysNothing, servesOf, typeOf, type Article, type Photo } from '../about';
+import { wainwrightOf } from '../../engine/wainwrights';
+import { PlacePhoto } from './PlacePhoto';
+import { WalkStory } from './WalkStory';
 import { call } from '../api';
 import type { DoneWalk } from '../done';
 import type { KeptMap } from '../offline';
@@ -90,31 +93,16 @@ function Directions({ route, units, onFocus }: { route: RouteResult; units: Unit
   );
 }
 
-/** A photograph from Wikimedia Commons, with who took it. It quietly goes away if it cannot be loaded (no signal). */
-function PlacePhoto({ photo, name, lead }: { photo: Photo; name: string; lead?: boolean }) {
-  const [gone, setGone] = useState(false);
-  if (gone) return null;
-  return (
-    <figure class={`photo ${lead ? 'photo-lead' : ''}`}>
-      <a href={photo.page} target="_blank" rel="noopener noreferrer" title="About this photograph">
-        <img src={photo.src} width={photo.w} height={photo.h} alt={name} loading="lazy" onError={() => setGone(true)} />
-      </a>
-      <figcaption class="muted">
-        {lead ? `${name} · ` : ''}Photo: {photo.credit ?? 'Wikimedia Commons'}
-      </figcaption>
-    </figure>
-  );
-}
-
 /**
  * A picture for the top of the walk's page: of the place it is named after if there is one,
  * otherwise of the first place on it that has a photograph. Looks at three places at most.
  */
-function LeadPhoto({ route }: { route: RouteResult }) {
+function LeadPhoto({ route, onPhoto }: { route: RouteResult; onPhoto?: (src: string | null) => void }) {
   const [shown, setShown] = useState<{ photo: Photo; name: string } | null>(null);
   useEffect(() => {
     let live = true;
     setShown(null);
+    onPhoto?.(null);
     const title = route.title.toLowerCase();
     const places = route.highlights
       .filter((h) => h.name && !isRefreshment(h.kind) && (h.info?.wikipedia || h.info?.wikidata || hasMore(h)))
@@ -126,7 +114,10 @@ function LeadPhoto({ route }: { route: RouteResult }) {
         try {
           const a = await readAbout(h);
           if (!live) return;
-          if (a?.image) return setShown({ photo: a.image, name: h.name! });
+          if (a?.image) {
+            onPhoto?.(a.image.src);
+            return setShown({ photo: a.image, name: h.name! });
+          }
         } catch {
           // Could not be looked up: the next place may be one that can.
         }
@@ -202,7 +193,8 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   if (place.dogs !== undefined) facts.push(place.dogs ? 'dogs welcome' : 'no dogs');
   if (place.outdoor) facts.push('outdoor seating');
   const type = stop ? null : typeOf(place);
-  const about = stop ? [] : factsOf(place, units);
+  const his = stop ? null : wainwrightOf(place);
+  const about = stop ? [] : [...(his ? [`a Wainwright (book ${his.book}, ${his.title})`] : []), ...factsOf(place, units)];
   const serves = stop ? servesOf(place) : [];
   const phone = place.info?.phone;
   return (
@@ -356,6 +348,8 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
   const run = route.mode === 'run';
   const circuit = route.shape === 'loop' || route.shape === 'lollipop';
   const [turned, setTurned] = useState(false);
+  /** The photograph at the top of the page, so that the story below does not show it again. */
+  const [leadSrc, setLeadSrc] = useState<string | null>(null);
   // When the walker means to go, if not at the time the walk was found for.
   // A one-way walk found by tomorrow morning's timetable starts out planned for then.
   const planned = route.planFor && Date.parse(route.planFor) > Date.now() ? route.planFor : null;
@@ -586,7 +580,7 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
 
       <SetOff usual={usual} chosen={when} onChange={setWhen} />
 
-      <LeadPhoto route={route} />
+      <LeadPhoto route={route} onPhoto={setLeadSrc} />
 
       <Weather route={shown} depart={depart} units={units} />
 
@@ -624,6 +618,8 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
           )}
         </section>
       )}
+
+      <WalkStory route={shown} units={units} run={run} skipPhoto={leadSrc} onFocus={onFocus} />
 
       {shown.profile && (
         <section>

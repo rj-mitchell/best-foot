@@ -180,9 +180,9 @@ export interface RouteResult {
   /** Metres beside water, on the coast, in woods, in open country, and somewhere grim. Absent on walks saved by older versions. */
   scenic?: ScenicLengths;
   /** Named rivers, lakes and beaches the walk runs beside for a fair way, longest first. */
-  waters?: WaterBeside[];
+  waters?: (WaterBeside & { at?: number })[];
   /** Named downs, commons, heaths, parks and woods it crosses for a fair way, longest first. Absent on walks saved by older versions. */
-  lands?: LandCrossed[];
+  lands?: (LandCrossed & { at?: number })[];
   highlights: Highlight[];
   start: LatLon;
   end: LatLon;
@@ -410,10 +410,13 @@ function titleFor(
   }
   // Country crossed for a good part of the walk is where the walk is: Epsom Downs, Ilkley Moor.
   const land = stats.lands?.find((l) => l.length >= Math.max(1500, 0.2 * stats.length) && !avoid.has(l.name) && isNamedLand(l.name));
-  if (land && !feats.includes(land.name) && !used.has(land.name)) feats = [land.name, ...feats].slice(0, 2);
+  // (Not beside the fell of the same name that stands on it: "Wansfell and Wansfell".)
+  const base = (s: string) => s.replace(/\s*\([^)]*\)/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const said = (name: string) => feats.some((f) => base(f).includes(base(name)) || base(name).includes(base(f)));
+  if (land && !said(land.name) && !used.has(land.name)) feats = [land.name, ...feats].slice(0, 2);
   // A river or lake followed for a good part of the walk says more about it than anything it passes.
   const water = stats.waters?.find((w) => w.length >= Math.max(1200, 0.15 * stats.length) && !avoid.has(w.name) && !/basin|sewage|drain\b/i.test(w.name));
-  if (water && !feats.includes(water.name) && !used.has(water.name)) feats = [water.name, ...feats].slice(0, 2);
+  if (water && !said(water.name) && !used.has(water.name)) feats = [water.name, ...feats].slice(0, 2);
   for (const f of feats) used.add(f);
   const trail = stats.trails[0] && stats.trails[0].length > 0.45 * stats.length ? stats.trails[0].name : null;
   if (shape === 'linear') {

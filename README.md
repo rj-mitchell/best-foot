@@ -65,6 +65,21 @@ everything runs in the browser, on open data.
 - **Weather.** The forecast for the hours the walk takes, in a sentence and
   hour by hour, with warnings for thunder, snow, strong wind, heavy rain and
   fog, and a separate line for the top of a walk that climbs high.
+- **The story of a walk.** Under "Why this walk?", what is known of the ground
+  it covers: the fell it climbs, the common it crosses, the river or the old
+  road it follows, each with what it is, the part of its past most worth
+  telling (its history first, then its legends, what was written or painted
+  there, and where its name comes from), what it is listed as (a Munro, a
+  scheduled monument, a National Trail, "founded in the 1150s") and a
+  photograph. Fells in Wainwright's Pictorial Guide are marked with the book
+  they are in, in the story, in the list of places and in "Why this walk?".
+- **In their words.** Where a writer described the place a walk goes, the
+  passage is quoted beside it: Pepys on Epsom Downs, Dorothy Wordsworth's
+  daffodils by Ullswater, Ruskin at Friar's Crag, Borrow on Snowdon, Stevenson
+  on Arthur's Seat, Hardy's Egdon Heath. Some 220 passages by 46 writers from
+  Izaak Walton's day to Edward Thomas's, all out of copyright, each with its
+  author, work and year and a link to the whole text. They come with the app
+  and need no connection.
 - **Photographs.** A walk shows a photograph of the best-known place on it, and
   each place's write-up shows its own, where Wikipedia has one.
 - **Scenery first.** Walks are drawn towards rivers, lakes, the coast, woodland
@@ -498,6 +513,9 @@ used for, so they are worth reading before publishing it widely.
 | Postcodes | [postcodes.io](https://postcodes.io) | Free and open source; serves the ONS Postcode Directory and Ordnance Survey Code-Point Open (Open Government Licence; Northern Ireland postcodes under their own, non-commercial, terms). Only text that looks like a postcode is sent. Great Britain and Northern Ireland only: Eircodes are not open data, and Isle of Man postcodes have no published positions. |
 | Outdoor base map | [OpenFreeMap](https://openfreemap.org) | © OpenMapTiles, OpenStreetMap contributors. |
 | About places | [Wikipedia](https://en.wikipedia.org) and [Wikidata](https://www.wikidata.org) | Article openings are CC BY-SA and shown with a link to the article. Fetched from the browser when "About" is opened or a walk is saved. |
+| The story of a walk | [Wikipedia](https://en.wikipedia.org) | The article's opening and one section of its history, CC BY-SA, shortened and shown with a link to the article; what it is listed as is read from the article's categories. Fetched from the browser, a piece at a time, when a walk is opened or saved, and kept on the device. |
+| What writers said | [Project Gutenberg](https://www.gutenberg.org) and the [Internet Archive](https://archive.org) | Passages by authors who died before 1956, so out of copyright in the UK and Ireland; chosen by hand, each checked word for word against the text it is from (spelling left as printed), and shipped with the app in `src/ui/voices.json` as place, position, reach, author, work, year, words and source. |
+| The Wainwrights | Names, books and heights of the 214 fells | Facts only, in `src/engine/wainwrights.ts`. Nothing is quoted or drawn from the guides, which are in copyright until the end of 2061. |
 | Photographs of places | [Wikimedia Commons](https://commons.wikimedia.org), by way of Wikipedia | Each under its own free licence; credited and linked beside the photograph. |
 | Weather | [MET Norway](https://api.met.no) Locationforecast | CC BY 4.0. Asked for directly from the browser, with coordinates rounded to about a kilometre. |
 | Open access land (England) | [Natural England](https://naturalengland-defra.opendata.arcgis.com) CRoW Act 2000 access layer | © Natural England. Contains Ordnance Survey data © Crown copyright. Open Government Licence. |
@@ -576,6 +594,17 @@ JS, Preact) carry their own open licences.
   point of a high one), from MET Norway. It has no gust speeds or chance of
   rain for these islands, and beyond about two and a half days it is in
   six-hour steps. It needs a connection.
+- **The story is only as good as the article.** It is told of things the map
+  links to Wikipedia, or that have an article of the same name close by; a
+  loved place with no article has no story, and a thin article gives a thin
+  one. Which section is "the history" is judged from its heading. Articles are
+  English-language ones first.
+- **The quotations are a collection, not a survey.** They are thickest where
+  the famous books are (the Lakes, the southern downs, Wessex, the Highlands,
+  Snowdonia) and thin in East Anglia and the Midlands. A passage is shown when
+  a walk passes within the reach set for its place, which was judged by hand.
+  Writers who died in 1956 or later are left out, however well known their
+  words on a place: that includes Wainwright himself.
 - **Photographs are Wikipedia's choice** for the place's article, and only
   places with an article have one. The credit is left as plain "Wikimedia
   Commons" when the photographer's name cannot be fetched.

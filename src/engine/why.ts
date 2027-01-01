@@ -17,6 +17,7 @@ import { fastDist } from './geo';
 import { isOld, isTop, likedBy, type Like, type RouteResult } from './planner';
 import { fameOf, goalOf, interestOf, type Highlight } from './suggest';
 import type { TransitInfo } from './transit';
+import { wainwrightOf } from './wainwrights';
 import { isRefreshment } from './types';
 
 /** Somewhere people set out to reach, as against something passed on the way. */
@@ -193,7 +194,10 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
     const summit = answers('summit', both.some(isTop));
     const history = answers('history', both.some(isOld));
     // (A hill walk, unless "hilly" has said so already.)
-    out.push(sentence(summit || history, `${outing(both.some(isTop) && effort !== 'hilly' && effort !== 'flat' ? 'hill' : '')} ${first}${then}`));
+    // To anyone who walks in the Lakes, a fell that Wainwright gave a chapter to is one to have done.
+    const his = both.filter((h) => wainwrightOf(h)).length;
+    const listed = !his ? '' : both.length === 2 && his === 2 ? ', both Wainwrights' : both.length === 2 ? `, ${theRiver((both.find((h) => wainwrightOf(h)) ?? goal).name!)} being one of the Wainwrights` : ", one of Wainwright's 214 fells";
+    out.push(sentence(summit || history, `${outing(both.some(isTop) && effort !== 'hilly' && effort !== 'flat' ? 'hill' : '')} ${first}${then}${listed}`));
   } else if (water && water.length >= 0.25 * L) {
     out.push(sentence(answers('water', true), `${outing()} that follows ${theRiver(water.name)} for ${shareWord(water.length / L) ?? 'a good stretch'} of the way`));
     followsWater = true;

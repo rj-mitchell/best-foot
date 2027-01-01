@@ -296,7 +296,7 @@ function Terms() {
           , put into words by the app.
         </li>
         <li>
-          About the places: text from{' '}
+          About the places, and the story of a walk: text from{' '}
           <a href="https://en.wikipedia.org" target="_blank" rel="noopener">
             Wikipedia
           </a>{' '}
@@ -306,6 +306,19 @@ function Terms() {
           </a>
           ; shortened, with a link to each article where it is quoted) and Wikidata (CC0); photographs from Wikimedia Commons, each credited
           and linked where it is shown.
+        </li>
+        <li>
+          What writers said of a place: short passages from books whose authors died long enough ago that their words are out of copyright,
+          taken from the texts at{' '}
+          <a href="https://www.gutenberg.org" target="_blank" rel="noopener">
+            Project Gutenberg
+          </a>{' '}
+          and the{' '}
+          <a href="https://archive.org" target="_blank" rel="noopener">
+            Internet Archive
+          </a>
+          , each with its author, the work, the year and a link to the whole. The Wainwrights are the 214 fells of Alfred Wainwright's Pictorial
+          Guide to the Lakeland Fells; the app says which book a fell is in and quotes nothing from them.
         </li>
         <li>
           Open access land (England only): © Natural England copyright. Contains Ordnance Survey data © Crown copyright and database right

@@ -19,6 +19,7 @@ import { describePoint } from './geocode';
 import { MapView, ROUTE_COLOURS, type BaseMap } from './map';
 import { canKeepMaps, keepMap, mapKept, pruneMaps, type KeptMap } from './offline';
 import { keepAbout } from './about';
+import { keepStories } from './story';
 import { addSaved, forgetLast, keyOf, loadLast, loadSaved, rememberLast, removeSaved, type SavedWalk } from './saved';
 import { goingOf, hoursOf, kmOf, loadSettings, paceOf, saveSettings, type Settings } from './state';
 
@@ -452,7 +453,7 @@ export function App() {
     const key = keyOf(r);
     setKept((k) => ({ ...k, [key]: 'busy' }));
     // What there is to read about the places on the way, too.
-    void keepAbout([...r.highlights, ...(r.atFinish ?? [])]);
+    void keepAbout([...r.highlights, ...(r.atFinish ?? [])]).then(() => keepStories(r));
     try {
       const got = await keepMap(r.coords);
       setKept((k) => ({ ...k, [key]: got }));

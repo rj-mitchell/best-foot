@@ -41,6 +41,8 @@ export function reverseRoute(r: RouteResult, paceKmh: number): RouteResult {
       : null,
     highlights,
     refreshment,
+    waters: r.waters?.map((w) => ({ ...w, ...(w.at === undefined ? {} : { at: r.length - w.at }) })),
+    lands: r.lands?.map((l) => ({ ...l, ...(l.at === undefined ? {} : { at: r.length - l.at }) })),
     // The reason given for the way round it was suggested no longer applies.
     direction: undefined,
     turns: r.turns ? reverseTurns(r.turns, r.length) : undefined,

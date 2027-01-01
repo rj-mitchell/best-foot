@@ -194,10 +194,10 @@ export interface WalkStats {
   trails: { name: string; length: number }[];
   /** Metres beside water, on the coast, in woodland, in open country or parkland — and somewhere grim. */
   scenic: ScenicLengths;
-  /** Named rivers, lakes and beaches walked beside, longest first. */
-  waters: WaterBeside[];
+  /** Named rivers, lakes and beaches walked beside, longest first; `at` is how far along the walk the middle of that stretch is. */
+  waters: (WaterBeside & { at: number })[];
   /** Named downs, commons, heaths, parks and woods crossed, longest first. */
-  lands: LandCrossed[];
+  lands: (LandCrossed & { at: number })[];
   /** Metres on each kind of ground: sealed, firm, soft and rough. */
   ground: Record<Ground, number>;
   /** Metres of steps. */
@@ -262,6 +262,8 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
   const scenic: ScenicLengths = { water: 0, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 };
   const beside = new Map<string, number>();
   const across = new Map<string, number>();
+  /** Where along the walk each of those falls: the sum of metres times distance, to be divided by the metres. */
+  const moment = new Map<string, number>();
   const seen = new Set<string>();
   const trail = new Map<number, number>();
   for (const ei of walk.edges) {
@@ -294,15 +296,24 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
       scenic.open += sc.open;
       scenic.grim += sc.grim;
       scenic.loud += sc.loud;
-      if (w.beside && !again) beside.set(w.beside, (beside.get(w.beside) ?? 0) + sc.water + sc.coast);
-      if (w.on && !again) across.set(w.on, (across.get(w.on) ?? 0) + Math.min(e.len, sc.wood + sc.open));
+      const mid = length - e.len / 2;
+      if (w.beside && !again) {
+        const m = sc.water + sc.coast;
+        beside.set(w.beside, (beside.get(w.beside) ?? 0) + m);
+        moment.set(w.beside, (moment.get(w.beside) ?? 0) + m * mid);
+      }
+      if (w.on && !again) {
+        const m = Math.min(e.len, sc.wood + sc.open);
+        across.set(w.on, (across.get(w.on) ?? 0) + m);
+        moment.set(`on ${w.on}`, (moment.get(`on ${w.on}`) ?? 0) + m * mid);
+      }
     }
   }
   const trails = [...trail.entries()]
     .map(([r, l]) => ({ name: g.routes[r].name, length: l }))
     .sort((a, b) => b.length - a.length);
-  const waters = [...beside.entries()].map(([name, l]) => ({ name, length: l })).sort((a, b) => b.length - a.length);
-  const lands = [...across.entries()].map(([name, l]) => ({ name, length: l })).sort((a, b) => b.length - a.length);
+  const waters = [...beside.entries()].map(([name, l]) => ({ name, length: l, at: l > 0 ? moment.get(name)! / l : length / 2 })).sort((a, b) => b.length - a.length);
+  const lands = [...across.entries()].map(([name, l]) => ({ name, length: l, at: l > 0 ? moment.get(`on ${name}`)! / l : length / 2 })).sort((a, b) => b.length - a.length);
   return { length, byKind, rightOfWay, unverified, demanding, paid, repeated, trails, scenic, waters, lands, ground, steps, stiles: Math.round(stiles), gates: Math.round(gates), lit, tidal, range };
 }
 

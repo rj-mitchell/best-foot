@@ -14,6 +14,9 @@ import type { TransitInfo } from '../../engine/transit';
 import { cautionsOf } from '../cautions';
 import { GRADE_LABEL, GRADE_LABEL_RUN, fmtClimb, fmtClock, fmtDist, fmtDuration, fmtShort, type Units } from '../format';
 import { writtenDirections } from '../guide';
+import { trim } from '../about';
+import { storiesToHand } from '../story';
+import { voicesFor, type Heard } from '../voices';
 import { ElevationChart } from './ElevationChart';
 import { TransitBox } from './TransitBox';
 
@@ -69,6 +72,16 @@ export function PrintView({ job, units, picture, onClose }: Props) {
   /** How far a step is from the turn before it (things passed in between do not count). */
   const gap = (i: number) => steps[i].at - (steps.slice(0, i).reverse().find((p) => !p.passing)?.at ?? 0);
   const places = useMemo(() => placesToPrint(route), [route]);
+  // What has been read of the walk's story, and the best of what was written of it: a paragraph each, for the bus.
+  const stories = useMemo(() => storiesToHand(route).slice(0, 3), [route]);
+  const [heard, setHeard] = useState<Heard[]>([]);
+  useEffect(() => {
+    let live = true;
+    void voicesFor(route).then((h) => live && setHeard(h.slice(0, 1)));
+    return () => {
+      live = false;
+    };
+  }, [route]);
   const cautions = cautionsOf(route, new Date(depart), units);
   const grade = gradeOf(route.length, route.ascent, route.profile ? hardestStretch(route.profile.dist, route.profile.ele) : 0, route.demanding, run);
   const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(depart));
@@ -145,6 +158,26 @@ export function PrintView({ job, units, picture, onClose }: Props) {
               Distances on the left are from the start. Headings are compass points: the top of the map is north. Lines in italics are things you
               pass, not turns. All of it is worked out from the map: a junction, stile or bridge missing from the map is missing here.
             </p>
+          </section>
+        )}
+
+        {(stories.length > 0 || heard.length > 0) && (
+          <section class="print-story">
+            <h2>The story of this {run ? 'run' : 'walk'}</h2>
+            {stories.map(({ subject, story }) => (
+              <p key={subject.id}>
+                <b>{subject.name}.</b> {trim(story.more ? `${trim(story.lead, 200)} ${story.more.text}` : story.lead, 420)}
+              </p>
+            ))}
+            {heard.map((v) => (
+              <blockquote key={v.quote} class={v.quote.includes('\n') ? 'verse' : ''}>
+                {v.quote}
+                <footer>
+                  {v.author} on {v.place}, <cite>{v.work}</cite>, {v.year}
+                </footer>
+              </blockquote>
+            ))}
+            {stories.length > 0 && <p class="print-small">From Wikipedia (CC BY-SA), shortened.</p>}
           </section>
         )}
 

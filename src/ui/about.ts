@@ -328,7 +328,7 @@ export function knownArticle(p: Poi): Article | null | undefined {
 /** When Wikipedia says it is being asked too much, leave it alone until this time. */
 let restUntil = 0;
 
-async function getJson(url: string): Promise<any> {
+export async function getJson(url: string): Promise<any> {
   if (Date.now() < restUntil) throw new Error('resting');
   const res = await fetch(url, { headers: { Accept: 'application/json' } });
   if (res.status === 404) return null;
@@ -341,7 +341,7 @@ async function getJson(url: string): Promise<any> {
 }
 
 /** Cut to about `max` characters, at the end of a sentence where there is one. */
-function trim(text: string, max = 700): string {
+export function trim(text: string, max = 700): string {
   const t = text.replace(/\s+/g, ' ').trim();
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
@@ -391,7 +391,7 @@ async function creditOf(file: string): Promise<string | undefined> {
  * The picture Wikipedia shows for an article, at a size for a phone. Only
  * pictures held on Wikimedia Commons, which are free to reuse with credit.
  */
-async function photoOf(thumb: { source?: string; width?: number; height?: number } | undefined, full: { width?: number } | undefined): Promise<Photo | undefined> {
+export async function photoOf(thumb: { source?: string; width?: number; height?: number } | undefined, full: { width?: number } | undefined): Promise<Photo | undefined> {
   const m = thumb?.source?.match(/^(https:\/\/[a-z.]+\.wikimedia\.org\/wikipedia\/commons\/thumb\/[0-9a-f]\/[0-9a-f]{2}\/([^/]+)\/)(\d+)(px-[^?]+)/);
   if (!m || !thumb?.width || !thumb.height) return undefined;
   // Commons makes pictures in set widths only: 500 is the one for a phone held upright.
@@ -419,7 +419,7 @@ async function summary(lang: string, title: string): Promise<Article | null> {
   return { text: trim(j.extract), url, source: 'Wikipedia', ...(image ? { image } : {}) };
 }
 
-const squash = (s: string) =>
+export const squash = (s: string) =>
   s
     .toLowerCase()
     .normalize('NFD')

@@ -71,8 +71,8 @@ everything runs in the browser, on open data.
   telling (its history first, then its legends, what was written or painted
   there, and where its name comes from), what it is listed as (a Munro, a
   scheduled monument, a National Trail, "founded in the 1150s") and a
-  photograph. It says which national park or national landscape the walk is
-  in, and tells that too.
+  photograph. It says which national park, national landscape or (in
+  Scotland) national scenic area the walk is in, and tells that too.
 - **The right to walk here.** Where the ground a walk covers was fought over,
   won, given or lost, it says so: the trespass on Kinder Scout, the fences
   pulled down by night on Berkhamsted Common, the brewer who took a princess's
@@ -81,7 +81,8 @@ everything runs in the browser, on open data.
 - **On screen.** Where a walk passes somewhere a film or series was made, it
   says which and what the place played: the cove in the wizard film, the
   viaduct the school train crosses, the falls where Robin Hood fought Little
-  John. Some two hundred places in Britain and Ireland.
+  John. Some two hundred places in Britain and Ireland, including those that
+  charge to go in.
 - **Hills on a list.** A summit that is a Munro or a Corbett, or the highest
   ground in its country or county, is called so in the walk's opening line and
   in the list of places ("a walk up Ben Lomond, a Munro"; "Leith Hill, the
@@ -531,8 +532,8 @@ used for, so they are worth reading before publishing it widely.
 | About places | [Wikipedia](https://en.wikipedia.org) and [Wikidata](https://www.wikidata.org) | Article openings are CC BY-SA and shown with a link to the article. Fetched from the browser when "About" is opened or a walk is saved. |
 | The story of a walk | [Wikipedia](https://en.wikipedia.org) | The article's opening and one section of its history, CC BY-SA, shortened and shown with a link to the article; what it is listed as is read from the article's categories. Fetched from the browser, a piece at a time, when a walk is opened or saved, and kept on the device. |
 | Photographs along the way | [Wikimedia Commons](https://commons.wikimedia.org), much of it from [Geograph](https://www.geograph.org.uk) | Found by asking Commons what was photographed within 350 m of four to eight points along the route, from the browser, when the strip is scrolled near; one picture is chosen at each point from its title, size, shape and licence (see `src/ui/pictures.ts`). Each is under its own free licence, credited and linked under the picture. Kept on the device per walk. |
-| On screen, and the right to walk here | [Wikipedia](https://en.wikipedia.org) | About 250 short notes written for the app from the article each links to, shipped in `src/ui/lore.json` as kind, place, position, reach, heading, note and source. |
-| National parks and national landscapes | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL | The outlines of 21 national parks and 45 national landscapes (areas of outstanding natural beauty), simplified to about 300 m, in `src/ui/areas.json`. |
+| On screen, and the right to walk here | [Wikipedia](https://en.wikipedia.org) | About 265 short notes written for the app from the Wikipedia article each links to, and each then checked against that article a second time, shipped in `src/ui/lore.json` as kind, place, position, reach, heading, note and source. |
+| National parks, national landscapes and national scenic areas | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL; the High Weald © Natural England and the scenic areas © Scottish Government, both [OGL v3](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/), containing Ordnance Survey data © Crown copyright and database right | The outlines of 21 national parks, 46 national landscapes (areas of outstanding natural beauty) and Scotland's 40 national scenic areas, simplified to about 300 m, in `src/ui/areas.json`. |
 | Munros, Corbetts, country and county tops | [Wikipedia](https://en.wikipedia.org)'s lists | Names and heights only, in `src/engine/hills.ts`; matched to the map's summits by name and height (or, for a county top, name and position). |
 | What writers said | [Project Gutenberg](https://www.gutenberg.org) and the [Internet Archive](https://archive.org) | Passages by authors who died before 1956, so out of copyright in the UK and Ireland; chosen by hand, each checked word for word against the text it is from (spelling left as printed), and shipped with the app in `src/ui/voices.json` as place, position, reach, author, work, year, words and source. |
 | Photographs of places | [Wikimedia Commons](https://commons.wikimedia.org), by way of Wikipedia | Each under its own free licence; credited and linked beside the photograph. |
@@ -628,11 +629,10 @@ JS, Preact) carry their own open licences.
   most people would think of and plenty they would not, but nothing like all.
   A note is shown when a walk comes close to the point set for its place, so
   a big place (a moor, a glen) can be walked through without its note showing.
-  Places that can only be seen by paying to go in are left out.
-- **Not every protected landscape is there.** The High Weald is missing (its
-  outline could not be had), and Scotland's national scenic areas are not
-  included. Outlines are simplified, so a walk along the very edge of a park
-  can be put on the wrong side of it.
+- **Protected landscapes are drawn roughly.** Outlines are simplified to about
+  300 m, so a walk along the very edge of a park can be put on the wrong side
+  of it. Where a walk is in a national park and another landscape at once,
+  the park is named.
 - **A Munro is known by its name and height.** A summit the map gives no
   height for, or spells quite differently from the list, is not recognised.
   Other lists (Hewitts, Marilyns, Donalds, Grahams) are not

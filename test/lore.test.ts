@@ -81,6 +81,33 @@ describe('photographs along the way', () => {
     expect(pickPicture(reply(page('Footpath to Low Farm.jpg', { width: 640, height: 480 })))).toBeNull();
     expect(pickPicture(reply(page('Durdle Door.jpg', { width: 640, height: 480 }, { ImageDescription: 'The arch from the beach' })))?.title).toBe('Durdle Door');
   });
+  it('chooses well from what is really there', () => {
+    // What Commons holds within 350 m of a point above Keswick, and of one on Epsom Downs.
+    const big = { width: 2560, height: 1920 };
+    const keswick = reply(
+      page('Footbridge Over Brockle Beck at Springs Wood - geograph.org.uk - 73367.jpg', { width: 640, height: 480 }),
+      page("Catbells Catastrophe. (Derwentwater and 'Catbells' from Castlerigg nr. Keswick). - panoramio.jpg", { width: 3605, height: 1540 }),
+      page('THE END^ (My last photo Scottish 2011 trip. From Room 11, The Heights Hotel. Sunset over Derwentwater, Keswick). - panoramio.jpg', { width: 4928, height: 3264 }),
+      page('Derwentwater ^ Catbells from Castlerigg, Keswick. - panoramio.jpg', { width: 2331, height: 1287 }),
+      page('Footpath, Springs Wood. - geograph.org.uk - 2628856.jpg', { width: 4320, height: 3240 }),
+      page('The communications mast near The Great Wood - geograph.org.uk - 3151269.jpg', { width: 800, height: 600 }),
+      page('Relaxing cattle near Castlerigg - geograph.org.uk - 6221262.jpg', { width: 6000, height: 4000 }),
+    );
+    expect(pickPicture(keswick)?.title).toBe('Derwentwater & Catbells from Castlerigg, Keswick');
+    const epsom = reply(
+      page('Epsom Racecourse Stadium - geograph.org.uk - 20151.jpg', { width: 640, height: 480 }, { ImageDescription: 'Taken from near the finishing line' }),
+      page('Lester Piggott - geograph.org.uk - 2225883.jpg', big),
+      page('Lester Piggott Plaque - geograph.org.uk - 2225890.jpg', big),
+      page('Coursework - geograph.org.uk - 6264810.jpg', { width: 1440, height: 967 }),
+      page("View to Downs past Prince's Stand - geograph.org.uk - 6834842.jpg", { width: 4032, height: 3024 }),
+    );
+    expect(pickPicture(epsom)?.title).toBe("View to Downs past Prince's Stand");
+    // A featured panorama is wide, and wanted all the same.
+    const wide = reply(page('Keswick Panorama - Oct 2009.jpg', { width: 10814, height: 3822 }, { Assessments: 'featured|potd|poty' }), page('From Walla Crag - geograph.org.uk - 470907.jpg', { width: 640, height: 480 }));
+    expect(pickPicture(wide)?.title).toBe('Keswick Panorama - Oct 2009');
+    // With nothing but people and plaques, nothing is shown.
+    expect(pickPicture(reply(page('Lester Piggott - geograph.org.uk - 2225883.jpg', big), page('Coursework - geograph.org.uk - 6264810.jpg', { width: 1440, height: 967 })))).toBeNull();
+  });
   it('will not show what it has no licence to, or what is too small or the wrong shape', () => {
     expect(pickPicture(reply(page('View over the lake.jpg', {}, { LicenseShortName: 'Fair use' })))).toBeNull();
     expect(pickPicture(reply(page('View over the lake.jpg', { width: 320, height: 240 })))).toBeNull();
@@ -160,10 +187,11 @@ describe('what else is known of the ground', () => {
   it('ships the parks and landscapes, each with an outline that closes on these islands', () => {
     const all = areas as unknown as AreaRow[];
     expect(all.filter((a) => a[1] === 'np').length).toBeGreaterThanOrEqual(15);
-    expect(all.length).toBeGreaterThan(50);
+    expect(all.length).toBeGreaterThan(100);
+    expect(all.filter((a) => a[1] === 'ns').length).toBe(40);
     for (const [name, kind, , rings] of all) {
-      expect(name).toMatch(/ (National Park|National Landscape|Area of Outstanding Natural Beauty)$/);
-      expect(['np', 'nl']).toContain(kind);
+      expect(name).toMatch(/ (National Park|National Landscape|National Scenic Area|Area of Outstanding Natural Beauty)$/);
+      expect(['np', 'nl', 'ns']).toContain(kind);
       expect(rings.length).toBeGreaterThan(0);
       for (const ring of rings) {
         expect(ring.length % 2).toBe(0);
@@ -178,6 +206,12 @@ describe('what else is known of the ground', () => {
     expect(at(53.385, -1.874)).toBe('the Peak District National Park');
     expect(at(51.2, -0.4)).toBe('the Surrey Hills National Landscape');
     expect(at(50.58, -3.92)).toBe('Dartmoor National Park');
+    expect(at(51.07, 0.04)).toBe('the High Weald National Landscape');
+    expect(at(56.668, -4.987)).toBe('the Ben Nevis and Glen Coe National Scenic Area');
+    expect(at(57.55, -5.5)).toBe('the Wester Ross National Scenic Area');
+    // In a park and a scenic area at once: the park.
+    expect(at(56.19, -4.633)).toBe('Loch Lomond and the Trossachs National Park');
+    expect(at(57.07, -3.67)).toBe('the Cairngorms National Park');
     expect(at(52.48, -1.9)).toBeUndefined();
   });
 });

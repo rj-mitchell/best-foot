@@ -7,11 +7,11 @@
  *    the summit given as a war memorial);
  *  - where it has been seen on screen (the cove in the wizard film, the
  *    viaduct the school train crosses);
- *  - and which national park or national landscape the walk is in.
+ *  - and which national park, national landscape or national scenic area the walk is in.
  *
  * The first two are short notes gathered by hand and checked against the
- * Wikipedia article each links to; the boundaries are OpenStreetMap's, much
- * simplified. All of it comes with the app, in a part that loads only when a
+ * Wikipedia article each links to; the boundaries are OpenStreetMap's (the
+ * High Weald's is Natural England's), much simplified. All of it comes with the app, in a part that loads only when a
  * walk is opened, and needs no connection.
  */
 import type { RouteResult } from '../engine/planner';
@@ -53,16 +53,16 @@ export function loreOn(r: RouteResult, rows: LoreRow[], most = 4): Lore[] {
 }
 
 /**
- * A protected landscape as it is stored: [name as it reads after "in" ("the Lake District National Park", "Dartmoor National Park"), 'np' (a national park) or 'nl' (a national landscape,
- * the areas of outstanding natural beauty), its Wikipedia article or '', its outline]. The outline is one
+ * A protected landscape as it is stored: [name as it reads after "in" ("the Lake District National Park", "Dartmoor National Park"), 'np' (a national park), 'nl' (a national landscape,
+ * the areas of outstanding natural beauty) or 'ns' (one of Scotland's national scenic areas), its Wikipedia article or '', its outline]. The outline is one
  * or more rings, each a run of numbers: latitude and longitude in ten-thousandths of a degree, the first
  * pair whole and each later pair the change from the one before.
  */
-export type AreaRow = [string, 'np' | 'nl', string, number[][]];
+export type AreaRow = [string, 'np' | 'nl' | 'ns', string, number[][]];
 
 export interface InArea {
   name: string;
-  kind: 'np' | 'nl';
+  kind: 'np' | 'nl' | 'ns';
   /** The article about it, if there is one. */
   article: string;
   /** How much of the walk is inside it, 0 to 1. */
@@ -88,7 +88,7 @@ function inside(lat: number, lon: number, ring: number[]): boolean {
   return in_;
 }
 
-/** The national park or national landscape a walk is in, if a fair part of it is: the park before the landscape where it is in both. */
+/** The national park, national landscape or scenic area a walk is in, if a fair part of it is: a park before the others where it is in both, and otherwise the one more of it is in. */
 export function areaOf(r: RouteResult, rows: AreaRow[]): InArea | null {
   const n = r.coords.length / 2;
   if (n < 2) return null;
@@ -101,7 +101,8 @@ export function areaOf(r: RouteResult, rows: AreaRow[]): InArea | null {
     if (!rings.some((ring) => Math.abs(ring[0] / 1e4 - pts[0][0]) < 2.5 && Math.abs(ring[1] / 1e4 - pts[0][1]) < 4)) continue;
     const share = pts.filter(([lat, lon]) => rings.some((ring) => inside(lat, lon, ring))).length / pts.length;
     if (share < 0.25) continue;
-    if (!best || (kind === 'np' && best.kind !== 'np') || (kind === best.kind && share > best.share)) best = { name, kind, article, share };
+    const park = kind === 'np';
+    if (!best || (park && best.kind !== 'np') || (park === (best.kind === 'np') && share > best.share)) best = { name, kind, article, share };
   }
   return best;
 }
@@ -115,7 +116,7 @@ export function loreFor(r: RouteResult): Promise<Lore[]> {
   return lore.then((rows) => loreOn(r, rows));
 }
 
-/** The national park or national landscape this walk is in. Never throws. */
+/** The national park, national landscape or scenic area this walk is in. Never throws. */
 export function areaFor(r: RouteResult): Promise<InArea | null> {
   areas ??= import('./areas.json').then((m) => m.default as unknown as AreaRow[]).catch(() => []);
   return areas.then((rows) => areaOf(r, rows));

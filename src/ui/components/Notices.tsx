@@ -317,8 +317,9 @@ function Terms() {
         </li>
         <li>
           Where a walk's ground has been seen on screen, and how the right to walk it was come by: short notes written for the app from the
-          Wikipedia article each links to. The outlines of the national parks and national landscapes are OpenStreetMap's, simplified. The
-          lists of Munros, Corbetts and county tops are as Wikipedia gives them.
+          Wikipedia article each links to. The outlines of the national parks and national landscapes are OpenStreetMap's, simplified; that of the High Weald is © Natural
+          England, and those of Scotland's national scenic areas are © Scottish Government (both under the Open Government Licence, and
+          containing Ordnance Survey data © Crown copyright and database right). The lists of Munros, Corbetts and county tops are as Wikipedia gives them.
         </li>
         <li>
           What writers said of a place: short passages from books whose authors died long enough ago that their words are out of copyright,

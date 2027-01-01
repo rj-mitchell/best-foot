@@ -61,10 +61,15 @@ export function samplePoints(r: RouteResult): { lat: number; lon: number; at: nu
 const DULL =
   /\b(signs?|signpost|fingerpost|waymark\w*|plaque|notice|noticeboard|information board|car ?park|parking|bus (stop|shelter)|junction|roundabout|lay-?by|road(side|works)?|a\d{1,4}|b\d{3,4}|m\d{1,2}|street|housing|houses|bungalows?|flats|(housing|industrial|trading) estate|hotel|guest house|inn|pub|shop|supermarket|garage|petrol|toilets?|bench|(field|farm|kissing) gate|gateway|gatepost|stile|fence|pylons?|mast|sub-?station|post ?box|letter ?box|phone ?box|telephone|bin|manhole|map|diagram|interior|inside|window|doorway|graves?|headstone|cattle grid|milestone|mile ?post|bench ?mark|cut ?mark|rivet|flush bracket|driveway|entrance|farm ?yard|barn|sheds?|caravans?|camp ?site|school|surgery|offices?|depot|sewage works|warehouse|railings|lamp ?post|drainage|pipe|culvert)\b/i;
 /** How a great many photographs of nothing much are titled: "Footpath to Low Farm", "Field near Crosby". */
-const PLAIN = /^(foot)?(path|track|lane|bridleway|field|farmland|pasture|farm track|minor road|hedge|grazing)\b/i;
-/** Words that suggest there is something to look at. */
-const VIEW =
-  /\b(view|panorama|looking|from|across|over|summit|top|lake|tarn|loch|lough|llyn|water|river|beck|burn|falls?|force|waterfall|valley|dale|glen|fell|hill|moor|mountain|crag|edge|ridge|beach|bay|cove|cliffs?|coast|shore|sea|wood|woodland|forest|trees|heath|common|down|downs|meadow|castle|abbey|priory|church|ruins?|bridge|viaduct|mill|tower|stones?|circle|cairn|sunset|sunrise|dawn|dusk|autumn|winter|snow|mist|bluebells|heather)\b/i;
+const PLAIN = /^(the |a |public )?(foot)?(path|track|lane|bridleway|fields?|farmland|(sheep )?pasture|farm track|minor road|hedge|grazing|sheep|cattle|dry stone wall)\b/i;
+/** A title that is somebody's remark and not a description: "THE END! (My last photo of the trip)". */
+const CHATTY = /[!?]|\bmy\b|\b[A-Z]{4,}\b|\(.{25,}\)/;
+/** Words for things worth looking at. */
+const SCENE =
+  'view|panorama|summit|lake|tarn|loch|lough|llyn|reservoir|river|beck|burn|falls?|force|waterfall|valley|dale|glen|fell|hill|moor|mountain|crag|edge|ridge|pike|tor|scar|gorge|cave|peak|beach|bay|cove|cliffs?|coast|shore|sea|arch|stack|island|harbour|pier|lighthouse|wood|woodland|forest|trees|heath|common|downs|meadow|castle|abbey|priory|church|cathedral|ruins?|bridge|viaduct|mill|tower|monument|stones?|circle|cairn|sunset|sunrise|dawn|dusk|autumn|winter|snow|mist|bluebells|heather';
+/** In a title, how a view is spoken of counts as well: "Derwentwater from Castlerigg". */
+const VIEW = new RegExp(`\\b(${SCENE}|looking|from|across|over|top|water|down)\\b`, 'i');
+const SEEN = new RegExp(`\\b(${SCENE})\\b`, 'i');
 
 /** A title as it is on Commons, made into a caption: no "File:", no ".jpg", no catalogue number. */
 export function captionOf(title: string): string {
@@ -77,6 +82,7 @@ export function captionOf(title: string): string {
     .replace(/\s*\^\s*/g, ' & ')
     .replace(/_/g, ' ')
     .replace(/\s+/g, ' ')
+    .replace(/[.,;:]+$/, '')
     .trim();
   return t.length > 70 ? `${t.slice(0, 68).replace(/\s+\S*$/, '')}…` : t;
 }
@@ -94,29 +100,31 @@ export function pickPicture(json: any, taken: Set<string> = new Set()): Omit<Pic
     const w = Number(i.width);
     const h = Number(i.height);
     // Wide enough to be sharp on a phone, and wider than tall so that the strip is even.
-    if (!(w >= 600 && h >= 400) || w / h < 1.15 || w / h > 2.6) continue;
+    if (!(w >= 600 && h >= 400) || w / h < 1.15 || w / h > 3) continue;
     const meta = i.extmetadata ?? {};
     const title = captionOf(String(p.title ?? ''));
-    const about = `${title} ${plain(String(meta.ImageDescription?.value ?? '')).slice(0, 200)}`;
+    const told = plain(String(meta.ImageDescription?.value ?? '')).slice(0, 200);
     if (!title || DULL.test(title)) continue;
     const licence = plain(String(meta.LicenseShortName?.value ?? ''));
     // Only what is free to show with a credit.
     if (!/^(CC[ -]BY|CC0|Public domain|PD\b)/i.test(licence)) continue;
     const who = plain(String(meta.Artist?.value ?? '')).replace(/\s+/g, ' ').slice(0, 60);
     const assessed = /featured|quality|valued/i.test(String(meta.Assessments?.value ?? ''));
-    const score = (assessed ? 4 : 0) + (VIEW.test(about) ? 2 : 0) + (w >= 2000 ? 1.5 : w >= 1000 ? 1 : 0) - (DULL.test(about) ? 1.5 : 0) - (PLAIN.test(title) ? 1.5 : 0);
+    // A description that only says where it was "taken from" is not a view.
+    const score =
+      (assessed ? 4 : 0) + (VIEW.test(title) || SEEN.test(told) ? 2 : VIEW.test(told) ? 1 : 0) + (w >= 2000 ? 1.5 : w >= 1000 ? 1 : 0) - (DULL.test(told) ? 1.5 : 0) - (PLAIN.test(title) ? 1.5 : 0) - (CHATTY.test(String(p.title ?? '')) ? 1 : 0);
     if (!best || score > best.score)
       best = { score, pic: { src: i.thumburl, w: Number(i.thumbwidth) || 330, h: Number(i.thumbheight) || 220, page: i.descriptionurl, title, credit: [who, licence].filter(Boolean).join(', ') } };
   }
-  return best && best.score >= 1 ? best.pic : null;
+  return best && best.score >= 2 ? best.pic : null;
 }
 
 const askUrl = (lat: number, lon: number) =>
   'https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch&ggsprimary=all&ggsnamespace=6' +
   `&ggscoord=${lat.toFixed(4)}%7C${lon.toFixed(4)}&ggsradius=${NEAR}&ggslimit=24&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata` +
-  '&iiextmetadatafilter=Artist%7CLicenseShortName%7CImageDescription%7CAssessments&iiurlwidth=330&format=json&origin=*';
+  '&iiextmetadatafilter=Artist%7CLicenseShortName%7CImageDescription%7CAssessments&iiurlwidth=500&format=json&origin=*';
 
-const STORE = 'trails.pictures.v1';
+const STORE = 'trails.pictures.v2';
 const KEEP = 40;
 type Stored = Record<string, { p: Picture[]; t: number }>;
 const inflight = new Map<string, Promise<Picture[]>>();

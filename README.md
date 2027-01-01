@@ -1,21 +1,30 @@
 # Best Foot
 
-A walking and running app for Britain and Ireland. (The repository, and the address it was
-first put up at, still carry its working name, Trails.)
+**[bestfoot.uk](https://bestfoot.uk)** · free, no account, no adverts
 
-It shows footpaths and hiking trails on a map, plans
-routes along them, and suggests walks or runs from wherever you are for the
-time or distance you have — including one-way ones with the bus or train back.
+A walking and running app for Britain and Ireland. Say where you are and how
+far or how long you want to go, and it suggests walks or runs from there:
+circular ones, and one-way ones with the bus or train back. Each comes with
+why it was chosen, directions, what is along the way, the weather and any
+warnings in force, and the story of the places it passes.
 
-It is a web app that installs to a phone's home screen. There is no server:
-everything runs in the browser, on open data.
+It also shows footpaths and trails on a map and plans a route between points
+you choose.
+
+It is a web app that installs to a phone's home screen. Routes are worked out
+in the browser, on open data; the site itself only serves files and passes on
+a few requests (forecasts, warnings). There is nothing to buy and nothing to
+sign up to.
 
 <p>
-  <img src="docs/screenshot-home.png" width="200" alt="Home screen: map with a start picker and distance slider">
-  <img src="docs/screenshot-results.png" width="200" alt="A suggested one-way walk from Keswick with a pub stop and the bus back">
-  <img src="docs/screenshot-detail.png" width="200" alt="The bus back: service, frequency and next departures">
-  <img src="docs/screenshot-places.png" width="200" alt="Places along the way, with the suggested stop shown on the map">
+  <img src="docs/screenshot-home.png" width="200" alt="Home screen: the map, with where to start from and how far to go">
+  <img src="docs/screenshot-results.png" width="200" alt="Walks suggested from Keswick, drawn on the map, the first with its distance, time and climb">
+  <img src="docs/screenshot-detail.png" width="200" alt="A walk's page: why this walk, and why this way round">
+  <img src="docs/screenshot-weather.png" width="200" alt="The weather for the walk, hour by hour, with warnings of ice and fog">
 </p>
+
+(The Cloudflare project it is served from, and the address it was first put
+up at, still carry its working name, Trails.)
 
 ## What it does
 

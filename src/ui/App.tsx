@@ -19,6 +19,7 @@ import { describePoint } from './geocode';
 import { MapView, ROUTE_COLOURS, type BaseMap } from './map';
 import { canKeepMaps, keepMap, mapKept, pruneMaps, type KeptMap } from './offline';
 import { keepAbout } from './about';
+import { newerVersion, takeNewVersion } from './fresh';
 import { keepStories } from './story';
 import { addSaved, forgetLast, keyOf, loadLast, loadSaved, rememberLast, removeSaved, type SavedWalk } from './saved';
 import { goingOf, hoursOf, kmOf, loadSettings, paceOf, saveSettings, type Settings } from './state';
@@ -91,6 +92,27 @@ export function App() {
   // Handlers registered once with the map read the latest state through this ref.
   const live = useRef({ tab, find, settings, following, detail, selected });
   live.current = { tab, find, settings, following, detail, selected };
+
+  /* ---------- staying up to date ---------- */
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    let looked = Date.now();
+    const look = async () => {
+      if (document.visibilityState !== 'visible' || Date.now() - looked < 3 * 60_000) return;
+      looked = Date.now();
+      if (!(await newerVersion())) return;
+      const st = live.current;
+      // With nothing on screen to lose, the new copy is simply taken; otherwise it is offered.
+      const idle = st.tab === 'find' && st.find.status === 'idle' && !st.following && !st.detail;
+      if (!(idle && takeNewVersion())) setStale(true);
+    };
+    document.addEventListener('visibilitychange', look);
+    const timer = setInterval(look, 30 * 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', look);
+      clearInterval(timer);
+    };
+  }, []);
 
   /* ---------- map setup ---------- */
   useEffect(() => {
@@ -274,6 +296,8 @@ export function App() {
     setDetail(null);
     colours.current = new Map();
     setFind({ status: 'loading', message: 'Getting started…', routes: [], notes: [] });
+    // An old copy of the app cannot read new path data, and a search is when that would show.
+    void newerVersion().then((newer) => newer && setStale(true));
     // Circular walks are ready before one-way ones: show them as soon as they are.
     const early: { routes: RouteResult[] | null } = { routes: null };
     try {
@@ -581,6 +605,17 @@ export function App() {
       )}
 
       {trailNote && !following && sheet !== 'full' && <div key="note" class="map-note">{trailNote}</div>}
+      {stale && !following && (
+        <div key="stale" class="stale-note" role="status">
+          <span>A newer version of Best Foot is ready.</span>
+          <button class="btn-small" onClick={() => location.reload()}>
+            Reload
+          </button>
+          <button class="stale-close" onClick={() => setStale(false)} aria-label="Not now">
+            ×
+          </button>
+        </div>
+      )}
       {toast && <div key="toast" class="toast" role="alert">{toast}</div>}
       {printing && (
         <PrintView

@@ -4,6 +4,7 @@ import type { RouteResult } from '../src/engine/planner';
 import areas from '../src/ui/areas.json';
 import lore from '../src/ui/lore.json';
 import { areaOf, loreOn, type AreaRow, type LoreRow } from '../src/ui/lore';
+import { differs } from '../src/ui/fresh';
 import { captionOf, pickPicture, samplePoints } from '../src/ui/pictures';
 
 /** A walk along a line of points, ten metres to the unit of length for each hundredth of a degree or so. */
@@ -168,6 +169,7 @@ describe('what else is known of the ground', () => {
   });
 
   it('ships notes that are where they say, short, and sourced from somewhere free to read', () => {
+    expect((lore as unknown as LoreRow[]).filter((l) => l[0] === 'access').length).toBeGreaterThan(50);
     const all = lore as unknown as LoreRow[];
     expect(all.length).toBeGreaterThan(100);
     for (const [kind, place, lat, lon, reach, heading, note, url] of all) {
@@ -181,7 +183,10 @@ describe('what else is known of the ground', () => {
       expect(heading.length).toBeGreaterThan(2);
       expect(note.length).toBeGreaterThan(40);
       expect(note.length).toBeLessThanOrEqual(340);
-      expect(new URL(url).host).toBe('en.wikipedia.org');
+      // Somewhere anyone can read without paying: never a paywalled paper.
+      expect(new URL(url).protocol).toBe('https:');
+      expect(new URL(url).host).not.toMatch(/(^|\.)(thetimes\.co\.uk|thetimes\.com|telegraph\.co\.uk|ft\.com|amazon\.[a-z.]+)$/);
+      if (kind === 'screen') expect(new URL(url).host).toBe('en.wikipedia.org');
     }
   });
   it('ships the parks and landscapes, each with an outline that closes on these islands', () => {
@@ -213,5 +218,16 @@ describe('what else is known of the ground', () => {
     expect(at(56.19, -4.633)).toBe('Loch Lomond and the Trossachs National Park');
     expect(at(57.07, -3.67)).toBe('the Cairngorms National Park');
     expect(at(52.48, -1.9)).toBeUndefined();
+  });
+});
+
+describe('staying up to date', () => {
+  it('knows a newer copy of the app from the page that names it', () => {
+    const page = (hash: string) => `<!doctype html><script type="module" crossorigin src="/assets/index-${hash}.js"></script>`;
+    expect(differs('https://bestfoot.uk/assets/index-AbC_12-x.js', page('AbC_12-x'))).toBe(false);
+    expect(differs('https://bestfoot.uk/assets/index-AbC_12-x.js', page('Zz9'))).toBe(true);
+    // A page that names no program (an error page, a sign-in wall on hotel wifi) is not a newer version.
+    expect(differs('https://bestfoot.uk/assets/index-AbC_12-x.js', '<html>Sign in to the network</html>')).toBe(false);
+    expect(differs('http://localhost:5173/src/ui/fresh.ts', page('Zz9'))).toBe(false);
   });
 });

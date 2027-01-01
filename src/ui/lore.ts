@@ -10,7 +10,8 @@
  *  - and which national park, national landscape or national scenic area the walk is in.
  *
  * The first two are short notes gathered by hand and checked against the
- * Wikipedia article each links to; the boundaries are OpenStreetMap's (the
+ * page each links to (a Wikipedia article, an Act, a council's or a
+ * charity's own account: always something free to read); the boundaries are OpenStreetMap's (the
  * High Weald's is Natural England's), much simplified. All of it comes with the app, in a part that loads only when a
  * walk is opened, and needs no connection.
  */

@@ -117,6 +117,25 @@ export function subjectsOf(r: RouteResult, most = 6): Subject[] {
   return out.sort((a, b) => a.at - b.at);
 }
 
+/**
+ * The things on a walk in the order their picture would best stand for the whole of it: what the
+ * walk is named for, and the open country, water or sight it is for, before a village it happens
+ * to pass through (whose article is as likely to show its church hall as anything).
+ */
+export function leadOrder(r: RouteResult): Subject[] {
+  const title = r.title.toLowerCase();
+  const L = r.length || 1;
+  const worth = (s: Subject): number => {
+    const settlement = s.poi?.kind === 'place' && s.poi.place !== 'locality';
+    const kind = s.what === 'land' ? 3 : s.what === 'water' ? 2 : s.what === 'trail' ? 0 : settlement ? -1 : 2 + (s.poi ? fameOf(s.poi) : 0);
+    return (title.includes(s.name.toLowerCase()) ? 4 : 0) + kind + Math.min(1, (s.length ?? 0) / L);
+  };
+  return subjectsOf(r)
+    .map((s) => ({ s, w: worth(s) }))
+    .sort((a, b) => b.w - a.w)
+    .map((x) => x.s);
+}
+
 /* ---------- reading an article ---------- */
 
 export interface Section {

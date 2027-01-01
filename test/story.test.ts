@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RouteResult } from '../src/engine/planner';
 import { heardOn, type VoiceRow } from '../src/ui/voices';
-import { badgesOf, fits, onceEach, knownStory, pageOf, readStory, sectionsOf, subjectsOf, tellingOf, type Subject } from '../src/ui/story';
+import { badgesOf, fits, leadOrder, onceEach, knownStory, pageOf, readStory, sectionsOf, subjectsOf, tellingOf, type Subject } from '../src/ui/story';
 
 const place = (name: string, kind: string, at: number, more: object = {}) => ({ id: name, name, kind, at, lat: 54.6, lon: -3.1, ...more });
 const walk = (over: object = {}) =>
@@ -47,6 +47,26 @@ describe('what a walk has a story about', () => {
     expect(got.some((s) => /Plough|Hotel|Barn|Cross|Tiny|Cairn|North Top/.test(s.name))).toBe(false);
     // A walk with nothing of the kind has none.
     expect(subjectsOf(walk())).toEqual([]);
+  });
+
+  it('takes its headline picture from what the walk is for, not a village it passes through', () => {
+    // A walk over the downs, named for them and for the village beyond: the downs first, and even a well-known
+    // sight it is not named for before the village.
+    const r = walk({
+      title: 'Test Downs and Midtown circular',
+      highlights: [
+        place('Midtown', 'place', 5000, { lat: 54.61, place: 'village', info: { wikipedia: 'en:Midtown' } }),
+        place('Old Abbey', 'historic', 2000, { lat: 54.605, sub: 'abbey', info: { wikipedia: 'en:Old Abbey' } }),
+      ],
+      lands: [{ name: 'Test Downs', length: 3000, at: 4000 }],
+      waters: [{ name: 'River Esk', length: 2500, at: 8500 }],
+      trails: [{ name: 'Esk Valley Way (East)', length: 6000 }],
+    });
+    expect(leadOrder(r).map((s) => s.name)).toEqual(['Test Downs', 'Old Abbey', 'Midtown', 'River Esk', 'Esk Valley Way']);
+    // Named for neither: the country, the sight and the water come before the village and the waymarked trail.
+    const plain = leadOrder({ ...r, title: 'A circular' } as RouteResult).map((s) => s.name);
+    expect(plain.slice(0, 3)).toEqual(['Test Downs', 'Old Abbey', 'River Esk']);
+    expect(plain.indexOf('Midtown')).toBeGreaterThan(plain.indexOf('River Esk'));
   });
 });
 

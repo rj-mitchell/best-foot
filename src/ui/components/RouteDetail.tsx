@@ -7,6 +7,7 @@ import type { TransitInfo } from '../../engine/transit';
 import type { PrintJob } from './PrintView';
 import { isRefreshment, type Poi } from '../../engine/types';
 import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, saysNothing, servesOf, typeOf, type Article, type Photo } from '../about';
+import { leadOrder, readStoryInTurn } from '../story';
 import { hillFor, labelOf, listOf, topOf } from '../../engine/hills';
 import { Pictures } from './Pictures';
 import { PlacePhoto } from './PlacePhoto';
@@ -95,8 +96,10 @@ function Directions({ route, units, onFocus }: { route: RouteResult; units: Unit
 }
 
 /**
- * A picture for the top of the walk's page: of the place it is named after if there is one,
- * otherwise of the first place on it that has a photograph. Looks at three places at most.
+ * A picture for the top of the walk's page: of what the walk is for (the downs it crosses, the
+ * tarn it goes round, the crag it is named after) where that has one, which is the same picture
+ * its story would show further down; failing that, of a place on it. A village it passes
+ * through comes last.
  */
 function LeadPhoto({ route, onPhoto }: { route: RouteResult; onPhoto?: (src: string | null) => void }) {
   const [shown, setShown] = useState<{ photo: Photo; name: string } | null>(null);
@@ -107,10 +110,22 @@ function LeadPhoto({ route, onPhoto }: { route: RouteResult; onPhoto?: (src: str
     const title = route.title.toLowerCase();
     const places = route.highlights
       .filter((h) => h.name && !isRefreshment(h.kind) && (h.info?.wikipedia || h.info?.wikidata || hasMore(h)))
-      .map((h, i) => ({ h, rank: (title.includes(h.name!.toLowerCase()) ? 0 : 10) + (h.info?.wikipedia ? 0 : 5) + i / 100 }))
+      .map((h, i) => ({ h, rank: (title.includes(h.name!.toLowerCase()) ? 0 : 10) + (h.info?.wikipedia ? 0 : 5) + (h.kind === 'place' && h.place !== 'locality' ? 20 : 0) + i / 100 }))
       .sort((a, b) => a.rank - b.rank)
       .slice(0, 3);
     void (async () => {
+      for (const s of leadOrder(route).slice(0, 4)) {
+        try {
+          const story = await readStoryInTurn(s);
+          if (!live) return;
+          if (story?.image) {
+            onPhoto?.(story.image.src);
+            return setShown({ photo: story.image, name: s.name });
+          }
+        } catch {
+          // Could not be looked up: the next may be one that can.
+        }
+      }
       for (const { h } of places) {
         try {
           const a = await readAbout(h);

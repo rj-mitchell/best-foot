@@ -89,9 +89,9 @@ describe("CAMRA's historic pub interiors", () => {
     expect(of({ camra_stars: '3' })).toBe(1);
     expect(of({ camra_stars: '2' })).toBe(0.8);
     expect(of({ camra_stars: '1' })).toBe(0.6);
-    // Any star comes before any listing: the stars are for the pub, the listing for the building.
-    expect(of({ listed_status: 'Grade I' })).toBe(0.5);
-    expect(of({ listed_status: 'Category A' })).toBe(0.5);
+    // The stars are for the pub and the listing for the building; but Grade I is rare enough to stand above one star.
+    expect(of({ listed_status: 'Grade I' })).toBe(0.7);
+    expect(of({ listed_status: 'Category A' })).toBe(0.7);
     expect(of({ listed_status: 'Grade II*' })).toBe(0.45);
     expect(of({ listed_status: 'Grade II' })).toBe(0.35);
     expect(of({ start_date: '1650' })).toBe(0.4);
@@ -100,7 +100,7 @@ describe("CAMRA's historic pub interiors", () => {
     expect(of({ start_date: '1930' })).toBe(0);
     // Two signs together count for a little more than the better of them.
     expect(of({ camra_stars: '1', listed_status: 'Grade II' })).toBeCloseTo(0.7);
-    expect(of({ listed_status: 'Grade I', start_date: '1620' })).toBeCloseTo(0.6);
+    expect(of({ listed_status: 'Grade I', start_date: '1620' })).toBeCloseTo(0.8);
     expect(isOldPub({ ...pub('The Old'), info: { listed_status: 'Grade II' } })).toBe(true);
     expect(isOldPub(pub('The Plain Arms'))).toBe(false);
     expect(pastOf({ ...pub('The Old Hall', 0, 0, 'historic'), info: { listed_status: 'Grade I' } })).toBe(0);

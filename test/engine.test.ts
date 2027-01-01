@@ -334,3 +334,41 @@ describe('Scotland', () => {
     expect(classifyWay({ highway: 'service' }, false, false, true)!.unverified).toBe(true);
   });
 });
+
+describe('the nearest path to a place', () => {
+  it('is the same found quickly, looking only nearby, as found by going through every way', () => {
+    const g = loadGraph('keswick');
+    const plain = (p: { lat: number; lon: number }, reach: number) => {
+      const pass = (least: number) => {
+        let best = Infinity;
+        let at = { lat: 0, lon: 0 };
+        for (const w of g.ways) {
+          if (!w.edges.length || w.tags.tidal === 'yes' || g.compLen[g.comp[g.edges[w.edges[0]].u]] < least) continue;
+          const c = w.coords;
+          for (let i = 0; i + 3 < c.length; i += 2) {
+            const pr = projectOnSegment(p.lat, p.lon, c[i], c[i + 1], c[i + 2], c[i + 3]);
+            if (pr.dist < best) (best = pr.dist), (at = pr);
+          }
+        }
+        return best > reach ? null : { dist: best, ...at };
+      };
+      return pass(2000) ?? pass(0);
+    };
+    const places = g.pois.filter((_, i) => i % 7 === 0);
+    expect(places.length).toBeGreaterThan(40);
+    let found = 0;
+    places.forEach((p, i) => {
+      const reach = [80, 150, 600][i % 3];
+      const want = plain(p, reach);
+      const got = g.snap(p, reach);
+      if (!want) return expect(got).toBeNull();
+      found++;
+      expect(got!.dist).toBeCloseTo(want.dist, 3);
+      expect(got!.lat).toBeCloseTo(want.lat, 7);
+      expect(got!.lon).toBeCloseTo(want.lon, 7);
+    });
+    expect(found).toBeGreaterThan(20);
+    // And somewhere far from any path there is nothing to find.
+    expect(g.snap({ lat: g.pois[0].lat + 1, lon: g.pois[0].lon }, 600)).toBeNull();
+  });
+});

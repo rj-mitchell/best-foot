@@ -18,10 +18,11 @@ export const prizeOf = (p: Poi): string | null => p.info?.camra_poty ?? null;
 
 /**
  * How much of a historic pub a place is, from 0 (none that is known) to 1. CAMRA's stars come
- * first, three before two before one, since they are for the pub as a pub. A listed building
- * counts for less, whatever its grade (the listing is for the building, which may be a fine
- * front on a gutted room), and a great age the same. Two signs together count for a little
- * more than the better of them.
+ * first, three before two before one, since they are for the pub as a pub. A listing is for
+ * the building, which may be a fine front on a gutted room, so it counts for less: but a
+ * Grade I pub is rarer than a starred one (some sixty in the country) and worth the walk from
+ * outside, so it stands above one star; Grade II*, just under; Grade II, a fifth of all pubs,
+ * near the bottom. Two signs together count for a little more than the better of them.
  */
 export function pastOf(p: Poi): number {
   const stars = starsOf(p);
@@ -30,7 +31,7 @@ export function pastOf(p: Poi): number {
   const by: number[] = [];
   if (stars) by.push([0, 0.6, 0.8, 1][stars]);
   const g = p.info?.listed_status ?? '';
-  if (/^(grade i|category a|grade a)$/i.test(g)) by.push(0.5);
+  if (/^(grade i|category a|grade a)$/i.test(g)) by.push(0.7);
   else if (/^(grade ii\*|grade b\+)$/i.test(g)) by.push(0.45);
   else if (/^(grade|category) /i.test(g)) by.push(0.35);
   const year = Number(/\b(1[0-9]{3})\b/.exec(p.info?.start_date ?? '')?.[1]);

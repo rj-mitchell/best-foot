@@ -389,13 +389,16 @@ export class Graph {
    * edge if the spot is mid-way along one.
    */
   snap(p: LatLon, maxDist = 600, publicOnly = false): Snap | null {
+    // Only the ways that come near enough to matter are looked at: on a long walk's worth of map
+    // there are hundreds of thousands, and hundreds of places to attach.
+    const near = this.waysNear(p, maxDist);
     const pass = (minCompLen: number, dry: boolean): Snap | null => {
       let best = Infinity;
       let bw = -1;
       let bi = -1;
       let bp = { t: 0, lat: 0, lon: 0, dist: 0 };
       const dLatMax = maxDist / 111000;
-      for (let wi = 0; wi < this.ways.length; wi++) {
+      for (const wi of near) {
         const w = this.ways[wi];
         if (!w.edges.length || (publicOnly && w.paid)) continue;
         if (this.compLen[this.comp[this.edges[w.edges[0]].u]] < minCompLen) continue;
@@ -420,6 +423,53 @@ export class Graph {
     // Prefer the connected network; fall back to fragments only if nothing else is near. And prefer dry
     // land: a place by the shore is not to be begun from (or a ride caught at) a path the tide covers.
     return pass(2000, true) ?? pass(2000, false) ?? pass(0, false);
+  }
+
+  /** Ways by the squares of a grid (about 550 m) that their extent touches: made when first wanted, and again if ways are added. */
+  private wayGrid: { n: number; cells: Map<number, number[]>; seen: Uint32Array; tick: number } | null = null;
+
+  /** The ways whose extent comes within `maxDist` metres of a point (and a margin), in their own order. */
+  private waysNear(p: LatLon, maxDist: number): number[] {
+    const CELL = 0.005;
+    const WIDE = 0.008;
+    const key = (cy: number, cx: number) => (cy + 20000) * 65536 + (cx + 30000);
+    if (!this.wayGrid || this.wayGrid.n !== this.ways.length) {
+      const cells = new Map<number, number[]>();
+      for (let wi = 0; wi < this.ways.length; wi++) {
+        const c = this.ways[wi].coords;
+        if (c.length < 4) continue;
+        let s = 90, n = -90, w = 180, e = -180;
+        for (let i = 0; i + 1 < c.length; i += 2) {
+          if (c[i] < s) s = c[i];
+          if (c[i] > n) n = c[i];
+          if (c[i + 1] < w) w = c[i + 1];
+          if (c[i + 1] > e) e = c[i + 1];
+        }
+        for (let cy = Math.floor(s / CELL); cy <= Math.floor(n / CELL); cy++)
+          for (let cx = Math.floor(w / WIDE); cx <= Math.floor(e / WIDE); cx++) {
+            const k = key(cy, cx);
+            const list = cells.get(k);
+            if (list) list.push(wi);
+            else cells.set(k, [wi]);
+          }
+      }
+      this.wayGrid = { n: this.ways.length, cells, seen: new Uint32Array(this.ways.length), tick: 0 };
+    }
+    const g = this.wayGrid;
+    // A tenth more than asked, since distances are measured a little differently from degrees.
+    const dLat = (maxDist * 1.1) / 111000;
+    const dLon = dLat / Math.max(0.2, Math.cos((p.lat * Math.PI) / 180));
+    const tick = ++g.tick;
+    const out: number[] = [];
+    for (let cy = Math.floor((p.lat - dLat) / CELL); cy <= Math.floor((p.lat + dLat) / CELL); cy++)
+      for (let cx = Math.floor((p.lon - dLon) / WIDE); cx <= Math.floor((p.lon + dLon) / WIDE); cx++)
+        for (const wi of g.cells.get(key(cy, cx)) ?? []) {
+          if (g.seen[wi] === tick) continue;
+          g.seen[wi] = tick;
+          out.push(wi);
+        }
+    // In the ways' own order, so that of two spots equally near the same one is chosen as ever.
+    return out.sort((a, b) => a - b);
   }
 
   /** Vertex at parameter t along segment `seg` of way `wi`, creating one if needed. */

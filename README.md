@@ -185,9 +185,10 @@ up at, still carry its working name, Trails.)
   some 7,400 of the 33,000 pubs on the map), and a pub's age is given where
   it is recorded; CAMRA's National Pubs of the Year are marked too. A pub
   with a past counts as a sight when walks are chosen and scored, and is
-  preferred as the place to stop: CAMRA's stars first, three before two
-  before one, since they are for the pub as a pub; a listed building, of
-  whatever grade, for less. Ask for a **historic pub** and walks are built round
+  preferred as the place to stop. In order: three stars, two stars, a Grade I
+  building, one star, Grade II*, built before 1700, Grade II, built before
+  1850. (The stars are for the pub as a pub, the listing for the building;
+  but only some sixty pubs are Grade I.) Ask for a **historic pub** and walks are built round
   one, it becomes the stop if it is open, and "Why this walk?" says what it
   is. (The Good Beer Guide is for CAMRA's members and the book's buyers, so
   it is not used.)

@@ -1,7 +1,7 @@
 import { cautionsOf, reportLink } from '../cautions';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { inScotland, type LatLon } from '../../engine/geo';
-import { openAt } from '../../engine/hours';
+import { openAt, weekOf } from '../../engine/hours';
 import type { RouteResult } from '../../engine/planner';
 import type { TransitInfo } from '../../engine/transit';
 import type { PrintJob } from './PrintView';
@@ -189,6 +189,10 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   const name = place.name ?? POI_LABEL[place.kind] ?? 'Place';
   const stop = isRefreshment(place.kind) || place.kind === 'shop';
   const open = stop ? openAt(place.hours, arrive) : null;
+  const week = stop && open ? weekOf(place.hours, arrive) : null;
+  const [allHours, setAllHours] = useState(false);
+  // Where the place is on OpenStreetMap, for anyone who knows its hours and would add them.
+  const osm = /^[nwr]\d+$/.test(place.id) ? `https://www.openstreetmap.org/${{ n: 'node', w: 'way', r: 'relation' }[place.id[0] as 'n' | 'w' | 'r']}/${place.id.slice(1)}` : null;
   const facts: string[] = [];
   if (place.food !== undefined) facts.push(place.food ? 'food served' : 'no food');
   if (place.dogs !== undefined) facts.push(place.dogs ? 'dogs welcome' : 'no dogs');
@@ -223,7 +227,26 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
                 {open.open ? (open.until ? `, until ${open.until === '00:00' ? 'midnight' : open.until}` : ', all day') : open.opens ? `, opens ${open.opens}` : ''}
               </span>
             ) : (
-              <span class="muted">{place.hours ? `Hours: ${place.hours}` : 'Opening hours not on the map'}</span>
+              <span class="muted">
+                {place.hours ? `Hours: ${place.hours}` : 'Opening hours not on the map'}
+                {!place.hours && osm && (
+                  <>
+                    {' ('}
+                    <a href={osm} target="_blank" rel="noopener noreferrer" title="Add this place's hours to OpenStreetMap, and they will show here for everyone">
+                      add them
+                    </a>
+                    )
+                  </>
+                )}
+              </span>
+            )}
+            {week && (
+              <>
+                <span class="muted"> · </span>
+                <button class="along-hours" onClick={() => setAllHours(!allHours)} aria-expanded={allHours}>
+                  {allHours ? 'hide hours' : 'all hours'}
+                </button>
+              </>
             )}
             {facts.map((f) => (
               <span class="muted" key={f}> · {f}</span>
@@ -242,6 +265,16 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
                 <a href={`tel:${phone.replace(/[^+\d]/g, '')}`}>call</a>
               </>
             )}
+          </div>
+        )}
+        {week && allHours && (
+          <div class="small muted along-week">
+            {week.lines.map((l) => (
+              <div key={l.days}>
+                <span>{l.days}</span> {l.times}
+              </div>
+            ))}
+            <div class="along-week-note">{week.seasonal ? 'This month’s hours, as OpenStreetMap has them.' : 'As OpenStreetMap has them.'} Worth a call if it matters.</div>
           </div>
         )}
         {stop && place.kind !== 'shop' && (

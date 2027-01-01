@@ -19,7 +19,8 @@ import { describePoint } from './geocode';
 import { MapView, ROUTE_COLOURS, type BaseMap } from './map';
 import { canKeepMaps, keepMap, mapKept, pruneMaps, type KeptMap } from './offline';
 import { keepAbout } from './about';
-import { HILLS, labelOf } from '../engine/hills';
+import { HILLS, HILL_LISTS, labelOf } from '../engine/hills';
+import { hillsReady } from '../engine/hills-ready';
 import { newerVersion, takeNewVersion } from './fresh';
 import { keepStories } from './story';
 import { addSaved, forgetLast, keyOf, loadLast, loadSaved, rememberLast, removeSaved, type SavedWalk } from './saved';
@@ -38,6 +39,9 @@ function panelPadding(sheet: SheetSize, following: boolean) {
   const h = window.innerHeight;
   return { top: following ? 200 : 40, left: 10, right: 10, bottom: following ? 30 : (sheet === 'peek' ? 140 : Math.round(h * 0.52)) + 70 };
 }
+
+/** The hill lists chosen, as their bits added up. */
+const hillBits = (codes: string[]): number => HILL_LISTS.reduce((a, l) => (codes.includes(l.code) ? a | l.bit : a), 0);
 
 export function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
@@ -67,6 +71,11 @@ export function App() {
   /** Walks that have been walked, and one just stopped that is waiting to be kept or not. */
   const [done, setDone] = useState<DoneWalk[]>(loadDone);
   const [finished, setFinished] = useState<{ route: RouteResult; track: Track } | null>(null);
+  // The hill lists come as a file of their own, a moment after the app.
+  const [hillsIn, setHillsIn] = useState(HILLS.length > 0);
+  useEffect(() => {
+    void hillsReady.then((ok) => ok && setHillsIn(true));
+  }, []);
   /** A walk being brought in from a link or a file. */
   const [bringing, setBringing] = useState('');
   /** A saved walk opened from the list (it belongs to neither the search results nor the planner). */
@@ -154,7 +163,7 @@ export function App() {
     mv.setTrailsVisible(s.showTrails);
     mv.setWaymarkedVisible(s.showWaymarked);
     mv.setAccessVisible(s.showAccess);
-    mv.setHills(s.showHills);
+    mv.setHills(s.showHills, hillBits(s.hillLists));
     mapRef.current = mv;
     mv.padding = panelPadding('half', false);
     // With no starting point yet, frame Great Britain in the part of the map the panel leaves visible.
@@ -230,8 +239,8 @@ export function App() {
     }
   }, [settings.showAccess]);
   useEffect(() => {
-    mapRef.current?.setHills(settings.showHills);
-  }, [settings.showHills]);
+    mapRef.current?.setHills(settings.showHills, hillBits(settings.hillLists));
+  }, [settings.showHills, settings.hillLists.join(), hillsIn]);
 
   // Each walk keeps the colour it was first shown in, even when more walks arrive and the list reorders.
   for (const r of find.routes) if (!colours.current.has(r.id)) colours.current.set(r.id, colours.current.size);
@@ -601,11 +610,28 @@ export function App() {
             <input type="checkbox" checked={settings.showAccess} onChange={(e) => update({ showAccess: (e.target as HTMLInputElement).checked })} /> Open
             access land (England)
           </label>
-          {HILLS.length > 0 && (
+          {hillsIn && (
             <label class="radio">
               <input type="checkbox" checked={settings.showHills} onChange={(e) => update({ showHills: (e.target as HTMLInputElement).checked })} /> Summits on
               the hill lists
             </label>
+          )}
+          {hillsIn && settings.showHills && (
+            <div class="chips hill-chips" role="group" aria-label="Which hill lists">
+              {HILL_LISTS.map((l) => {
+                const on = settings.hillLists.includes(l.code);
+                return (
+                  <label key={l.code} class={on ? 'chip on' : 'chip'} title={`A ${l.name} is ${l.gloss}`}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => update({ hillLists: on ? settings.hillLists.filter((c) => c !== l.code) : [...settings.hillLists, l.code] })}
+                    />
+                    {l.plural}
+                  </label>
+                );
+              })}
+            </div>
           )}
           <ul class="legend legend-map">
             <li><span class="lk lk-footpath" /> Public footpath</li>
@@ -614,7 +640,7 @@ export function App() {
             <li><span class="lk lk-track" /> Track</li>
             <li><span class="lk lk-named" /> Waymarked trail</li>
             {settings.showAccess && <li><span class="lk lk-access" /> Open access land: go anywhere on it on foot</li>}
-            {settings.showHills && HILLS.length > 0 && (
+            {settings.showHills && hillsIn && (
               <li>
                 <span class="lk lk-hill" /> A summit on a hill list: tap it for its name
               </li>

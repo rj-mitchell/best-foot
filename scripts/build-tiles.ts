@@ -29,6 +29,8 @@ import {
   isPlace,
   isWalkWay,
   markBarriers,
+  nodeUses,
+  packTile,
   parseOverpass,
   splitIntoTiles,
   TILE_VERSION,
@@ -291,6 +293,8 @@ for (const [n, name] of buckets.entries()) {
   for (let x = bx << BUCKET_SHIFT; x < (bx + 1) << BUCKET_SHIFT; x++)
     for (let y = by << BUCKET_SHIFT; y < (by + 1) << BUCKET_SHIFT; y++) tiles.push({ z: TILE_ZOOM, x, y });
   const area = { ways: [...ways.values()], routes: [...here.values()], pois: [...pois.values()] };
+  // Which points can join one path to another, among all the paths of this part of the country.
+  const uses = nodeUses(area.ways);
   for (const [i, td] of splitIntoTiles(area, tiles, built).entries()) {
     // Open sea and empty moor: nothing to walk on, so nothing worth a file. (A named
     // estuary or sea would otherwise put a file in every tile it touches.)
@@ -299,7 +303,7 @@ for (const [n, name] of buckets.entries()) {
     if (td.key !== tileKey(t) || td.version !== TILE_VERSION) throw new Error('tile mismatch');
     // No build time inside the file, so a tile nothing has changed in stays byte-for-byte the same.
     const { fetchedAt: _, ...content } = td;
-    const gz = gzipSync(JSON.stringify(content), { level: 9 });
+    const gz = gzipSync(JSON.stringify(packTile(content, uses)), { level: 9 });
     mkdirSync(join(outDir, String(TILE_ZOOM), String(t.x)), { recursive: true });
     writeFileSync(join(outDir, String(TILE_ZOOM), String(t.x), `${t.y}.json.gz`), gz);
     (present[t.x] ??= []).push(t.y);

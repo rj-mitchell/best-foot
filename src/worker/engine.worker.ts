@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 /** Runs the routing engine off the main thread so the map stays smooth. */
 import { Elevation, type PngLoader } from '../engine/elevation';
+import { hillsReady } from '../engine/hills-ready';
 import { TileStore } from '../engine/osm';
 import { Planner } from '../engine/planner';
 import { remembering } from '../engine/remember';
@@ -89,6 +90,8 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
   const { id, method, args } = ev.data;
   const post = (r: Reply) => (self as unknown as Worker).postMessage(r);
   try {
+    // Walks are chosen and described knowing which summits are on the hill lists: wait for those.
+    if (method === 'suggest' || method === 'route' || method === 'trace') await hillsReady;
     const fn = handlers[method] as (a: unknown, p: (m: string) => void, f: (r: unknown) => void) => Promise<unknown>;
     const result = await fn(
       args,

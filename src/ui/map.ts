@@ -389,16 +389,19 @@ export class MapView {
     for (const id of ['access-fill', 'access-edge']) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', show ? 'visible' : 'none');
   }
 
-  /** Show the listed summits or not. */
-  setHills(show: boolean): void {
+  /** Show the listed summits or not: those on the lists whose bits are given (see HILL_LISTS). */
+  setHills(show: boolean, lists: number): void {
     this.showHills = show;
     this.hills = {
       type: 'FeatureCollection',
-      features: (show ? HILLS : []).map((h) => ({
-        type: 'Feature',
-        properties: { id: h.id, name: h.name, t: labelOf(h.lists)?.tier ?? 3 },
-        geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
-      })),
+      features: (show ? HILLS : [])
+        .filter((h) => h.lists & lists)
+        .map((h) => ({
+          type: 'Feature',
+          // Marked for the best-known of the lists being shown that it is on.
+          properties: { id: h.id, name: h.name, t: labelOf(h.lists & lists)?.tier ?? 3 },
+          geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
+        })),
     };
     if (!this.ready) return;
     (this.map.getSource('summits') as GeoJSONSource | undefined)?.setData(this.hills as never);

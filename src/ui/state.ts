@@ -25,6 +25,8 @@ export interface Settings {
   showAccess: boolean;
   /** Mark the summits on the hill lists on the map. */
   showHills: boolean;
+  /** …those on these lists, by their codes (see HILL_LISTS). */
+  hillLists: string[];
   targetKind: 'distance' | 'time';
   km: number;
   hours: number;
@@ -57,6 +59,8 @@ const DEFAULTS: Settings = {
   showWaymarked: true,
   showAccess: false,
   showHills: true,
+  // Not the Nuttalls: nearly every one that is not a Hewitt too is a bump on the side of one.
+  hillLists: ['M', 'C', 'W', 'G', 'D', 'Hew', 'Ma'],
   targetKind: 'distance',
   km: 8,
   hours: 2,

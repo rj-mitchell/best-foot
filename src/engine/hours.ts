@@ -181,3 +181,38 @@ export function openAt(hours: string | undefined, when: Date): OpenInfo | null {
   }
   return { open: false };
 }
+
+/** "12:00" as a walker would say it: "noon", "midnight", "5.30pm". */
+const spoken = (min: number): string => {
+  const m = ((min % 1440) + 1440) % 1440;
+  if (m === 0) return 'midnight';
+  if (m === 720) return 'noon';
+  const h = Math.floor(m / 60);
+  const mm = m % 60;
+  return `${h % 12 || 12}${mm ? `.${String(mm).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}`;
+};
+
+/**
+ * The week's hours in words, for the month of `when`: runs of days that keep the same hours are
+ * put together ("Mon to Thu: noon to 11pm"). Null if the hours are missing or unreadable.
+ * `seasonal` says they change with the time of year, so these are this month's.
+ */
+export function weekOf(hours: string | undefined, when: Date): { lines: { days: string; times: string }[]; seasonal: boolean } | null {
+  if (!hours) return null;
+  const rules = parseHours(hours);
+  if (!rules) return null;
+  const { month } = ukLocal(when);
+  const times = DAY_NAMES.map((_, dow) => {
+    const spans = spansOn(rules, month, dow).sort((a, b) => a.from - b.from);
+    if (!spans.length) return 'closed';
+    return spans.map((sp) => (sp.from === 0 && sp.to === 1440 ? 'all day' : `${spoken(sp.from)} to ${spoken(sp.to)}`)).join(', ');
+  });
+  const lines: { days: string; times: string }[] = [];
+  for (let d = 0; d < 7; ) {
+    let e = d;
+    while (e < 6 && times[e + 1] === times[d]) e++;
+    lines.push({ days: d === 0 && e === 6 ? 'Every day' : e === d ? DAY_NAMES[d] : e === d + 1 ? `${DAY_NAMES[d]}, ${DAY_NAMES[e]}` : `${DAY_NAMES[d]} to ${DAY_NAMES[e]}`, times: times[d] });
+    d = e + 1;
+  }
+  return { lines, seasonal: rules.some((r) => r.months) };
+}

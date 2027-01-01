@@ -7,7 +7,7 @@ import { markScenic, scenicClass, scenicName, type ScenicFeature } from './sceni
 import { isRefreshment, type KV, type OsmRoute, type OsmWay, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
 export const TILE_ZOOM = 12;
-export const TILE_VERSION = 9;
+export const TILE_VERSION = 10;
 const TILE_MAX_AGE_MS = 45 * 24 * 3600 * 1000;
 /** Largest block of tiles requested from Overpass in one query (per side). */
 const CHUNK = 3;
@@ -646,12 +646,83 @@ interface ReadyManifest {
   tiles: Record<string, number[]>;
 }
 
+/** Coordinates in a ready-made tile file are whole numbers of this many to the degree (about 11 cm). */
+const PACK = 1e5;
+
+/** A way as a ready-made tile file holds it: see packTile. */
+interface PackedWay extends Omit<OsmWay, 'nodes' | 'coords'> {
+  /** Position in the way, node id, position, node id… for the nodes that can join it to another way. */
+  n: number[];
+  /** Latitude and longitude of the first point, then the step to each next point, all in units of 1/PACK degree. */
+  c: number[];
+}
+type PackedTile = Omit<TileData, 'fetchedAt' | 'ways'> & { ways: PackedWay[] };
+
+/** How many ways use each node, an end counting twice: a node used twice or more can be a junction. */
+export function nodeUses(ways: OsmWay[]): Map<number, number> {
+  const uses = new Map<number, number>();
+  for (const w of ways) {
+    const n = w.nodes;
+    for (let i = 0; i < n.length; i++) uses.set(n[i], (uses.get(n[i]) ?? 0) + (i === 0 || i === n.length - 1 ? 2 : 1));
+  }
+  return uses;
+}
+
+/**
+ * A tile made small for its file. Most of a tile is the ids and positions of points along paths,
+ * and most of those points join nothing: so an id is kept only for a node that `uses` says can be
+ * a junction (the rest read back as 0, which is no node), and positions are written as steps from
+ * one point to the next in whole numbers. Roughly halves the download.
+ */
+export function packTile(td: Omit<TileData, 'fetchedAt'>, uses: Map<number, number>): PackedTile {
+  return {
+    ...td,
+    ways: td.ways.map(({ nodes, coords, ...rest }) => {
+      const n: number[] = [];
+      for (let i = 0; i < nodes.length; i++) if ((uses.get(nodes[i]) ?? 0) >= 2 || i === 0 || i === nodes.length - 1) n.push(i, nodes[i]);
+      const c: number[] = new Array(coords.length);
+      let lat = 0;
+      let lon = 0;
+      for (let i = 0; i < coords.length; i += 2) {
+        const a = Math.round(coords[i] * PACK);
+        const b = Math.round(coords[i + 1] * PACK);
+        c[i] = a - lat;
+        c[i + 1] = b - lon;
+        lat = a;
+        lon = b;
+      }
+      return { ...rest, n, c };
+    }),
+  };
+}
+
+/** A tile read back from its file (see packTile). */
+export function unpackTile(p: PackedTile): Omit<TileData, 'fetchedAt'> {
+  return {
+    ...p,
+    ways: p.ways.map(({ n, c, ...rest }) => {
+      const coords: number[] = new Array(c.length);
+      let lat = 0;
+      let lon = 0;
+      for (let i = 0; i < c.length; i += 2) {
+        lat += c[i];
+        lon += c[i + 1];
+        coords[i] = lat / PACK;
+        coords[i + 1] = lon / PACK;
+      }
+      const nodes: number[] = new Array(c.length / 2).fill(0);
+      for (let i = 0; i < n.length; i += 2) nodes[n[i]] = n[i + 1];
+      return { ...rest, nodes, coords };
+    }),
+  };
+}
+
 /** Read a tile file, which may or may not still be gzipped by the time the browser hands it over. */
 async function readTileFile(res: Response): Promise<Omit<TileData, 'fetchedAt'>> {
   const buf = new Uint8Array(await res.arrayBuffer());
-  if (buf[0] !== 0x1f || buf[1] !== 0x8b) return JSON.parse(new TextDecoder().decode(buf));
+  if (buf[0] !== 0x1f || buf[1] !== 0x8b) return unpackTile(JSON.parse(new TextDecoder().decode(buf)));
   const plain = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return new Response(plain).json();
+  return unpackTile(await new Response(plain).json());
 }
 
 /**

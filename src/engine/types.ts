@@ -71,6 +71,12 @@ export interface Poi extends LatLon {
    * out when the paths are joined up (Graph.build), not stored.
    */
   dominance?: number;
+  /**
+   * For a peak: the number of the listed hill it is the summit of (see hills.ts), or 0 for none.
+   * One place on the map per hill: a second cairn a stone's throw from the first is not the top
+   * too. Settled when the paths are joined up (Graph.build), not stored in tiles.
+   */
+  hill?: number;
   /** place=* value (town, village, hamlet, …) for kind "place". */
   place?: string;
   /** Extent of area features (lakes, woods): [south, west, north, east]. */

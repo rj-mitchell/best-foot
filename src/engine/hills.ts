@@ -5,7 +5,6 @@
  * British and Irish Hills (hills-database.co.uk, CC BY 4.0). The highest ground of each country,
  * each English county and each Irish one is listed here, as Wikipedia gives it.
  */
-import rows from './hills.json';
 
 /** The highest ground of each country and county: [where, the hill, latitude, longitude]. */
 const TOPS: [string, string, number, number][] = [
@@ -109,6 +108,8 @@ export const hillKey = (name: string) =>
 
 interface Spot {
   id?: string;
+  /** Settled already (see Poi.hill): the hill's number, or 0 for none. */
+  hill?: number;
   kind?: string;
   name?: string;
   lat: number;
@@ -235,7 +236,6 @@ export function useHills(rows: HillRow[]): void {
   }
   found = new WeakMap();
 }
-useHills(rows as unknown as HillRow[]);
 
 
 const RAD = Math.PI / 180;
@@ -285,11 +285,15 @@ export function hillNear(lat: number, lon: number, within = 150): Hill | null {
 /** The names a hill goes by, squashed: "Snowdon - Yr Wyddfa" is either, and "Dodd (Skiddaw)" is Dodd. */
 const namesOf = (name: string): string[] => [name, ...name.split(/\s+[-/]\s+/)].map(hillKey).filter(Boolean);
 
+/** Whether a name on the map and a name on the list are one hill's. */
+export const sameHillName = (a: string, b: string): boolean => namesOf(a).some((n) => namesOf(b).includes(n));
+
 /** A hill's name as a walker would say it: without the "(Skiddaw)" that tells one Dodd from another. */
 export const plainName = (name: string): string => name.replace(/\s*\([^)]*\)\s*$/, '');
 
 export function hillFor(p: Spot): Hill | null {
   if (!HILLS.length || (p.kind && p.kind !== 'peak')) return null;
+  if (p.hill !== undefined) return p.hill ? (byId.get(p.hill) ?? null) : null;
   const known = found.get(p);
   if (known !== undefined) return known;
   let hill: Hill | null = null;

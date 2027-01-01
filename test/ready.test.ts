@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { tileKey, tilesForBBox, type Tile } from '../src/engine/geo';
-import { isPlace, isWalkWay, splitIntoTiles, TILE_VERSION, TILE_ZOOM, TileStore, type FetchLike } from '../src/engine/osm';
+import { Graph } from '../src/engine/graph';
+import { isPlace, isWalkWay, nodeUses, packTile, splitIntoTiles, TILE_VERSION, TILE_ZOOM, TileStore, unpackTile, type FetchLike } from '../src/engine/osm';
 import { loopBox } from '../src/engine/planner';
 import type { KV, TileData } from '../src/engine/types';
 import { loadArea } from './helpers';
@@ -27,7 +28,9 @@ function host(opts: { built?: number; version?: number; leaveOut?: string[]; bro
   const tiles = tilesForBBox(loopBox(start, 8000), TILE_ZOOM);
   const built = opts.built ?? 1_800_000_000_000;
   const data = new Map<string, TileData>();
-  for (const td of splitIntoTiles(loadArea('keswick'), tiles, built)) if (!opts.leaveOut?.includes(td.key)) data.set(td.key, td);
+  const area = loadArea('keswick');
+  const uses = nodeUses(area.ways);
+  for (const td of splitIntoTiles(area, tiles, built)) if (!opts.leaveOut?.includes(td.key)) data.set(td.key, td);
   const present: Record<string, number[]> = {};
   for (const key of data.keys()) {
     const [, x, y] = key.split('/').map(Number);
@@ -45,7 +48,7 @@ function host(opts: { built?: number; version?: number; leaveOut?: string[]; bro
       const td = data.get(key);
       if (!td || opts.broken?.includes(key)) return new Response('no', { status: 404 });
       const { fetchedAt: _, ...content } = td;
-      return new Response(gzipSync(JSON.stringify(content)));
+      return new Response(gzipSync(JSON.stringify(packTile(content, uses))));
     }
     asked.overpass++;
     return new Response(JSON.stringify({ elements: [] }));
@@ -54,6 +57,29 @@ function host(opts: { built?: number; version?: number; leaveOut?: string[]; bro
 }
 
 describe('ready-made tiles', () => {
+  it('lose nothing of the network by being packed small', () => {
+    const area = loadArea('keswick');
+    const tiles = tilesForBBox(loopBox(start, 8000), TILE_ZOOM);
+    const whole = splitIntoTiles(area, tiles, 1);
+    // Junctions are worked out a part of the country at a time, so a tile knows only those it can see:
+    // here, each tile by itself, which is the least any tile will ever know.
+    const packed = whole.map((td) => ({ ...unpackTile(packTile(td, nodeUses(td.ways))), fetchedAt: 1 }));
+    const a = Graph.fromTiles(whole);
+    const b = Graph.fromTiles(packed);
+    expect(b.vlat.length).toBe(a.vlat.length);
+    expect(b.edges.length).toBe(a.edges.length);
+    const length = (g: Graph) => g.edges.reduce((sum, e) => sum + e.len, 0);
+    expect(Math.abs(length(b) - length(a)) / length(a)).toBeLessThan(0.002);
+    // Most points join nothing, and say so by having no id.
+    const ids = packed.flatMap((t) => t.ways.flatMap((w) => w.nodes));
+    expect(ids.filter((n) => n === 0).length).toBeGreaterThan(ids.length / 2);
+    // Nothing has moved by more than a metre.
+    const first = whole[0].ways[0];
+    const same = packed[0].ways[0];
+    expect(same.id).toBe(first.id);
+    for (let i = 0; i < first.coords.length; i++) expect(Math.abs(same.coords[i] - first.coords[i])).toBeLessThan(1e-5);
+  });
+
   it('are used instead of the map servers when the host has them', async () => {
     const h = host();
     const kv = memoryKV();
@@ -167,7 +193,10 @@ describe('building tiles from an extract', () => {
       expect(manifest).toMatchObject({ version: TILE_VERSION, zoom: TILE_ZOOM, data: '2027-01-01', count: 1 });
       const [x] = Object.keys(manifest.tiles);
       const y = manifest.tiles[x][0];
-      const tile = JSON.parse(gunzipSync(readFileSync(join(out, String(TILE_ZOOM), x, `${y}.json.gz`))).toString());
+      const packed = JSON.parse(gunzipSync(readFileSync(join(out, String(TILE_ZOOM), x, `${y}.json.gz`))).toString());
+      // Positions are written as whole-number steps, and ids only for the points that join paths.
+      expect(packed.ways[0]).toMatchObject({ id: 10, n: [0, 100, 1, 101], c: [5460000, -313500, 100, 100] });
+      const tile = unpackTile(packed) as ReturnType<typeof unpackTile> & { fetchedAt?: number };
       expect(tile.key).toBe(`${TILE_ZOOM}/${x}/${y}`);
       expect(tile.fetchedAt).toBeUndefined();
       expect(tile.ways.map((w: { id: number }) => w.id)).toEqual([10, 11]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gradeOf, hardestStretch } from '../src/engine/elevation';
-import { openAt, parseHours } from '../src/engine/hours';
+import { openAt, parseHours, weekOf } from '../src/engine/hours';
 import { parseOverpass } from '../src/engine/osm';
 import { pickRefreshment } from '../src/engine/planner';
 import { generateLinear, generateLoops, type Highlight } from '../src/engine/suggest';
@@ -12,6 +12,33 @@ const KESWICK = { lat: 54.6006, lon: -3.1378 };
 const at = (iso: string) => new Date(iso);
 
 describe('opening hours', () => {
+  it('sets out the week in words, days with the same hours together', () => {
+    const june = new Date('2027-06-05T10:00:00Z');
+    expect(weekOf('Mo-Th 12:00-23:00; Fr,Sa 12:00-00:00; Su 12:00-22:30', june)).toEqual({
+      lines: [
+        { days: 'Mon to Thu', times: 'noon to 11pm' },
+        { days: 'Fri, Sat', times: 'noon to midnight' },
+        { days: 'Sun', times: 'noon to 10.30pm' },
+      ],
+      seasonal: false,
+    });
+    expect(weekOf('Mo-Su 12:00-15:00,18:00-23:00; Tu off', june)!.lines).toEqual([
+      { days: 'Mon', times: 'noon to 3pm, 6pm to 11pm' },
+      { days: 'Tue', times: 'closed' },
+      { days: 'Wed to Sun', times: 'noon to 3pm, 6pm to 11pm' },
+    ]);
+    expect(weekOf('24/7', june)!.lines).toEqual([{ days: 'Every day', times: 'all day' }]);
+    // A tea room that keeps summer hours: this month's are given, and said to be this month's.
+    const winter = weekOf('Apr-Oct 10:00-17:00; Nov-Mar Sa,Su 10:00-16:00', new Date('2027-01-09T10:00:00Z'))!;
+    expect(winter.seasonal).toBe(true);
+    expect(winter.lines).toEqual([
+      { days: 'Mon to Fri', times: 'closed' },
+      { days: 'Sat, Sun', times: '10am to 4pm' },
+    ]);
+    expect(weekOf('sunrise-sunset', june)).toBeNull();
+    expect(weekOf(undefined, june)).toBeNull();
+  });
+
   it('reads weekday ranges and says when a place closes', () => {
     const h = 'Mo-Fr 11:00-23:00; Sa,Su 10:00-22:30';
     expect(openAt(h, at('2027-01-05T12:00Z'))).toEqual({ open: true, until: '23:00' });

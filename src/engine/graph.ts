@@ -2,9 +2,10 @@
  * The walking network: OSM ways joined at shared nodes, with runs of
  * plain shape points collapsed so that vertices are only junctions and ends.
  */
-import { HILLS, hillFor, hillsIn, plainName } from './hills';
+import { HILLS, hillFor, hillsIn, plainName, sameHillName } from './hills';
 import { fastDist, projectOnSegment, type LatLon, inScotland } from './geo';
 import { MIN_FACTOR, PAID, barrierCost, classifyWay, type WayClass } from './profile';
+import { nodeUses } from './osm';
 import { mergeScenic, riskAlong, scenicAlong, scenicFlags, taste, TIDAL, type ScenicLengths } from './scenic';
 import type { OsmRoute, OsmWay, Poi, TileData } from './types';
 
@@ -95,15 +96,23 @@ function withListed(pois: Poi[]): Poi[] {
   }
   const here = hillsIn([south, west, north, east]);
   if (!here.length) return pois;
-  const got = new Set<number>();
+  // Each hill goes to one place on the map: the one of its name if there is one, else the nearest.
+  const best = new Map<number, { p: Poi; off: number }>();
+  for (const p of pois) {
+    if (p.kind !== 'peak') continue;
+    const hill = hillFor(p);
+    if (!hill) continue;
+    const off = fastDist(p.lat, p.lon, hill.lat, hill.lon) + (p.name && sameHillName(p.name, hill.name) ? 0 : 1000);
+    const have = best.get(hill.id);
+    if (!have || off < have.off) best.set(hill.id, { p, off });
+  }
   const out = pois.map((p) => {
     if (p.kind !== 'peak') return p;
     const hill = hillFor(p);
-    if (!hill) return p;
-    got.add(hill.id);
-    return p.name && p.ele ? p : { ...p, name: p.name ?? plainName(hill.name), ele: p.ele ?? hill.m };
+    if (!hill || best.get(hill.id)!.p !== p) return { ...p, hill: 0 };
+    return { ...p, hill: hill.id, name: p.name ?? plainName(hill.name), ele: p.ele ?? hill.m };
   });
-  for (const h of here) if (!got.has(h.id)) out.push({ id: `hill:${h.id}`, kind: 'peak', name: plainName(h.name), lat: h.lat, lon: h.lon, ele: h.m });
+  for (const h of here) if (!best.has(h.id)) out.push({ id: `hill:${h.id}`, kind: 'peak', name: plainName(h.name), lat: h.lat, lon: h.lon, ele: h.m, hill: h.id });
   return out;
 }
 
@@ -174,10 +183,12 @@ export class Graph {
       for (const w of t.ways) {
         // The same way can arrive from two downloads, each knowing only the scenery in its own area.
         const have = ways.get(w.id);
+        // …and each naming only the junctions it can see (see packTile): between them they have them all.
+        const nodes = have && have.nodes.length === w.nodes.length && have.nodes.some((n, i) => n !== w.nodes[i]) ? w.nodes.map((n, i) => n || have.nodes[i]) : w.nodes;
         ways.set(
           w.id,
-          have && (have.scenic !== w.scenic || have.beside !== w.beside || have.on !== w.on || have.risk !== w.risk)
-            ? { ...w, scenic: mergeScenic(have.scenic, w.scenic), risk: mergeScenic(have.risk, w.risk), beside: have.beside ?? w.beside, on: have.on ?? w.on }
+          have && (nodes !== w.nodes || have.scenic !== w.scenic || have.beside !== w.beside || have.on !== w.on || have.risk !== w.risk)
+            ? { ...w, nodes, scenic: mergeScenic(have.scenic, w.scenic), risk: mergeScenic(have.risk, w.risk), beside: have.beside ?? w.beside, on: have.on ?? w.on }
             : w,
         );
       }
@@ -229,15 +240,10 @@ export class Graph {
       g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, scenic: w.scenic, risk: w.risk, beside: w.beside, on: w.on, stiles: w.stiles, gates: w.gates, routes: onRoute, edges: [], ...cls });
     }
 
-    // A node becomes a vertex if it ends a way or is used more than once.
-    const uses = new Map<number, number>();
-    for (const w of kept) {
-      const n = w.nodes;
-      for (let i = 0; i < n.length; i++) {
-        const end = i === 0 || i === n.length - 1;
-        uses.set(n[i], (uses.get(n[i]) ?? 0) + (end ? 2 : 1));
-      }
-    }
+    // A node becomes a vertex if it ends a way or is used more than once. (A point with no id, 0,
+    // is one a ready-made tile knows to join nothing: see packTile.)
+    const uses = nodeUses(kept);
+    uses.delete(0);
     const vertexOf = new Map<number, number>();
     const vertex = (node: number, lat: number, lon: number): number => {
       let v = vertexOf.get(node);
@@ -255,10 +261,11 @@ export class Graph {
       const n = w.nodes;
       let i0 = 0;
       for (let i = 1; i < n.length; i++) {
-        if (i < n.length - 1 && uses.get(n[i])! < 2) continue;
+        if (i < n.length - 1 && (uses.get(n[i]) ?? 0) < 2) continue;
         const u = vertex(n[i0], w.coords[2 * i0], w.coords[2 * i0 + 1]);
         const v = vertex(n[i], w.coords[2 * i], w.coords[2 * i + 1]);
-        const len = polylineLength(w.coords, i0, i);
+        // Two junctions within half a metre can land on one spot in a tile's rounded positions: still a step.
+        const len = Math.max(polylineLength(w.coords, i0, i), u === v ? 0 : 0.1);
         if (len > 0) {
           // Water, coast, woods and open country draw the route towards them — most on paths, least on roads.
           const gw = g.ways[wi];

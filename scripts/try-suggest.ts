@@ -8,6 +8,10 @@ import { OVERPASS_ENDPOINTS, TileStore } from '../src/engine/osm';
 import { openAt } from '../src/engine/hours';
 import { Planner, type HillWish, type StopWish } from '../src/engine/planner';
 import { FileKV, nodeFetch, pngLoader } from '../test/helpers';
+import hillRows from '../src/engine/hills.json';
+import { useHills, type HillRow } from '../src/engine/hills';
+
+useHills(hillRows as HillRow[]);
 
 const [lat, lon] = process.argv.slice(2, 4).map(Number);
 const targetArg = process.argv[4] ?? '8';

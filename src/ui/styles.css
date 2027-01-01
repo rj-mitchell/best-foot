@@ -930,3 +930,14 @@ a { color: var(--green-dark); }
 
 /* The legend's mark for a summit on a hill list */
 .lk-hill { width: 0; height: 0; border-top: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 11px solid #9a3412; background: none; border-radius: 0; }
+
+/* Which hill lists the map marks: small chips under the switch for them */
+.hill-chips { margin: 2px 0 10px 30px; gap: 6px; }
+.hill-chips .chip { min-height: 36px; padding: 5px 10px; font-size: 0.85rem; }
+.hill-chips .chip input { width: 15px; height: 15px; }
+
+/* A stop's hours for the whole week, opened from its line */
+.along-hours { background: none; border: 0; padding: 0; font: inherit; color: var(--green-dark); text-decoration: underline; cursor: pointer; }
+.along-week { margin: 4px 0 2px; padding: 6px 10px; border-left: 2px solid var(--line); }
+.along-week span { display: inline-block; min-width: 6.5em; font-weight: 600; }
+.along-week-note { margin-top: 4px; font-style: italic; }

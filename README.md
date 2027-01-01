@@ -91,7 +91,8 @@ everything runs in the browser, on open data.
   walk?" and in the list of places, with a line on what the list is ("a walk
   up Ben Lomond, a Munro"; "Leith Hill, the highest point in Surrey"). The
   map marks listed summits with a small triangle; tap one for its name,
-  height and list. The app does not keep count of the ones you have done.
+  height and list, and choose which lists are marked in the map's layers.
+  The app does not keep count of the ones you have done.
 - **Along the way, in pictures.** A strip of photographs taken close to the
   line of the walk, in the order they are come to, each with what it shows,
   how far in it is and who took it. Tap one to see where on the map.
@@ -141,7 +142,7 @@ everything runs in the browser, on open data.
   it), and "About" opens the start of the Wikipedia article where there is
   one: the one the map links to, or one of the same name close by. Places to
   eat and drink show whether they should be open when you get there (where the
-  map records opening hours), what they serve (cuisine, real ale, vegetarian
+  map records opening hours, with the whole week's hours a tap away), what they serve (cuisine, real ale, vegetarian
   and vegan options), whether dogs are welcome, and links to their website and
   phone. Pubs and cafés near the end of the walk are listed too.
 - **Daylight.** Warns if you would finish after sunset.
@@ -359,8 +360,12 @@ downloads OpenStreetMap extracts for the UK and Ireland (plus the Isle of Man),
 keeps what the app uses, works out the scenery along every path, notes the
 stiles and kissing gates on each, and cuts it
 into one small file per map tile with a `manifest.json` listing them: about
-11,000 files and 850 MB in all, in around twenty minutes. It needs `osmium-tool`. The tiles hold exactly
-what a live query would have returned, because both go through the same code.
+11,000 files, in around twenty minutes. It needs `osmium-tool`. The tiles hold
+what a live query would have returned, because both go through the same code,
+but packed small (`packTile` in `src/engine/osm.ts`): positions are written to
+the nearest metre as steps from one point to the next, and a point keeps its
+OpenStreetMap id only if it can join one path to another. That makes a tile
+about two-fifths the size it would be written out in full.
 
 The app looks for the set in a `tiles` folder beside itself (or at
 `VITE_TILES_URL`, set at build time). If it finds one, each tile is a single
@@ -532,7 +537,9 @@ to take a newer version, get the CSV from hills-database.co.uk and run
 A summit is called by the best-known list it is on, with a line saying what
 that list is, so no list is treated as special. A listed summit counts for
 more as somewhere to go (most for the lists people set out to finish, least
-for a Marilyn). The map marks them.
+for a Marilyn). The map marks them. The lists are fetched as one file of
+their own, which the page and the engine's worker share, and each hill goes
+to one place on the map: the summit of its name, or else the nearest.
 
 **A stop on the way** makes suitable pubs or cafés into turning points, so
 loops go out to one and come back another way, and one-way walks go via one
@@ -684,7 +691,10 @@ JS, Preact) carry their own open licences.
   known to the app. A walk counts as a paid trail when three-tenths or more of
   it is on such paths, which is a rule of thumb.
 - **Opening hours are patchy.** They come from OpenStreetMap, where only some
-  pubs and cafés have them recorded (around one in five near Keswick). Where they are missing the app says so and assumes the place may be
+  places have them recorded: about one pub in seven and three cafés in ten,
+  in a count of some 6,000 across Britain and Ireland at the start of 2027.
+  Where they are missing, "add them" opens the place on OpenStreetMap, where
+  anyone who knows them can put them in for everyone. Where they are missing the app says so and assumes the place may be
   open; where they are written in a form it cannot read, it shows them as
   written. Bank holidays are not allowed for. Check before relying on a stop.
   Where a pub or café has no hours or nothing about what it serves, a link

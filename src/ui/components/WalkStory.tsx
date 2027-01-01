@@ -9,7 +9,7 @@ import { voicesFor, type Heard } from '../voices';
 import { PlacePhoto } from './PlacePhoto';
 
 /** What somebody wrote of a place, in their words, and where the rest of it can be read. */
-/** Something known of a place on the walk: how the right to walk there was come by, or where it has been seen. */
+/** Something known of a place on the walk: how the right to be there was come by (or lost), or where it has been seen. */
 function Known({ l, bare }: { l: Lore; bare?: boolean }) {
   return (
     <p class="lore">
@@ -166,7 +166,7 @@ export function WalkStory({ route, units, run, skipPhoto, onFocus }: { route: Ro
             <button class="along-name" onClick={() => onFocus({ lat: l.lat, lon: l.lon }, l.place)} title="Show on the map">
               {l.place}
             </button>
-            <span class="muted story-where"> · {l.kind === 'screen' ? 'on screen' : 'the right to walk here'}</span>
+            <span class="muted story-where"> · {l.kind === 'screen' ? 'on screen' : 'whose ground this is'}</span>
           </h4>
           <Known l={l} bare />
         </article>

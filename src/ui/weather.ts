@@ -25,6 +25,10 @@ export interface Hour {
   /** MET Norway's name for the weather, without its day or night ending: "lightrain", "partlycloudy". */
   sym: string;
   night: boolean;
+  /** The strongest gust, in metres a second, where the forecast gives one. */
+  gust?: number;
+  /** The UV index under a clear sky, where given. */
+  uv?: number;
 }
 
 /** Wind chill (the usual North American and UK formula), for when the forecast gives none. */
@@ -55,6 +59,8 @@ export function readForecast(json: any): Hour[] {
       rain: Number(next.details?.precipitation_amount) || 0,
       sym: code.replace(/_(day|night|polartwilight)$/, ''),
       night: code.endsWith('_night'),
+      ...(typeof now.wind_speed_of_gust === 'number' ? { gust: Math.max(now.wind_speed_of_gust, wind) } : {}),
+      ...(typeof now.ultraviolet_index_clear_sky === 'number' ? { uv: now.ultraviolet_index_clear_sky } : {}),
     });
   }
   return out;
@@ -132,8 +138,10 @@ export interface Outlook {
   line: string;
   /** How wet. */
   wet: string;
-  /** Something to think twice about, if there is anything. */
+  /** Something to think twice about, if there is anything: the two or three that matter most, as one line… */
   warn: string | null;
+  /** …and each by itself, the gravest first. */
+  warnings: string[];
   /** The picture that best stands for the whole walk. */
   symbol: string;
   /** Worked out from six-hour periods: the walk is more than a couple of days off. */
@@ -191,21 +199,44 @@ export function outlook(all: Hour[], depart: number, minutes: number): Outlook |
   const dir = COMPASS[Math.round(gusty.from / 45) % 8];
   const line = `${skyWord}, ${range}${feels}. ${strength}${windiest >= 3 ? `, ${fmtWind(windiest)} from the ${dir}` : ''}.`;
 
+  // What came before matters for what is underfoot: a frost the night before, a day of rain. (Only
+  // what the forecast still covers is known: for a walk setting off now, that is nothing.)
+  const before = (h: number) => all.filter((x) => x.t < depart && x.t + x.span * 3600000 > depart - h * 3600000);
+  const nightLow = Math.min(lo, ...before(12).map((h) => h.temp));
+  const rainBefore = before(24).reduce((a, h) => a + h.rain, 0);
+  // The forecast gives gusts for the Nordic countries only: where it gives none, say what gusts usually do.
+  const gustsKnown = hours.some((h) => h.gust !== undefined);
+  const gust = Math.max(windiest, ...hours.map((h) => h.gust ?? 0));
+  const gusting = gust >= windiest + 2.5 ? `, gusting ${fmtWind(gust)}` : '';
+  const hardest = Math.max(...hours.map(rate));
+  const uv = Math.max(0, ...hours.map((h) => h.uv ?? 0));
+  const falling = total >= 0.6 && frozen !== 'snow';
+
   const warnings: string[] = [];
   if (hours.some((h) => h.sym.includes('thunder'))) warnings.push('Thunder is forecast: keep off high and open ground.');
+  if (windiest >= 17.2 || gust >= 24.5) warnings.push(`Gales${gusting}: exposed ground will be hard going and can be dangerous, and branches come down in woods.`);
+  else if (windiest >= 13.5 || gust >= 20) warnings.push(`Strong winds${gusting}: expect to be pushed about on ridges and open ground.`);
+  else if (gust >= 15.5) warnings.push(`Gusty: up to ${fmtWind(gust)} at times, and more on high or open ground.`);
+  else if (!gustsKnown && windiest >= 10) warnings.push(`Windy: gusts usually run about half as strong again as the steady wind, so say ${fmtWind(windiest * 1.5)}, and more on high or open ground.`);
   if (frozen === 'snow' && total >= 1) warnings.push('Snow is forecast: paths may be hidden, and the hills are a different undertaking under it.');
-  if (windiest >= 17.2) warnings.push('Gales: exposed ground will be hard going, and can be dangerous.');
-  else if (windiest >= 13.5) warnings.push('Strong winds: expect to be pushed about on ridges and open ground.');
+  // Ice: the air need not be below freezing for the ground to be, least of all after a clear night.
+  if (lo < 0.5) warnings.push(falling ? 'Freezing, with rain or sleet falling on it: expect ice on paths, steps and stiles, and glazed rock.' : 'Freezing: ice is likely on paths, steps, stiles and footbridges.');
+  else if (nightLow < 0.5 && lo <= 4) warnings.push('A frost beforehand: ice is likely early on, and lingers in shade and on footbridges.');
+  else if (lo <= 2 || (nightLow <= 2 && lo <= 4)) warnings.push('Close to freezing: watch for ice on footbridges, boardwalks and shaded lanes.');
   if (coldest <= -6) warnings.push(`It will feel like ${deg(coldest)}: take more layers than you think you need.`);
   if (total >= 10 && frozen !== 'snow') warnings.push('A lot of rain: expect paths under water and streams running high.');
+  else if (hardest >= 4 && frozen !== 'snow') warnings.push('Heavy bursts of rain: paths and rock will be slippery, and streams can rise quickly.');
+  else if (rainBefore >= 12) warnings.push('After a lot of rain: expect mud, and fords and stepping stones may be under water.');
   if (hours.filter((h) => h.sym === 'fog').length / hours.length >= 0.5) warnings.push('Fog: finding the way on open ground will be harder.');
+  if (hi >= 26) warnings.push(`Hot, up to ${deg(hi)}: carry more water than usual, and expect little shade on open ground.${uv >= 6 ? ' The sun is strong too: cover up.' : ''}`);
+  else if (uv >= 6) warnings.push(`Strong sun (UV ${Math.round(uv)}): cover up, even if it does not feel hot.`);
 
   // The picture: the worst of it if it is wet for a fair part, otherwise the commonest.
   const wetHour = hours.filter((h) => rate(h) >= 0.15).sort((a, b) => rate(b) - rate(a))[0];
   const usual = hours[Math.floor(hours.length / 2)];
   const symbol = symbolOf(wetHour && wetShare >= 0.3 ? wetHour : (hours.find((h) => (SKY.find(([re]) => re.test(h.sym))?.[1] ?? 'Cloudy') === sky) ?? usual));
 
-  return { hours, line, wet, warn: warnings.length ? warnings.slice(0, 2).join(' ') : null, symbol, coarse, coldest, windiest };
+  return { hours, line, wet, warn: warnings.length ? warnings.slice(0, 3).join(' ') : null, warnings: warnings.slice(0, 3), symbol, coarse, coldest, windiest };
 }
 
 /** The highest point of a walk, if it is far enough above the start for its weather to differ: where, and how high. */

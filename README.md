@@ -63,8 +63,14 @@ everything runs in the browser, on open data.
   forecast, the daylight warning, what will be open and the bus and train
   times all follow it. It can be changed on each walk.
 - **Weather.** The forecast for the hours the walk takes, in a sentence and
-  hour by hour, with warnings for thunder, snow, strong wind, heavy rain and
-  fog, and a separate line for the top of a walk that climbs high.
+  hour by hour, with warnings for thunder, gales and gusts, snow, ice
+  underfoot (going by the night before as well as the walk: a frost lingers
+  on footbridges and in shade), cold, heavy rain or the mud and full streams
+  it leaves behind, fog, heat and strong sun; no more than three at once, the
+  gravest first. A walk that climbs high has a separate line for its top, and
+  any warnings that apply only up there. (MET Norway forecasts gusts for
+  the Nordic countries only, so here a windy day is given with what gusts
+  usually add to the steady wind.)
 - **The story of a walk.** Under "Why this walk?", what is known of the ground
   it covers: the fell it climbs, the common it crosses, the river or the old
   road it follows, each with what it is, the part of its past most worth

@@ -43,6 +43,9 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
     ) : null;
   }
   const up = high && top ? outlook(high, start, route.minutes) : null;
+  // What the tops add to the valley's warnings: the same kind of warning said once, the graver place winning.
+  const kind = (w: string) => w.split(/[:,(]/)[0];
+  const higher = up ? up.warnings.filter((w) => !o.warnings.some((x) => kind(x) === kind(w))) : [];
   // A long walk has more hours than fit across a phone: show every other one.
   const step = Math.ceil(o.hours.length / 8);
   const cells = o.hours.filter((_, i) => i % step === 0);
@@ -71,8 +74,20 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
         </ol>
       )}
       {up && top && up.coldest < o.coldest - 1 && <div class="small wx-top">{topLine(up, top.ele, units)}</div>}
-      {o.warn && <div class="warn">{o.warn}</div>}
-      {up?.warn && up.warn !== o.warn && !o.warn && <div class="warn">Higher up: {up.warn}</div>}
+      {o.warnings.length > 0 && (
+        <ul class="warn wx-warn">
+          {o.warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
+      {higher.length > 0 && (
+        <ul class="warn wx-warn">
+          {higher.map((w) => (
+            <li key={w}>Higher up: {w.charAt(0).toLowerCase() + w.slice(1)}</li>
+          ))}
+        </ul>
+      )}
       <div class="muted small">
         Forecast for {fmtClock(depart)} to {fmtClock(new Date(start + route.minutes * 60000))}
         {o.coarse ? ', in broad terms this far ahead' : ''}, from{' '}

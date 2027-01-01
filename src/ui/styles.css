@@ -941,3 +941,7 @@ a { color: var(--green-dark); }
 .along-week { margin: 4px 0 2px; padding: 6px 10px; border-left: 2px solid var(--line); }
 .along-week span { display: inline-block; min-width: 6.5em; font-weight: 600; }
 .along-week-note { margin-top: 4px; font-style: italic; }
+
+/* Weather warnings, one to a line */
+.wx-warn { list-style: none; padding-left: 12px; }
+.wx-warn li + li { margin-top: 5px; }

@@ -22,6 +22,51 @@ describe('the forecast for a walk', () => {
     },
   });
   const hours = (rows: Parameters<typeof entry>[]): Hour[] => readForecast({ properties: { timeseries: rows.map((r) => entry(...r)) } });
+  /** …and one with the extras the fuller reply carries: the strongest gust and the UV index. */
+  const fuller = (h: number, temp: number, wind: number, rain: number, code: string, gust?: number, uv?: number) => {
+    const e = entry(h, temp, wind, rain, code);
+    Object.assign(e.data.instant.details, gust === undefined ? {} : { wind_speed_of_gust: gust }, uv === undefined ? {} : { ultraviolet_index_clear_sky: uv });
+    return e;
+  };
+  const full = (rows: Parameters<typeof fuller>[]): Hour[] => readForecast({ properties: { timeseries: rows.map((r) => fuller(...r)) } });
+
+  it('warns of ice, by what the night before did as well as the walk itself', () => {
+    // Below freezing on the walk.
+    expect(outlook(full([[0, -1, 2, 0, 'clearsky_day'], [1, 0, 2, 0, 'clearsky_day']]), T0, 90)!.warnings).toEqual(['Freezing: ice is likely on paths, steps, stiles and footbridges.']);
+    // …and worse with rain falling on it.
+    expect(outlook(full([[0, -1, 2, 1, 'sleet'], [1, 0, 2, 1, 'rain']]), T0, 90)!.warn).toMatch(/^Freezing, with rain or sleet falling on it/);
+    // A frost overnight, above freezing by the time of setting off at noon.
+    const frosty = full([[0, -2, 1, 0, 'clearsky_night'], [1, -1, 1, 0, 'clearsky_day'], [2, 1, 1, 0, 'clearsky_day'], [3, 3, 1, 0, 'fair_day'], [4, 4, 1, 0, 'fair_day']]);
+    expect(outlook(frosty, T0 + 3 * 3600000, 100)!.warn).toMatch(/^A frost beforehand: ice is likely early on/);
+    // Two degrees in the air can be frost on a footbridge.
+    expect(outlook(full([[0, 2, 2, 0, 'cloudy'], [1, 3, 2, 0, 'cloudy']]), T0, 90)!.warn).toMatch(/^Close to freezing/);
+    // Five degrees after a mild night: nothing to say.
+    expect(outlook(full([[0, 5, 2, 0, 'cloudy'], [1, 6, 2, 0, 'cloudy'], [2, 6, 2, 0, 'cloudy']]), T0 + 3600000, 90)!.warnings).toEqual([]);
+  });
+
+  it('warns of gusts, downpours, ground left wet, heat and strong sun', () => {
+    // A breeze that gusts: the gusts are what knock a walker about.
+    const gusty = outlook(full([[0, 9, 9, 0, 'cloudy', 17], [1, 9, 10, 0, 'cloudy', 21]]), T0, 90)!;
+    expect(gusty.warnings).toEqual(['Strong winds, gusting 45 mph: expect to be pushed about on ridges and open ground.']);
+    expect(outlook(full([[0, 9, 7, 0, 'cloudy', 16]]), T0, 60)!.warn).toMatch(/^Gusty: up to 35 mph at times/);
+    expect(outlook(full([[0, 9, 18, 0, 'cloudy', 27]]), T0, 60)!.warn).toMatch(/^Gales, gusting 60 mph: .*branches come down in woods\.$/);
+    // Where the forecast gives no gusts (anywhere outside the Nordic countries), a stiff wind says what gusts usually do.
+    expect(outlook(full([[0, 9, 11, 0, 'cloudy']]), T0, 60)!.warnings).toEqual(['Windy: gusts usually run about half as strong again as the steady wind, so say 35 mph, and more on high or open ground.']);
+    expect(outlook(full([[0, 9, 8, 0, 'cloudy']]), T0, 60)!.warnings).toEqual([]);
+    // A cloudburst in an otherwise middling day.
+    expect(outlook(full([[0, 12, 3, 0, 'cloudy'], [1, 12, 3, 5, 'heavyrainshowers_day'], [2, 12, 3, 0, 'cloudy']]), T0, 170)!.warn).toMatch(/^Heavy bursts of rain/);
+    // Dry for the walk, after a day of rain.
+    const after = full([[0, 10, 3, 6, 'rain'], [1, 10, 3, 5, 'rain'], [2, 10, 3, 4, 'rain'], [3, 10, 3, 0, 'cloudy'], [4, 10, 3, 0, 'cloudy']]);
+    expect(outlook(after, T0 + 3 * 3600000, 100)!.warnings).toEqual(['After a lot of rain: expect mud, and fords and stepping stones may be under water.']);
+    // A hot day under a high sun, and a cool bright one.
+    expect(outlook(full([[0, 27, 2, 0, 'clearsky_day', 3, 7]]), T0, 60)!.warn).toBe('Hot, up to 27°: carry more water than usual, and expect little shade on open ground. The sun is strong too: cover up.');
+    expect(outlook(full([[0, 17, 2, 0, 'clearsky_day', 3, 6.4]]), T0, 60)!.warn).toBe('Strong sun (UV 6): cover up, even if it does not feel hot.');
+    // No more than three at once, the gravest first.
+    const foul = outlook(full([[0, -3, 19, 3, 'heavysnowandthunder', 28], [1, -3, 19, 3, 'heavysnow', 28]]), T0, 110)!;
+    expect(foul.warnings).toHaveLength(3);
+    expect(foul.warnings[0]).toMatch(/^Thunder/);
+    expect(foul.warnings[1]).toMatch(/^Gales/);
+  });
 
   it('reads the service’s reply, hourly then six-hourly', () => {
     const h = hours([[0, 6.4, 4, 0, 'partlycloudy_day'], [1, 7, 5, 0.3, 'lightrainshowers_night', false, 3.2], [2, 5, 3, 1.2, 'rain', true]]);

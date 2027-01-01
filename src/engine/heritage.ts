@@ -12,6 +12,9 @@
  *   about a quarter of its pubs to their Wikidata entries, and Wikidata has
  *   the grade of some ten thousand: listed-pubs.json, made by
  *   scripts/build-listed-pubs.mjs, with the year the older ones were built.
+ *   For England, scripts/build-listed-pubs-england.ts adds the pubs that
+ *   Historic England's own list has a building of the same name beside,
+ *   kept by the pub's number on the map.
  * - pub-winners.json is CAMRA's National Pub of the Year, year by year, as
  *   Wikipedia lists the winners.
  *
@@ -83,7 +86,8 @@ const sameName = (onMap: string, listed: string): boolean => {
   return same(onMap, listed.replace(/\[.*?\]/g, ' ')) || (!!also && same(onMap, also));
 };
 
-const same = (a: string, b: string): boolean => {
+/** Whether two names are one pub's: the same once "the", "inn" and the like are set aside, or one the other with a word more. */
+export const same = (a: string, b: string): boolean => {
   const x = pubName(a);
   const y = pubName(b);
   if (!x || !y) return false;
@@ -124,8 +128,11 @@ function placed<R extends Spot>(stops: Poi[], near: (lat: number, lon: number) =
   return out;
 }
 
-/** Wikidata's number for a pub, to its listing and to the year it was built: unpacked when first wanted. */
-let byNumber: { grade: Map<number, string>; since: Map<number, number> } | null = null;
+/**
+ * Wikidata's number for a pub, to its listing and to the year it was built; and the map's own number
+ * for a pub in England, to its listing by Historic England. Unpacked when first wanted.
+ */
+let byNumber: { grade: Map<number, string>; since: Map<number, number>; onMap: Map<string, string> } | null = null;
 function wikidata() {
   if (!byNumber) {
     const grade = new Map<number, string>();
@@ -136,7 +143,14 @@ function wikidata() {
     const since = new Map<number, number>();
     let id = 0;
     listed.since.ids.forEach((step, i) => since.set((id += step), listed.since.years[i]));
-    byNumber = { grade, since };
+    const onMap = new Map<string, string>();
+    for (const [g, kinds] of Object.entries((listed as { osm?: Record<string, Record<string, number[]>> }).osm ?? {})) {
+      for (const [kind, steps] of Object.entries(kinds)) {
+        let n = 0;
+        for (const step of steps) onMap.set(`${kind}${(n += step)}`, g);
+      }
+    }
+    byNumber = { grade, since, onMap };
   }
   return byNumber;
 }
@@ -147,7 +161,7 @@ export function withHeritage(pois: Poi[]): Poi[] {
   if (!stops.length) return pois;
   const starred = placed(stops, starredNear, (r) => r[4]);
   const won = placed(stops, winnersNear, (r) => r[3]);
-  const { grade, since } = wikidata();
+  const { grade, since, onMap } = wikidata();
   let any = false;
   const out = pois.map((p) => {
     if (!p.name || !isRefreshment(p.kind)) return p;
@@ -163,6 +177,8 @@ export function withHeritage(pois: Poi[]): Poi[] {
       const year = since.get(Number(q[1]));
       if (year && !p.info?.start_date) add.start_date = String(year);
     }
+    const g = onMap.get(p.id);
+    if (g && !p.info?.listed_status && !add.listed_status) add.listed_status = g;
     if (!Object.keys(add).length) return p;
     any = true;
     return { ...p, info: { ...p.info, ...add } };

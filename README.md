@@ -181,11 +181,13 @@ up at, still carry its working name, Trails.)
 - **Historic pubs.** The 1,300 pubs on CAMRA's list of historic pub interiors
   are marked with their stars (one to three, for the room and not the beer)
   on the walk's page, its card and the map, each linked to CAMRA's own entry.
-  Some 12,000 more are known to be listed buildings, with the grade, and a
-  pub's age is given where it is recorded; CAMRA's National Pubs of the Year
-  are marked too. A pub with a past counts as a sight when walks are chosen
-  and scored (three stars most, a Grade II building least) and is preferred
-  as the place to stop. Ask for a **historic pub** and walks are built round
+  Many more are known to be listed buildings, with the grade (in England,
+  some 7,400 of the 33,000 pubs on the map), and a pub's age is given where
+  it is recorded; CAMRA's National Pubs of the Year are marked too. A pub
+  with a past counts as a sight when walks are chosen and scored, and is
+  preferred as the place to stop: CAMRA's stars first, three before two
+  before one, since they are for the pub as a pub; a listed building, of
+  whatever grade, for less. Ask for a **historic pub** and walks are built round
   one, it becomes the stop if it is open, and "Why this walk?" says what it
   is. (The Good Beer Guide is for CAMRA's members and the book's buyers, so
   it is not used.)
@@ -625,6 +627,7 @@ used for, so they are worth reading before publishing it widely.
 | Flood warnings | [Environment Agency](https://environment.data.gov.uk/flood-monitoring/doc/reference) real-time flood-monitoring API | Open Government Licence v3.0, no key. England only. |
 | Historic pub interiors | [CAMRA's Pub Heritage Group](https://camra.org.uk/heritage-pubs): the public list of its National Inventory | © Campaign for Real Ale; no licence is stated. Only each pub's stars, name, CAMRA's number for it and its postcode's position are kept (`src/engine/heritage.json`, built by `scripts/build-heritage.mjs`), credited and linked back; no descriptions. Postcode positions: ONS directory through [postcodes.io](https://postcodes.io), Open Government Licence. |
 | Listed pubs and their age | [Wikidata](https://www.wikidata.org): the heritage designation and inception of things with CAMRA's pub number, or recorded as a pub or inn | CC0. Joined to the map by the `wikidata` tag that about a quarter of its pubs carry (`src/engine/listed-pubs.json`, built by `scripts/build-listed-pubs.mjs`). In seven sample areas this took pubs known to be listed from 25 to 158 of 1,259. |
+| Listed pubs in England | [Historic England](https://historicengland.org.uk/listing/the-list/)'s National Heritage List, as open data from [planning.data.gov.uk](https://www.planning.data.gov.uk/dataset/listed-building) | © Historic England, Open Government Licence v3.0. Every pub on the map in England is set against the list by `scripts/build-listed-pubs-england.ts`: a listing of the pub's name within 80 m, or one that calls itself a pub within 25 m (for pubs since renamed). That found 2,374 listed pubs the map and Wikidata did not give, kept by their numbers on the map in `src/engine/listed-pubs.json`. |
 | Pubs of the Year | Wikipedia's list of the winners of CAMRA's [National Pub of the Year](https://en.wikipedia.org/wiki/National_Pub_of_the_Year) | CC BY-SA 4.0. Thirty pubs, placed by the coordinates of their articles or by postcode (`src/engine/pub-winners.json`). |
 | Tide times | Tidal constants from [TICON-4](https://doi.org/10.17882/109129) (Hart-Davis, Dettmering and Seitz, 2025), through the [Neaps tide database](https://github.com/openwatersio/tide-database); sums by Neaps' [tide predictor](https://github.com/openwatersio/neaps) | Constants CC BY 4.0; predictor MIT. Kept in the repository (`src/ui/tides.json`, built by `scripts/build-tides.mjs`); nothing is asked of anyone when a walk is opened. |
 | Gust speeds and the chance of rain | [Open-Meteo](https://open-meteo.com/) forecast | CC BY 4.0; free for non-commercial use, under 10,000 requests a day. Asked for the same way. |

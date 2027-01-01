@@ -54,9 +54,9 @@ describe("CAMRA's historic pub interiors", () => {
   it('counts a historic interior as a sight, and the more stars the more', () => {
     const starred = (n: number): Poi => ({ ...pub('The Listed'), info: { camra_stars: String(n) } });
     expect(interestOf(pub('The Plain Arms'))).toBe(0);
-    expect([1, 2, 3].map((n) => Number(interestOf(starred(n)).toFixed(2)))).toEqual([0.33, 0.48, 0.6]);
+    expect([1, 2, 3].map((n) => Number(interestOf(starred(n)).toFixed(2)))).toEqual([0.36, 0.48, 0.6]);
     // A listed building is a lesser sight, and a pub of the year one too.
-    expect(interestOf({ ...pub('The Listed'), info: { listed_status: 'Grade II' } })).toBeCloseTo(0.24);
+    expect(interestOf({ ...pub('The Listed'), info: { listed_status: 'Grade II' } })).toBeCloseTo(0.21);
     expect(interestOf({ ...pub('The Winner'), info: { camra_poty: '2010' } })).toBe(0.3);
   });
 
@@ -71,6 +71,11 @@ describe("CAMRA's historic pub interiors", () => {
     // What the map says already is left as it is.
     expect(out[1].info?.listed_status).toBe('Grade II');
     expect(out[2].info).toEqual({ wikidata: 'Q1' });
+    // In England, a pub Historic England's list has a building of the same name beside is known by its number on the map.
+    const onMap = (listed as unknown as { osm: Record<string, Record<string, number[]>> }).osm;
+    expect(Object.values(onMap['Grade II']).reduce((n, ids) => n + ids.length, 0)).toBeGreaterThan(1500);
+    const listedHere = withHeritage([{ ...pub('The Numbered'), id: `n${onMap['Grade II*'].n[0]}` }, { ...pub('The Numbered'), id: `w${onMap['Grade II*'].n[0]}` }, { ...pub('The Told'), id: `n${onMap['Grade II*'].n[0]}`, info: { listed_status: 'Grade II' } }]);
+    expect(listedHere.map((p) => p.info?.listed_status)).toEqual(['Grade II*', undefined, 'Grade II']);
     const harp = withHeritage([{ id: 'harp', kind: 'pub', name: 'The Harp', lat: 51.5097, lon: -0.126 }])[0];
     expect(prizeOf(harp)).toBe('2010');
     const tap = (winners as [number, number, string, string][]).find((w) => w[3] === 'Tamworth Tap')!;
@@ -82,27 +87,33 @@ describe("CAMRA's historic pub interiors", () => {
     const of = (info: Record<string, string>) => pastOf({ ...pub('The Old'), info });
     expect(pastOf(pub('The Plain Arms'))).toBe(0);
     expect(of({ camra_stars: '3' })).toBe(1);
-    expect(of({ camra_stars: '1' })).toBe(0.55);
-    expect(of({ listed_status: 'Grade I' })).toBe(0.75);
-    expect(of({ listed_status: 'Category A' })).toBe(0.75);
-    expect(of({ listed_status: 'Grade II*' })).toBe(0.65);
-    expect(of({ listed_status: 'Grade II' })).toBe(0.4);
-    expect(of({ start_date: '1650' })).toBe(0.45);
-    expect(of({ start_date: 'C18', listed_status: 'Category C' })).toBe(0.4);
+    expect(of({ camra_stars: '2' })).toBe(0.8);
+    expect(of({ camra_stars: '1' })).toBe(0.6);
+    // Any star comes before any listing: the stars are for the pub, the listing for the building.
+    expect(of({ listed_status: 'Grade I' })).toBe(0.5);
+    expect(of({ listed_status: 'Category A' })).toBe(0.5);
+    expect(of({ listed_status: 'Grade II*' })).toBe(0.45);
+    expect(of({ listed_status: 'Grade II' })).toBe(0.35);
+    expect(of({ start_date: '1650' })).toBe(0.4);
+    expect(of({ start_date: 'C18', listed_status: 'Category C' })).toBe(0.35);
     expect(of({ start_date: '1780' })).toBe(0.3);
     expect(of({ start_date: '1930' })).toBe(0);
     // Two signs together count for a little more than the better of them.
-    expect(of({ camra_stars: '1', listed_status: 'Grade II' })).toBeCloseTo(0.65);
+    expect(of({ camra_stars: '1', listed_status: 'Grade II' })).toBeCloseTo(0.7);
+    expect(of({ listed_status: 'Grade I', start_date: '1620' })).toBeCloseTo(0.6);
     expect(isOldPub({ ...pub('The Old'), info: { listed_status: 'Grade II' } })).toBe(true);
     expect(isOldPub(pub('The Plain Arms'))).toBe(false);
     expect(pastOf({ ...pub('The Old Hall', 0, 0, 'historic'), info: { listed_status: 'Grade I' } })).toBe(0);
+    // A café in a listed building is not a historic pub; a hotel bar with CAMRA's stars is.
+    expect(pastOf({ ...pub('The Tea Room', 0, 0, 'cafe'), info: { listed_status: 'Grade I' } })).toBe(0);
+    expect(pastOf({ ...pub('The Grand Hotel Bar', 0, 0, 'restaurant'), info: { camra_stars: '2' } })).toBe(0.8);
   });
 
   it('answers a wish for a historic pub with one, and better with a better one', () => {
     const walk = (...highlights: Highlight[]) => ({ stats: { length: 8000, scenic: { coast: 0, water: 0, wood: 0 } }, highlights });
     const at = (name: string, info?: Record<string, string>): Highlight => ({ ...pub(name), at: 4000, ...(info ? { info } : {}) });
     expect(likedBy('oldpub', walk(at('The Plain Arms')))).toBe(0);
-    expect(likedBy('oldpub', walk(at('The Listed', { listed_status: 'Grade II' })))).toBeCloseTo(0.67);
+    expect(likedBy('oldpub', walk(at('The Listed', { listed_status: 'Grade II' })))).toBeCloseTo(0.64);
     expect(likedBy('oldpub', walk(at('The Plain Arms'), at('The Starred', { camra_stars: '3' })))).toBe(1);
   });
 

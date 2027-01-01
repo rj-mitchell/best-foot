@@ -346,7 +346,11 @@ function Terms() {
           <a href="https://www.wikidata.org" target="_blank" rel="noopener">
             Wikidata
           </a>{' '}
-          (CC0). Pubs of the Year: Wikipedia's list of CAMRA's national winners (CC BY-SA 4.0).
+          (CC0), and for England{' '}
+          <a href="https://historicengland.org.uk/listing/the-list/" target="_blank" rel="noopener">
+            the National Heritage List for England
+          </a>
+          , © Historic England, under the Open Government Licence. Pubs of the Year: Wikipedia's list of CAMRA's national winners (CC BY-SA 4.0).
         </li>
         <li>
           Tide times: worked out on your phone from the tidal constants of{' '}

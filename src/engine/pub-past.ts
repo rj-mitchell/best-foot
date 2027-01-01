@@ -17,21 +17,24 @@ export const STARS_MEAN = ['', 'special historic interest', 'very special histor
 export const prizeOf = (p: Poi): string | null => p.info?.camra_poty ?? null;
 
 /**
- * How much of a historic pub a place is, from 0 (none that is known) to 1: by its stars, by how
- * highly the building is listed, and by its age. Two of those together count for a little more
- * than the better of them.
+ * How much of a historic pub a place is, from 0 (none that is known) to 1. CAMRA's stars come
+ * first, three before two before one, since they are for the pub as a pub. A listed building
+ * counts for less, whatever its grade (the listing is for the building, which may be a fine
+ * front on a gutted room), and a great age the same. Two signs together count for a little
+ * more than the better of them.
  */
 export function pastOf(p: Poi): number {
-  if (!isRefreshment(p.kind)) return 0;
-  const by: number[] = [];
   const stars = starsOf(p);
-  if (stars) by.push([0, 0.55, 0.8, 1][stars]);
+  // A café in an old building is not a historic pub; a hotel bar on CAMRA's list is.
+  if (!isRefreshment(p.kind) || (p.kind !== 'pub' && !stars)) return 0;
+  const by: number[] = [];
+  if (stars) by.push([0, 0.6, 0.8, 1][stars]);
   const g = p.info?.listed_status ?? '';
-  if (/^(grade i|category a|grade a)$/i.test(g)) by.push(0.75);
-  else if (/^(grade ii\*|grade b\+)$/i.test(g)) by.push(0.65);
-  else if (/^(grade|category) /i.test(g)) by.push(0.4);
+  if (/^(grade i|category a|grade a)$/i.test(g)) by.push(0.5);
+  else if (/^(grade ii\*|grade b\+)$/i.test(g)) by.push(0.45);
+  else if (/^(grade|category) /i.test(g)) by.push(0.35);
   const year = Number(/\b(1[0-9]{3})\b/.exec(p.info?.start_date ?? '')?.[1]);
-  if (year && year < 1700) by.push(0.45);
+  if (year && year < 1700) by.push(0.4);
   else if (year && year < 1850) by.push(0.3);
   if (!by.length) return 0;
   return Math.min(1, Math.max(...by) + (by.length > 1 ? 0.1 : 0));

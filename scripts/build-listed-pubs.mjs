@@ -14,7 +14,7 @@
  * things recorded as a pub or an inn in the United Kingdom or Ireland.
  * (AGENT in the environment replaces the name the script gives itself.)
  */
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const agent = process.env.AGENT ?? 'bestfoot-listed-pubs/1 (+https://bestfoot.uk)';
 const SETS = {
@@ -69,6 +69,9 @@ for (const g of ORDER) {
   if (ids.length) grades[g] = steps(ids);
 }
 const dated = [...since.keys()].sort((a, b) => a - b);
-const out = { source: 'Wikidata, CC0', grades, since: { ids: steps([...dated]), years: dated.map((id) => since.get(id)) } };
-writeFileSync(new URL('../src/engine/listed-pubs.json', import.meta.url), `${JSON.stringify(out)}\n`);
+const file = new URL('../src/engine/listed-pubs.json', import.meta.url);
+// What build-listed-pubs-england.ts found by position is kept as it is.
+const osm = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).osm : undefined;
+const out = { source: 'Wikidata, CC0; Historic England, OGL v3.0', grades, since: { ids: steps([...dated]), years: dated.map((id) => since.get(id)) }, ...(osm ? { osm } : {}) };
+writeFileSync(file, `${JSON.stringify(out)}\n`);
 console.log(`${grade.size} listed (${Object.entries(grades).map(([g, ids]) => `${g}: ${ids.length}`).join(', ')}); ${dated.length} with a date`);

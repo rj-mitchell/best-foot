@@ -105,8 +105,8 @@ everything runs in the browser, on open data.
 - **In their words.** Where a writer described the place a walk goes, the
   passage is quoted beside it: Pepys on Epsom Downs, Dorothy Wordsworth's
   daffodils by Ullswater, Ruskin at Friar's Crag, Borrow on Snowdon, Stevenson
-  on Arthur's Seat, Hardy's Egdon Heath. Some 220 passages by 46 writers from
-  Izaak Walton's day to Edward Thomas's, all out of copyright, each with its
+  on Arthur's Seat, Hardy's Egdon Heath. Some 290 passages by 58 writers, from
+  Langland's Malvern Hills to Edward Thomas's Adlestrop, all out of copyright, each with its
   author, work and year and a link to the whole text. They come with the app
   and need no connection.
 - **Photographs.** A walk shows a photograph of the best-known place on it, and
@@ -680,7 +680,8 @@ JS, Preact) carry their own open licences.
   lists (Arderins, Vandeleur-Lynams) are not carried.
 - **The quotations are a collection, not a survey.** They are thickest where
   the famous books are (the Lakes, the southern downs, Wessex, the Highlands,
-  Snowdonia) and thin in East Anglia and the Midlands. A passage is shown when
+  Snowdonia), and thinner in East Anglia and the Midlands, which have some
+  sixty between them. A passage is shown when
   a walk passes within the reach set for its place, which was judged by hand.
   Writers who died in 1956 or later are left out, however well known their
   words on a place: nothing is quoted that is still in copyright.

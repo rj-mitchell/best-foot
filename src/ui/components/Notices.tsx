@@ -213,7 +213,11 @@ function Terms() {
         liability that cannot by law be limited, including for death or personal injury caused by negligence.
       </p>
       <p>
-        The app's own code is open source, free for anyone to use, copy and change under the MIT licence. The map data and other material it
+        The app's own code is{' '}
+        <a href="https://github.com/rj-mitchell/trails" target="_blank" rel="noopener">
+          open source
+        </a>
+        , free for anyone to use, copy and change under the MIT licence. The map data and other material it
         draws on belong to those credited below, on their own terms.
       </p>
       <h3>Whose work this is built on</h3>

@@ -375,12 +375,12 @@ describe('why this run', () => {
 
   it('says what is underfoot and what would break the stride', () => {
     const text = whyWalk(base, { highlights: [] }, [base]);
-    expect(text).toContain('It is firm underfoot nearly all the way');
-    expect(text).toContain('Nothing on the map breaks your stride');
+    expect(text).toContain('Firm underfoot nearly all the way');
+    expect(text).toContain('Nothing on the map to break your stride');
     const rough = whyWalk({ ...base, ground: { hard: 2000, firm: 0, soft: 6000, rough: 0 }, stiles: 3, gates: 1, steps: 40 }, { highlights: [] }, [base]);
-    expect(rough).toContain('A quarter of it is on tarmac or firm paths');
-    expect(rough).toContain('There are three stiles, one kissing gate and some steps to slow for.');
-    expect(whyWalk({ ...base, laps: 3 }, { highlights: [] }, [base])).toContain('It is three laps of one circuit');
+    expect(rough).toContain('Part of it is on tarmac or firm paths');
+    expect(rough).toContain('Expect to slow down for three stiles, one kissing gate and some steps.');
+    expect(whyWalk({ ...base, laps: 3 }, { highlights: [] }, [base])).toContain("It's three laps of one circuit");
     expect(whyWalk({ ...base, lit: 6500 }, { highlights: [] }, [base])).toContain('of it is recorded as lit');
     // None of it is said of a walk.
     expect(whyWalk({ ...base, mode: undefined }, { highlights: [] }, [base])).not.toMatch(/stride|underfoot/);

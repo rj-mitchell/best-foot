@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { likedBy, pickRefreshment, type RouteResult } from '../src/engine/planner';
-import { rideAdvice, whyWalk } from '../src/engine/why';
+import { mainClimb, rideAdvice, whyWalk } from '../src/engine/why';
 import type { TransitInfo } from '../src/engine/transit';
 import type { Highlight } from '../src/engine/suggest';
 import { readAbout, saysNothing } from '../src/ui/about';
@@ -275,22 +275,22 @@ describe('why this walk', () => {
     ];
     const r = walk({ highlights: hl, scenic: { water: 3200, coast: 0, wood: 4600, open: 0, grim: 0, loud: 0 }, waters: [{ name: 'River Esk', length: 1500 }], trails: [{ name: 'Esk Valley Walk', length: 4500 }], refreshment: hl[3] });
     expect(whyWalk(r, { highlights: hl }, [r])).toBe(
-      'It goes over the top of Great Top and to High Force. About half of it is in woodland and a third beside water (the River Esk). It is mostly off-road. About half of it follows the Esk Valley Walk. It also passes Old Mill. The Plough comes about two-thirds of the way round for a break.',
+      "A hilly walk over the top of Great Top and to High Force. About half of it is through woodland, with a stretch beside the River Esk, and it's mostly on paths. About half of it follows the Esk Valley Walk. You also pass Old Mill. The Plough is about two-thirds of the way round, for a break.",
     );
   });
 
   it('falls back on the river or the lake when there is no one place to go to, and owns up to road', () => {
     const river = walk({ waters: [{ name: 'River Wharfe', length: 4600 }], scenic: { water: 4600, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 }, byKind: { path: 3000, track: 0, lane: 6000, road: 1000 } });
-    expect(whyWalk(river, { highlights: [] }, [river])).toBe('It follows the River Wharfe for about half of the way. Paths are scarce here, so a good deal of it is on lanes and streets. There is a stretch along a busier road.');
+    expect(whyWalk(river, { highlights: [] }, [river])).toBe("A hilly walk that follows the River Wharfe for about half of the way. There aren't many paths here, so a lot of it is on lanes and streets. One stretch is along a busier road.");
     const lake = walk({ waters: [{ name: 'Buttermere', length: 6000 }], byKind: { path: 9500, track: 0, lane: 500, road: 0 } });
-    expect(whyWalk(lake, { highlights: [], how: 'round a lake' }, [lake])).toBe('It is a full circuit of Buttermere. Almost all of it is off-road.');
+    expect(whyWalk(lake, { highlights: [], how: 'round a lake' }, [lake])).toBe("A hilly walk right round Buttermere. It's on paths nearly all the way.");
     const oneWay = walk({ shape: 'linear', endStop: { name: 'Hope Station', lat: 53, lon: -1 }, atFinish: [{ ...place('Station Café', 'cafe', 0), dist: 50 }] as never });
-    expect(whyWalk(oneWay, { highlights: [] }, [oneWay])).toBe('It is one way, finishing at Hope Station for the ride back. It is mostly off-road. There is somewhere to eat or drink at the finish.');
+    expect(whyWalk(oneWay, { highlights: [] }, [oneWay])).toBe("A hilly walk mostly on paths. It's one way: you finish at Hope Station and ride back. There's somewhere to eat or drink at the finish.");
     // A ride that stops short of the start is still a ride back, and the walk from it is owned up to.
     const short = { ...oneWay, transit: { day: '2027-01-05', services: [{ label: 'Train', journeys: [{ walkAfter: 19 }] }] } } as never as RouteResult;
-    expect(whyWalk(short, { highlights: [] }, [short])).toMatch(/^It is one way, finishing at Hope Station for the ride back, which sets you down about 20 minutes' walk from where you began\. /);
+    expect(whyWalk(short, { highlights: [] }, [short])).toContain("It's one way: you finish at Hope Station and ride back, to about 20 minutes' walk from where you started.");
     const close = { ...oneWay, transit: { day: '2027-01-05', services: [{ label: 'Train', journeys: [{ walkAfter: 4 }] }] } } as never as RouteResult;
-    expect(whyWalk(close, { highlights: [] }, [close])).toMatch(/^It is one way, finishing at Hope Station for the ride back\. /);
+    expect(whyWalk(close, { highlights: [] }, [close])).toContain("It's one way: you finish at Hope Station and ride back. ");
   });
 
   it('says how a walk stands among the others, and whether it has what was asked for', () => {
@@ -299,19 +299,82 @@ describe('why this walk', () => {
     const middling = walk({ title: 'middling', ascent: 320 });
     const set = [flat, steep, middling];
     expect(whyWalk(flat, { highlights: [], likes: ['water'] }, set)).toBe(
-      'As you asked, about half of it is beside water (Mill Pond). It is mostly off-road. Of the three walks found here, it is the gentlest and has the most time by water.',
+      'A flat walk mostly on paths. About half of it is beside Mill Pond, as you asked. The gentlest of the three walks found here, with the most time by water.',
     );
     expect(whyWalk(steep, { highlights: [], likes: ['water', 'summit'] }, set)).toBe(
-      'It is short on the water and summit you asked for, but nothing of this length from here has more. Almost all of it is off-road. Of the three walks found here, it is the hilliest and the most off-road.',
+      "It's light on the water and summit you asked for, but nothing of this length from here has more. A hilly walk on paths nearly all the way. The hilliest and the most off-road of the three walks found here.",
     );
-    expect(whyWalk(middling, { highlights: [] }, set)).toBe('It is mostly off-road.');
+    expect(whyWalk(middling, { highlights: [] }, set)).toBe('A hilly walk mostly on paths.');
   });
   it('says a wish once, in the sentence that describes it', () => {
     const top = place('Great Top', 'peak', 5000, { dominance: 2500, info: { wikipedia: 'en:Great Top' } });
     const r = walk({ highlights: [top], scenic: { water: 3000, coast: 0, wood: 4500, open: 0, grim: 0, loud: 0 }, waters: [{ name: 'Great Beck', length: 1200 }] });
     const text = whyWalk(r, { highlights: [top], likes: ['summit', 'water'] }, [r]);
-    expect(text).toBe('As you asked, it goes over the top of Great Top. Also as you asked, a third of it is beside water (Great Beck). About half of it is in woodland. It is mostly off-road.');
-    expect(text.match(/water/g)).toHaveLength(1);
+    expect(text).toBe("A hilly walk over the top of Great Top, as you asked. About half of it is through woodland, with a stretch beside Great Beck, which you also asked for. It's mostly on paths.");
+    expect(text.match(/asked/g)).toHaveLength(2);
+  });
+
+  it('leads with what kind of outing it is', () => {
+    const canal = walk({ ascent: 10, waters: [{ name: 'Leeds and Liverpool Canal', length: 8800 }], scenic: { water: 8800, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 }, byKind: { path: 9600, track: 0, lane: 400, road: 0 } });
+    expect(whyWalk(canal, { highlights: [] }, [canal])).toBe("A flat towpath walk along the Leeds and Liverpool Canal nearly all the way. It's on paths nearly all the way.");
+    const river = walk({ ascent: 100, waters: [{ name: 'River Dee', length: 6500 }], scenic: { water: 6500, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 } });
+    expect(whyWalk(river, { highlights: [] }, [river])).toMatch(/^A gentle riverside walk along the River Dee most of the way\. /);
+    // With no one place to go to and no water to follow, the country is the point.
+    const woods = walk({ ascent: 100, scenic: { water: 0, coast: 0, wood: 6000, open: 2500, grim: 0, loud: 0 } });
+    expect(whyWalk(woods, { highlights: [] }, [woods])).toBe("A gentle walk through woodland, with some open country. It's mostly on paths.");
+    const mixed = walk({ ascent: 100, scenic: { water: 0, coast: 0, wood: 3000, open: 2500, grim: 0, loud: 0 } });
+    expect(whyWalk(mixed, { highlights: [] }, [mixed])).toMatch(/^A gentle walk through a mix of woodland and open country\. /);
+    // A viewpoint on a level walk is gone to, not up to; a lake miles long is reached at its shore.
+    const crag = place("Friar's Crag", 'viewpoint', 5000, { info: { wikipedia: "en:Friar's Crag" } });
+    const level = walk({ ascent: 50, highlights: [crag] });
+    expect(whyWalk(level, { highlights: [crag] }, [level])).toMatch(/^A flat walk to the viewpoint at Friar's Crag\. /);
+    const steep = walk({ ascent: 450, highlights: [crag] });
+    expect(whyWalk(steep, { highlights: [crag] }, [steep])).toMatch(/^A hilly walk up to the viewpoint at Friar's Crag\. /);
+    const mere = place('Windermere', 'water', 6000, { info: { wikipedia: 'en:Windermere' }, box: [54.27, -2.96, 54.42, -2.9] });
+    const shore = walk({ ascent: 100, highlights: [mere] });
+    expect(whyWalk(shore, { highlights: [mere] }, [shore])).toMatch(/^A gentle walk to the shore of Windermere\. /);
+  });
+
+  it('says where the climbing comes', () => {
+    // Level, then one long pull, then level: and the same hill met as three smaller ones.
+    const dist = Array.from({ length: 101 }, (_, i) => i * 100);
+    const onePull = dist.map((d) => 100 + Math.max(0, Math.min(300, (d - 1000) / 10)));
+    expect(mainClimb({ dist, ele: onePull })).toEqual({ gain: 300, total: 300, from: 1000, to: 4000 });
+    const saw = dist.map((d) => 100 + 100 * Math.abs(((d / 1000) % 2) - 1));
+    expect(mainClimb({ dist, ele: saw })).toMatchObject({ gain: 100, total: 500 });
+    // A dip of a few metres on the way up does not make two climbs of it.
+    const dipped = onePull.map((e, i) => (i === 25 ? e - 8 : e));
+    expect(mainClimb({ dist, ele: dipped })).toMatchObject({ gain: 300, from: 1000, to: 4000 });
+    expect(mainClimb({ dist, ele: dist.map(() => 50) })).toBeNull();
+
+    const top = place('Great Top', 'peak', 4000, { dominance: 4000, info: { wikipedia: 'en:Great Top' } });
+    const knoll = place('Low Knoll', 'viewpoint', 4050);
+    const early = walk({ ascent: 300, profile: { dist, ele: onePull }, highlights: [knoll] });
+    expect(whyWalk(early, { highlights: [knoll] }, [early])).toContain('The main climb comes early, up to Low Knoll.');
+    // A top the walk has already been said to go over is not named again.
+    const over = walk({ ascent: 300, profile: { dist, ele: onePull }, highlights: [top] });
+    expect(whyWalk(over, { highlights: [top] }, [over])).toMatch(/over the top of Great Top\. The main climb comes early\. /);
+    const late = walk({ ascent: 300, profile: { dist, ele: dist.map((d) => 100 + Math.max(0, Math.min(300, (d - 6500) / 10))) } });
+    expect(whyWalk(late, { highlights: [] }, [late])).toContain('The main climb comes near the end.');
+    const stages = walk({ ascent: 500, profile: { dist, ele: saw } });
+    expect(whyWalk(stages, { highlights: [] }, [stages])).toContain('The climbing comes in stages.');
+    // A walk with no climb worth planning round says nothing of it.
+    const gentle = walk({ ascent: 100, profile: { dist, ele: dist.map((d) => 100 + d / 100) } });
+    expect(whyWalk(gentle, { highlights: [] }, [gentle])).not.toMatch(/climb/);
+  });
+
+  it('names what is worth passing, and leaves out what is only on the map', () => {
+    const hl = [
+      place('Kirkstall Abbey (Ruins)', 'historic', 3000, { sub: 'ruins', info: { wikipedia: 'en:Kirkstall Abbey' } }),
+      place('River Aire', 'water', 4000, { info: { wikipedia: 'en:River Aire' }, box: [53.8, -1.7, 53.83, -1.6] }),
+      place('Photo Post #1', 'attraction', 5000, { info: { wikipedia: 'en:x' } }),
+      place('Radius Bench', 'attraction', 6000, { info: { wikipedia: 'en:y' } }),
+    ];
+    const r = walk({ ascent: 100, highlights: hl, trails: [{ name: 'Ranmore Circular (SCC)', length: 5000 }] });
+    const text = whyWalk(r, { highlights: [] }, [r]);
+    expect(text).toContain('You pass Kirkstall Abbey.');
+    expect(text).toContain('About half of it follows the Ranmore Circular.');
+    expect(text).not.toMatch(/River Aire|Photo Post|Bench|\(/);
   });
 
   it('advises which end of a one-way walk to ride at', () => {

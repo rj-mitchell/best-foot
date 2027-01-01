@@ -16,6 +16,7 @@ import { gradeOf, hardestStretch } from './elevation';
 import { fastDist } from './geo';
 import { isOld, isTop, likedBy, type Like, type RouteResult } from './planner';
 import { fameOf, goalOf, interestOf, type Highlight } from './suggest';
+import { STARS_MEAN, starsOf } from './heritage';
 import { listOf, topOf } from './hills';
 import type { TransitInfo } from './transit';
 import { isRefreshment } from './types';
@@ -370,7 +371,8 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   if (stop?.name) {
     const f = stop.at / L;
     const where = f < 0.45 ? 'before halfway' : f < 0.6 ? 'about halfway' : f < 0.74 ? `about two-thirds of the way ${oneWay ? 'along' : 'round'}` : 'near the end';
-    out.push(`${stop.name} is ${where}, for a break.`);
+    const stars = starsOf(stop);
+    out.push(stars ? `${stop.name} is ${where}, for a break: CAMRA lists its interior as one of ${STARS_MEAN[stars]}.` : `${stop.name} is ${where}, for a break.`);
   } else if (oneWay && r.atFinish?.length) {
     out.push("There's somewhere to eat or drink at the finish.");
   }

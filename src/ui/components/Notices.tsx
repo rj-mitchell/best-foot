@@ -337,6 +337,14 @@ function Terms() {
           . England only.
         </li>
         <li>
+          Historic pub interiors and their stars: from the list kept by{' '}
+          <a href="https://camra.org.uk/heritage-pubs" target="_blank" rel="noopener">
+            CAMRA's Pub Heritage Group
+          </a>
+          , © Campaign for Real Ale; each pub links to CAMRA's own entry for it. The pubs are placed by postcode, from the Office for
+          National Statistics' directory (Open Government Licence) through postcodes.io.
+        </li>
+        <li>
           Tide times: worked out on your phone from the tidal constants of{' '}
           <a href="https://doi.org/10.17882/109129" target="_blank" rel="noopener">
             TICON-4

@@ -9,6 +9,7 @@ import { isRefreshment, type Poi } from '../../engine/types';
 import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, saysNothing, servesOf, typeOf, type Article, type Photo } from '../about';
 import { siteHours } from '../sitehours';
 import { leadOrder, readStoryInTurn } from '../story';
+import { STARS_MEAN, starsOf } from '../../engine/heritage';
 import { hillFor, labelOf, listOf, topOf } from '../../engine/hills';
 import { Pictures } from './Pictures';
 import { PlacePhoto } from './PlacePhoto';
@@ -232,6 +233,7 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   const known = stop ? null : (topOf(place) ?? (onList ? `a ${onList.name}: ${onList.gloss}` : listOf(place) ? `a ${listOf(place)}` : null));
   const about = stop ? [] : [...(known ? [known] : []), ...factsOf(place, units)];
   const serves = stop ? servesOf(place) : [];
+  const stars = starsOf(place);
   const phone = place.info?.phone;
   return (
     <li>
@@ -307,6 +309,15 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
             <div class="along-week-note">
               {!place.hours ? 'As its own website gives them.' : week.seasonal ? 'This month’s hours, as OpenStreetMap has them.' : 'As OpenStreetMap has them.'} Worth a call if it matters.
             </div>
+          </div>
+        )}
+        {stars > 0 && (
+          <div class="small along-facts along-stars">
+            <span aria-hidden="true">{'★'.repeat(stars)}</span> A historic pub interior of {STARS_MEAN[stars]}: {['', 'one star', 'two stars', 'three stars'][stars]} on{' '}
+            <a href={`https://camra.org.uk/pubs/${place.info!.camra_id}`} target="_blank" rel="noopener noreferrer">
+              CAMRA's heritage list
+            </a>
+            .
           </div>
         )}
         {stop && place.kind !== 'shop' && (

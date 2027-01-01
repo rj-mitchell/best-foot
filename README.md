@@ -176,8 +176,13 @@ up at, still carry its working name, Trails.)
   and vegan options), whether dogs are welcome, and links to their website and
   phone. Pubs and cafés near the end of the walk are listed too. When it
   suggests a pub to stop at, one the map says keeps real ale or real cider, or
-  brews its own beer, is preferred a little. (CAMRA's Good Beer Guide and its
-  heritage-pub stars are CAMRA's own, not open data, so they are not used.)
+  brews its own beer, is preferred a little.
+- **Historic pubs.** The 1,300 pubs on CAMRA's list of historic pub interiors
+  are marked with their stars (one to three, for the room and not the beer),
+  each linked to CAMRA's own entry. A starred pub counts as a sight when walks
+  are chosen and scored, the more stars the more, and is preferred as the
+  place to stop. (The Good Beer Guide is for CAMRA's members and the book's
+  buyers, so it is not used.)
 - **Daylight.** Warns if you would finish after sunset.
 - **Open access land.** In England, land you may walk anywhere on can be shown
   on the map (off to begin with, under the layers button). In Scotland paths
@@ -612,6 +617,7 @@ used for, so they are worth reading before publishing it widely.
 | Weather | [MET Norway](https://api.met.no) Locationforecast | CC BY 4.0. Asked for through the site's own function (or by the browser if that fails), with coordinates rounded to about a kilometre. |
 | Weather warnings | Met Office, through [MeteoAlarm](https://www.meteoalarm.org)'s feed for the United Kingdom | Terms equivalent to CC BY 4.0, with conditions: shown unaltered, with the time of issue, the source named, a link, a stated disclaimer, and never more than ten minutes behind. Fetched by the site's function only. |
 | Flood warnings | [Environment Agency](https://environment.data.gov.uk/flood-monitoring/doc/reference) real-time flood-monitoring API | Open Government Licence v3.0, no key. England only. |
+| Historic pub interiors | [CAMRA's Pub Heritage Group](https://camra.org.uk/heritage-pubs): the public list of its National Inventory | © Campaign for Real Ale; no licence is stated. Only each pub's stars, name, CAMRA's number for it and its postcode's position are kept (`src/engine/heritage.json`, built by `scripts/build-heritage.mjs`), credited and linked back; no descriptions. Postcode positions: ONS directory through [postcodes.io](https://postcodes.io), Open Government Licence. |
 | Tide times | Tidal constants from [TICON-4](https://doi.org/10.17882/109129) (Hart-Davis, Dettmering and Seitz, 2025), through the [Neaps tide database](https://github.com/openwatersio/tide-database); sums by Neaps' [tide predictor](https://github.com/openwatersio/neaps) | Constants CC BY 4.0; predictor MIT. Kept in the repository (`src/ui/tides.json`, built by `scripts/build-tides.mjs`); nothing is asked of anyone when a walk is opened. |
 | Gust speeds and the chance of rain | [Open-Meteo](https://open-meteo.com/) forecast | CC BY 4.0; free for non-commercial use, under 10,000 requests a day. Asked for the same way. |
 | Open access land (England) | [Natural England](https://naturalengland-defra.opendata.arcgis.com) CRoW Act 2000 access layer | © Natural England. Contains Ordnance Survey data © Crown copyright. Open Government Licence. |
@@ -692,6 +698,10 @@ JS, Preact) carry their own open licences.
   that nobody has mapped as tidal, or below the high-water mark with no flats
   drawn, gets no warning; nor does the app know the day's firing times, only
   where to look them up.
+- **Historic pubs are found by name.** The list gives a postcode, not a
+  position, so a listed pub is taken to be the pub of the same name nearest
+  that postcode. In a trial of seven areas 104 of 107 were found; one the
+  map has under another name, or not at all, goes unmarked.
 - **Tide times are the gauge's, not the beach's.** They are worked out from
   each gauge's tidal constants, and agree with official tables at the gauge
   to a few minutes (checked against the Marine Institute's for Dublin). But

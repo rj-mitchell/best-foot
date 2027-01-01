@@ -2,6 +2,7 @@
  * The walking network: OSM ways joined at shared nodes, with runs of
  * plain shape points collapsed so that vertices are only junctions and ends.
  */
+import { withHeritage } from './heritage';
 import { HILLS, hillFor, hillsIn, plainName, sameHillName } from './hills';
 import { fastDist, projectOnSegment, type LatLon, inScotland } from './geo';
 import { MIN_FACTOR, PAID, barrierCost, classifyWay, type WayClass } from './profile';
@@ -205,7 +206,7 @@ export class Graph {
   static build(osmWays: OsmWay[], routes: OsmRoute[], pois: Poi[] = []): Graph {
     const g = new Graph();
     g.routes = routes;
-    g.pois = withDominance(withListed(pois));
+    g.pois = withHeritage(withDominance(withListed(pois)));
 
     const wayRoutes = new Map<number, number[]>();
     routes.forEach((r, ri) => {

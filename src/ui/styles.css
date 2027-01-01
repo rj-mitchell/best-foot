@@ -642,6 +642,7 @@ a { color: var(--green-dark); }
 .along-name:hover { text-decoration-color: var(--green); }
 .along-facts { margin-top: 2px; line-height: 1.45; }
 .along-facts a { color: var(--green-dark); }
+.along-stars span { color: #b7791f; letter-spacing: 1px; }
 .is-open { color: var(--green-dark); font-weight: 600; }
 .is-closed { color: #a3261e; font-weight: 600; }
 @media (prefers-color-scheme: dark) { .is-closed { color: #f0938c; } }

@@ -2,6 +2,7 @@
  * Ties the engine together: loads map data, finds and scores walks, measures
  * climb and time, and looks up public transport for one-way routes.
  */
+import { starsOf } from './heritage';
 import { hillFor } from './hills';
 import { storiedAlong } from './storied';
 import { bboxAround, bboxOfPoints, bearing, fastDist, inBritishIsles, projectOnSegment, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
@@ -275,8 +276,10 @@ export function pickRefreshment(
       (h.kind === 'restaurant' && wish !== 'either' ? 0.15 : 0) +
       // Most places do not say either way: one that welcomes dogs is worth going a little out of the middle for.
       (dog && h.dogs !== true ? (h.kind === 'pub' ? 0.06 : 0.12) : 0) -
-      // A pub the map says keeps real ale or cider, or brews its own, is worth a little further too.
-      (keepsAle(h) ? 0.05 : 0);
+      // A pub the map says keeps real ale or cider, or brews its own, is worth a little further too;
+      // and one whose historic interior CAMRA lists is worth further still, the more stars the more.
+      (keepsAle(h) ? 0.05 : 0) -
+      [0, 0.07, 0.1, 0.13][starsOf(h)];
     if (q < bq) {
       bq = q;
       best = h;

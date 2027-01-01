@@ -123,6 +123,17 @@ function Safety() {
   );
 }
 
+/** Where to write to the people who publish the app. */
+export const CONTACT = 'hello@bestfoot.uk';
+
+function Contact({ lead }: { lead: string }) {
+  return (
+    <p>
+      {lead} Write to <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
+    </p>
+  );
+}
+
 function Privacy() {
   return (
     <>
@@ -180,6 +191,7 @@ function Privacy() {
         A link to Google Maps for a pub or café is followed only if you tap it. A route you share goes as a link that holds the route itself;
         whoever you send it to can open it.
       </p>
+      <Contact lead="A question about any of this?" />
     </>
   );
 }
@@ -312,6 +324,7 @@ function Terms() {
           .
         </li>
       </ul>
+      <Contact lead="Something wrong, or something to ask?" />
     </>
   );
 }

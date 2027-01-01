@@ -236,8 +236,11 @@ each square kilometre's forecast from MET Norway once and hands it to everyone
 who asks until it goes stale (try it with `npx wrangler pages dev dist`). Where
 the app is served without it, the app asks MET Norway itself.
 
-The site's address is built into the page for link previews: set `SITE_URL`
-when building for another (`SITE_URL=https://example.org npm run build`).
+The site's address (https://bestfoot.uk) is built into the page for link
+previews: set `SITE_URL` when building for another
+(`SITE_URL=https://example.org npm run build`). The address people can write
+to, shown on the privacy and terms pages, is `CONTACT` in
+`src/ui/components/Notices.tsx`.
 
 Where that upload step is not available (it needs a second, short-lived
 credential that some locked-down environments cannot pass on), the app alone

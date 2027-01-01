@@ -320,7 +320,19 @@ function Terms() {
           page each links to. Most are Wikipedia articles; the rest are free to read too, among them Acts and debates of Parliament,
           councils' and charities' own accounts, local history societies and G. Shaw Lefevre's English Commons and Forests (1894). The outlines of the national parks and national landscapes are OpenStreetMap's, simplified; that of the High Weald is © Natural
           England, and those of Scotland's national scenic areas are © Scottish Government (both under the Open Government Licence, and
-          containing Ordnance Survey data © Crown copyright and database right). The lists of Munros, Corbetts and county tops are as Wikipedia gives them.
+          containing Ordnance Survey data © Crown copyright and database right). The highest points of countries and counties are as Wikipedia gives them.
+        </li>
+        <li>
+          The hill lists (Munros, Corbetts, Wainwrights, Grahams, Donalds, Hewitts, Nuttalls and Marilyns), with each summit's place and
+          height:{' '}
+          <a href="https://www.hills-database.co.uk/" target="_blank" rel="noopener">
+            The Database of British and Irish Hills
+          </a>{' '}
+          v18.6, under the{' '}
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">
+            Creative Commons Attribution 4.0
+          </a>{' '}
+          licence.
         </li>
         <li>
           What writers said of a place: short passages from books whose authors died long enough ago that their words are out of copyright,

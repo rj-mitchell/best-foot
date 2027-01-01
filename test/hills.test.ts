@@ -4,6 +4,7 @@ import { Graph } from '../src/engine/graph';
 import { ALL_LISTS, HILL_LISTS, collecting, hillFor, hillNear, hillsAlong, hillsIn, isNewTop, labelOf, listOf, useHills, type HillRow } from '../src/engine/hills';
 import { isTop, likedBy } from '../src/engine/planner';
 import { fameOf } from '../src/engine/suggest';
+import real from '../src/engine/hills.json';
 import type { Poi } from '../src/engine/types';
 import { doneIds, followToggled, followed, nth, ordinal, summitsOf, tallies, toggled, withWalk, type Summits } from '../src/ui/summits';
 import type { RouteResult } from '../src/engine/planner';
@@ -22,7 +23,7 @@ const SAMPLE: HillRow[] = [
 ];
 
 beforeAll(() => useHills(SAMPLE));
-afterAll(() => useHills([]));
+afterAll(() => useHills(real as HillRow[]));
 
 describe('the hill lists', () => {
   it('calls a hill by the best-known list it is on', () => {
@@ -167,5 +168,34 @@ describe("reading the hills database's download", () => {
 
   it('says so when the file is not the database', () => {
     expect(() => hillsFrom('Name,Height\nSkiddaw,931\n')).toThrow(/no "Number" column/);
+  });
+});
+
+describe('the lists as the database has them', () => {
+  it('has each list whole', () => {
+    const count = (code: string) => (real as HillRow[]).filter((r) => r[5] & bit(code)).length;
+    expect(count('M')).toBe(282);
+    expect(count('C')).toBe(222);
+    expect(count('W')).toBe(214);
+    expect(count('G')).toBe(231);
+    expect(count('D')).toBe(89);
+    expect(count('Ma')).toBeGreaterThan(1900);
+    // Each in Britain or Ireland, with a name and a height.
+    for (const [id, name, lat, lon, m, lists] of real as HillRow[]) {
+      expect(id > 0 && !!name && lat > 49.8 && lat < 61 && lon > -11 && lon < 2 && m > 0 && lists > 0, name).toBe(true);
+    }
+  });
+
+  it('knows the hills a walker would ask about', () => {
+    useHills(real as HillRow[]);
+    const peak = (name: string, lat: number, lon: number) => ({ kind: 'peak', name, lat, lon });
+    expect(listOf(peak('Ben Lomond', 56.1903, -4.633))).toBe('Munro');
+    expect(listOf(peak('Ben Ledi', 56.2587, -4.3233))).toBe('Corbett');
+    expect(listOf(peak('Skiddaw', 54.6514, -3.1478))).toBe('Wainwright');
+    expect(listOf(peak('Yr Wyddfa', 53.0685, -4.0763))).toBe('Hewitt');
+    expect(listOf(peak('Leith Hill', 51.1763, -0.3707))).toBe('Marilyn');
+    // One of a dozen hills of the name, standing nowhere near a listed one.
+    expect(listOf(peak('Beinn Dearg', 56.5, -4.5))).toBeNull();
+    useHills(SAMPLE);
   });
 });

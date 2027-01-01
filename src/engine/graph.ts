@@ -2,7 +2,7 @@
  * The walking network: OSM ways joined at shared nodes, with runs of
  * plain shape points collapsed so that vertices are only junctions and ends.
  */
-import { HILLS, hillFor, hillsIn } from './hills';
+import { HILLS, hillFor, hillsIn, plainName } from './hills';
 import { fastDist, projectOnSegment, type LatLon, inScotland } from './geo';
 import { MIN_FACTOR, PAID, barrierCost, classifyWay, type WayClass } from './profile';
 import { mergeScenic, riskAlong, scenicAlong, scenicFlags, taste, TIDAL, type ScenicLengths } from './scenic';
@@ -101,9 +101,9 @@ function withListed(pois: Poi[]): Poi[] {
     const hill = hillFor(p);
     if (!hill) return p;
     got.add(hill.id);
-    return p.name && p.ele ? p : { ...p, name: p.name ?? hill.name, ele: p.ele ?? hill.m };
+    return p.name && p.ele ? p : { ...p, name: p.name ?? plainName(hill.name), ele: p.ele ?? hill.m };
   });
-  for (const h of here) if (!got.has(h.id)) out.push({ id: `hill:${h.id}`, kind: 'peak', name: h.name, lat: h.lat, lon: h.lon, ele: h.m });
+  for (const h of here) if (!got.has(h.id)) out.push({ id: `hill:${h.id}`, kind: 'peak', name: plainName(h.name), lat: h.lat, lon: h.lon, ele: h.m });
   return out;
 }
 

@@ -25,20 +25,16 @@ function walk(points: [number, number][], title = 'A circular', extra: Partial<R
 
 describe('hills on a list', () => {
   const peak = (name: string, lat: number, lon: number, ele?: number) => ({ kind: 'peak', name, lat, lon, ele });
-  it('knows a Munro and a Corbett by name and height together', () => {
-    expect(listOf(peak('Ben Lomond', 56.19, -4.633, 974))).toBe('Munro');
-    expect(listOf(peak('Ben Ledi', 56.259, -4.323, 879))).toBe('Corbett');
+  it('knows a Munro and a Corbett by where it stands', () => {
+    expect(listOf(peak('Ben Lomond', 56.1903, -4.633, 974))).toBe('Munro');
+    expect(listOf(peak('Ben Ledi', 56.2587, -4.3233, 879))).toBe('Corbett');
     // One of a dozen hills of the name, and not one of the listed ones.
     expect(listOf(peak('Beinn Dearg', 56.5, -4.5, 600))).toBeNull();
-    expect(listOf(peak('Beinn Dearg', 57.786, -4.93, 1084))).toBe('Munro');
+    expect(listOf(peak('Beinn Dearg', 57.7858, -4.9295, 1084))).toBe('Munro');
   });
-  it('reads a Gaelic name with or without its accents', () => {
-    expect(listOf(peak('Sgurr Mor', 57.7, -5.017, 1110))).toBe('Munro');
-    expect(listOf(peak('Sgùrr Mòr', 57.7, -5.017, 1109))).toBe('Munro');
-  });
-  it('leaves hills outside Scotland and hills with no height alone', () => {
-    expect(listOf(peak('Ben Lomond', 56.19, -4.633))).toBeNull();
-    expect(listOf(peak('Skiddaw', 54.651, -3.148, 931))).toBeNull();
+  it('knows a hill the map gives no height for, and one outside Scotland', () => {
+    expect(listOf(peak('Ben Lomond', 56.1903, -4.633))).toBe('Munro');
+    expect(listOf(peak('Skiddaw', 54.6514, -3.1478, 931))).toBe('Wainwright');
   });
   it('says what a summit is the highest point of', () => {
     expect(topOf(peak('Scafell Pike', 54.4542, -3.2115, 978))).toBe('the highest mountain in England');

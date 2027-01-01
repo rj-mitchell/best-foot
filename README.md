@@ -85,10 +85,17 @@ everything runs in the browser, on open data.
   viaduct the school train crosses, the falls where Robin Hood fought Little
   John. Some two hundred places in Britain and Ireland, including those that
   charge to go in.
-- **Hills on a list.** A summit that is a Munro or a Corbett, or the highest
-  ground in its country or county, is called so in the walk's opening line and
-  in the list of places ("a walk up Ben Lomond, a Munro"; "Leith Hill, the
-  highest point in Surrey").
+- **Hills on a list.** A summit on one of the lists people collect (Munros,
+  Corbetts, Wainwrights, Grahams, Donalds, Hewitts, Nuttalls, Marilyns), or
+  the highest point of a country or county, is called that in "Why this
+  walk?" and in the list of places, with a line on what the list is ("a walk
+  up Ben Lomond, a Munro"; "Leith Hill, the highest point in Surrey"). The
+  map marks listed summits with a small triangle; tap one for its name,
+  height and list. **Summits**, under the planner, keeps count of the ones
+  you have done ("Wainwrights 7 of 214"): a summit is ticked when you keep a
+  walk that went over it, and the ones done before can be ticked by hand.
+  Pick **A new summit** and the search looks for walks to one you have not
+  done, on the lists you choose to count.
 - **Along the way, in pictures.** A strip of photographs taken close to the
   line of the walk, in the order they are come to, each with what it shows,
   how far in it is and who took it. Tap one to see where on the map.
@@ -524,14 +531,13 @@ walk down a main road to reach a famous common.
 **Hill lists** (Munros, Corbetts, Wainwrights; Grahams, Donalds, Hewitts and
 Nuttalls; Marilyns) come from The Database of British and Irish Hills, which
 is free to reuse under CC BY 4.0. Its download is not fetched by the build:
-get the CSV from hills-database.co.uk and run
+to take a newer version, get the CSV from hills-database.co.uk and run
 `npx tsx scripts/build-hills.ts <file>` to write `src/engine/hills.json`.
-With that file filled in, a summit is called by the best-known list it is on
-(with a line saying what that list is), a listed summit counts for more as
-somewhere to go, the map marks them, a count of the summits you have done is
-kept on the device, and a search can ask for one you have not done. With the
-file empty none of this shows, and Munros and Corbetts are still known by
-name and height from the short list in `src/engine/hills.ts`.
+A summit is called by the best-known list it is on, with a line saying what
+that list is, so no list is treated as special. A listed summit counts for
+more as somewhere to go (most for the lists people set out to finish, least
+for a Marilyn). The map marks them. A count of the summits you have done is
+kept on the device, and a search can ask for one you have not done.
 
 **A stop on the way** makes suitable pubs or cafés into turning points, so
 loops go out to one and come back another way, and one-way walks go via one
@@ -558,7 +564,8 @@ used for, so they are worth reading before publishing it widely.
 | Photographs along the way | [Wikimedia Commons](https://commons.wikimedia.org), much of it from [Geograph](https://www.geograph.org.uk) | Found by asking Commons what was photographed within 350 m of four to eight points along the route, from the browser, when the strip is scrolled near; one picture is chosen at each point from its title, size, shape and licence (see `src/ui/pictures.ts`). Each is under its own free licence, credited and linked under the picture. Kept on the device per walk. |
 | On screen, and the right to walk here | [Wikipedia](https://en.wikipedia.org), and for some of the access notes other pages that are free to read: Acts and Hansard, councils, charities such as the Open Spaces Society and ScotWays, local history societies, and Shaw Lefevre's *English Commons and Forests* (1894, on the Internet Archive) | About 350 short notes (212 on screen, 141 on access) written for the app from the page each links to, and each then checked against its source by a second reading, shipped in `src/ui/lore.json` as kind, place, position, reach, heading, note and source. No source is one that must be paid for. |
 | National parks, national landscapes and national scenic areas | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL; the High Weald © Natural England and the scenic areas © Scottish Government, both [OGL v3](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/), containing Ordnance Survey data © Crown copyright and database right | The outlines of 21 national parks, 46 national landscapes (areas of outstanding natural beauty) and Scotland's 40 national scenic areas, simplified to about 300 m, in `src/ui/areas.json`. |
-| Munros, Corbetts, country and county tops | [Wikipedia](https://en.wikipedia.org)'s lists | Names and heights only, in `src/engine/hills.ts`; matched to the map's summits by name and height (or, for a county top, name and position). |
+| Hill lists (Munros, Corbetts, Wainwrights, Grahams, Donalds, Hewitts, Nuttalls, Marilyns) | [The Database of British and Irish Hills](https://www.hills-database.co.uk/) v18.6 | CC BY 4.0. Each summit's number, name, place and height, in `src/engine/hills.json`, written by `scripts/build-hills.ts` from the database's CSV download. |
+| Country and county tops | [Wikipedia](https://en.wikipedia.org)'s lists | Names and places only, in `src/engine/hills.ts`. |
 | What writers said | [Project Gutenberg](https://www.gutenberg.org) and the [Internet Archive](https://archive.org) | Passages by authors who died before 1956, so out of copyright in the UK and Ireland; chosen by hand, each checked word for word against the text it is from (spelling left as printed), and shipped with the app in `src/ui/voices.json` as place, position, reach, author, work, year, words and source. |
 | Photographs of places | [Wikimedia Commons](https://commons.wikimedia.org), by way of Wikipedia | Each under its own free licence; credited and linked beside the photograph. |
 | Weather | [MET Norway](https://api.met.no) Locationforecast | CC BY 4.0. Asked for directly from the browser, with coordinates rounded to about a kilometre. |
@@ -659,10 +666,12 @@ JS, Preact) carry their own open licences.
   300 m, so a walk along the very edge of a park can be put on the wrong side
   of it. Where a walk is in a national park and another landscape at once,
   the park is named.
-- **A Munro is known by its name and height.** A summit the map gives no
-  height for, or spells quite differently from the list, is not recognised.
-  Other lists (Hewitts, Marilyns, Donalds, Grahams) are not
-  carried.
+- **A listed summit is known by where it stands.** A top the map marks within
+  150 m of the database's summit, or of the same name within 500 m, is taken
+  to be it; one the map does not mark at all is added from the database. A
+  summit is ticked as done when a kept walk's track passed within 75 m of it,
+  or the walk was done in full and its line goes over the top. The Irish
+  lists (Arderins, Vandeleur-Lynams) are not carried.
 - **The quotations are a collection, not a survey.** They are thickest where
   the famous books are (the Lakes, the southern downs, Wessex, the Highlands,
   Snowdonia) and thin in East Anglia and the Midlands. A passage is shown when

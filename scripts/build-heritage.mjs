@@ -16,7 +16,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const LIST = 'https://camra.org.uk/heritage-pubs/national-inventory';
-const agent = { 'User-Agent': 'bestfoot-heritage-list/1 (+https://bestfoot.uk)' };
+// (AGENT in the environment replaces the name the script gives itself.)
+const agent = { 'User-Agent': process.env.AGENT ?? 'bestfoot-heritage-list/1 (+https://bestfoot.uk)' };
 const html = process.argv[2] ? readFileSync(process.argv[2], 'utf8') : await (await fetch(LIST, { headers: agent })).text();
 
 const text = (s) =>

@@ -3,6 +3,7 @@ import type { RouteResult } from '../../engine/planner';
 import { gradeOf, hardestStretch } from '../../engine/elevation';
 import { daylight } from '../daylight';
 import { GRADE_LABEL, GRADE_LABEL_RUN, fmtClimb, fmtClock, fmtDist, fmtDuration, fmtHeadway, fmtShort, type Units } from '../format';
+import { starsOf } from '../../engine/pub-past';
 import { POI_ICON } from '../icons';
 import { kindsOf, RideIcon } from './RideIcon';
 
@@ -107,7 +108,8 @@ export function RouteCard({ route, colour, units, selected, depart, onSelect, on
         {scenery.length > 0 && <div class="card-scenery">{scenery.join(' · ')}</div>}
         {stop && (
           <div class="card-transit">
-            <span aria-hidden="true">{POI_ICON[stop.kind]}</span> {stop.name} at {fmtDist(stop.at, units, 1)}
+            <span aria-hidden="true">{POI_ICON[stop.kind]}</span> {stop.name}
+            {starsOf(stop) > 0 && <span class="card-stars" title="On CAMRA's list of historic pub interiors"> {'★'.repeat(starsOf(stop))}</span>} at {fmtDist(stop.at, units, 1)}
           </div>
         )}
         {tap && (

@@ -16,10 +16,10 @@ import { gradeOf, hardestStretch } from './elevation';
 import { fastDist } from './geo';
 import { isOld, isTop, likedBy, type Like, type RouteResult } from './planner';
 import { fameOf, goalOf, interestOf, type Highlight } from './suggest';
-import { STARS_MEAN, starsOf } from './heritage';
+import { STARS_MEAN, isOldPub, pastOf, prizeOf, starsOf } from './pub-past';
 import { listOf, topOf } from './hills';
 import type { TransitInfo } from './transit';
-import { isRefreshment } from './types';
+import { isRefreshment, type Poi } from './types';
 
 /** Somewhere people set out to reach, as against something passed on the way. */
 const FAMOUS = 0.75;
@@ -106,7 +106,20 @@ const NOT_A_SIGHT = /#\s*\d|photo post|\bbench\b/i;
 /** A river is walked beside, and said so where it is: it is not passed. */
 const NOT_PASSED = /^(river|afon)\b|\b(beck|burn|brook|canal|navigation|goit)$/i;
 
-const LIKE_NAME: Record<Like, string> = { water: 'water', summit: 'a summit', woods: 'woodland', history: 'history' };
+/** What makes a pub worth a word: its interior, its prize, its listing, its age. The first that applies. */
+function pubPast(p: Poi): string | null {
+  const stars = starsOf(p);
+  if (stars) return `CAMRA lists its interior as one of ${STARS_MEAN[stars]}`;
+  const prize = prizeOf(p);
+  if (prize) return `it was CAMRA's National Pub of the Year in ${prize}`;
+  if (!isOldPub(p)) return null;
+  const g = p.info?.listed_status;
+  const year = Number(/\b(1[0-9]{3})\b/.exec(p.info?.start_date ?? '')?.[1]);
+  if (g && /^(grade|category) /i.test(g)) return `the building is ${g.replace(/^grade/i, 'Grade').replace(/^category/i, 'Category')} listed${year && year < 1850 ? `, and dates from ${year}` : ''}`;
+  return year ? `it dates from ${year}` : null;
+}
+
+const LIKE_NAME: Record<Like, string> = { water: 'water', summit: 'a summit', woods: 'woodland', history: 'history', oldpub: 'historic pubs' };
 
 export interface WhyContext {
   /** The places the walk was judged by, before the list was tidied for showing. */
@@ -371,10 +384,22 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   if (stop?.name) {
     const f = stop.at / L;
     const where = f < 0.45 ? 'before halfway' : f < 0.6 ? 'about halfway' : f < 0.74 ? `about two-thirds of the way ${oneWay ? 'along' : 'round'}` : 'near the end';
-    const stars = starsOf(stop);
-    out.push(stars ? `${stop.name} is ${where}, for a break: CAMRA lists its interior as one of ${STARS_MEAN[stars]}.` : `${stop.name} is ${where}, for a break.`);
+    const past = pubPast(stop);
+    answers('oldpub', isOldPub(stop));
+    out.push(past ? `${stop.name} is ${where}, for a break: ${past}.` : `${stop.name} is ${where}, for a break.`);
   } else if (oneWay && r.atFinish?.length) {
     out.push("There's somewhere to eat or drink at the finish.");
+  }
+
+  // A historic pub asked for: one the walk passes that is not the stop, if the stop is not one or this is the better.
+  if (met.has('oldpub')) {
+    const bar = answered.has('oldpub') ? Math.max(0.55, stop ? pastOf(stop) + 0.15 : 0) : 0;
+    const pub = ctx.highlights.filter((h) => isOldPub(h) && h.id !== stop?.id && h.name !== stop?.name && pastOf(h) >= bar).sort((x, y) => pastOf(y) - pastOf(x))[0];
+    const past = pub && pubPast(pub);
+    if (pub && past) {
+      out.push(`You ${answered.has('oldpub') ? 'also pass' : 'pass'} ${pub.name}: ${past}.`);
+      answers('oldpub', true);
+    }
   }
 
   // How it stands among the walks offered with it.

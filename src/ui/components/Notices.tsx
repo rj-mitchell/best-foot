@@ -342,7 +342,11 @@ function Terms() {
             CAMRA's Pub Heritage Group
           </a>
           , © Campaign for Real Ale; each pub links to CAMRA's own entry for it. The pubs are placed by postcode, from the Office for
-          National Statistics' directory (Open Government Licence) through postcodes.io.
+          National Statistics' directory (Open Government Licence) through postcodes.io. Which pubs are listed buildings, and how old:{' '}
+          <a href="https://www.wikidata.org" target="_blank" rel="noopener">
+            Wikidata
+          </a>{' '}
+          (CC0). Pubs of the Year: Wikipedia's list of CAMRA's national winners (CC BY-SA 4.0).
         </li>
         <li>
           Tide times: worked out on your phone from the tidal constants of{' '}

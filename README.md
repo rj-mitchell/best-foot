@@ -64,7 +64,8 @@ up at, still carry its working name, Trails.)
   first or walk first: a bus that runs hourly or less, or whose last departure
   is close to when the walk would end, is better taken out at the start, so
   that the walk ends where it began with nothing to miss.
-- **Anything in particular?** Ask for water, a summit, woodland or history and
+- **Anything in particular?** Ask for water, a summit, woodland, history or a
+  historic pub and
   walks with more of it come first; where nothing from that start has it, the
   app says so. "Dog with me" leaves out stops that say no dogs and prefers
   ones that welcome them.
@@ -178,11 +179,16 @@ up at, still carry its working name, Trails.)
   suggests a pub to stop at, one the map says keeps real ale or real cider, or
   brews its own beer, is preferred a little.
 - **Historic pubs.** The 1,300 pubs on CAMRA's list of historic pub interiors
-  are marked with their stars (one to three, for the room and not the beer),
-  each linked to CAMRA's own entry. A starred pub counts as a sight when walks
-  are chosen and scored, the more stars the more, and is preferred as the
-  place to stop. (The Good Beer Guide is for CAMRA's members and the book's
-  buyers, so it is not used.)
+  are marked with their stars (one to three, for the room and not the beer)
+  on the walk's page, its card and the map, each linked to CAMRA's own entry.
+  Some 12,000 more are known to be listed buildings, with the grade, and a
+  pub's age is given where it is recorded; CAMRA's National Pubs of the Year
+  are marked too. A pub with a past counts as a sight when walks are chosen
+  and scored (three stars most, a Grade II building least) and is preferred
+  as the place to stop. Ask for a **historic pub** and walks are built round
+  one, it becomes the stop if it is open, and "Why this walk?" says what it
+  is. (The Good Beer Guide is for CAMRA's members and the book's buyers, so
+  it is not used.)
 - **Daylight.** Warns if you would finish after sunset.
 - **Open access land.** In England, land you may walk anywhere on can be shown
   on the map (off to begin with, under the layers button). In Scotland paths
@@ -618,6 +624,8 @@ used for, so they are worth reading before publishing it widely.
 | Weather warnings | Met Office, through [MeteoAlarm](https://www.meteoalarm.org)'s feed for the United Kingdom | Terms equivalent to CC BY 4.0, with conditions: shown unaltered, with the time of issue, the source named, a link, a stated disclaimer, and never more than ten minutes behind. Fetched by the site's function only. |
 | Flood warnings | [Environment Agency](https://environment.data.gov.uk/flood-monitoring/doc/reference) real-time flood-monitoring API | Open Government Licence v3.0, no key. England only. |
 | Historic pub interiors | [CAMRA's Pub Heritage Group](https://camra.org.uk/heritage-pubs): the public list of its National Inventory | © Campaign for Real Ale; no licence is stated. Only each pub's stars, name, CAMRA's number for it and its postcode's position are kept (`src/engine/heritage.json`, built by `scripts/build-heritage.mjs`), credited and linked back; no descriptions. Postcode positions: ONS directory through [postcodes.io](https://postcodes.io), Open Government Licence. |
+| Listed pubs and their age | [Wikidata](https://www.wikidata.org): the heritage designation and inception of things with CAMRA's pub number, or recorded as a pub or inn | CC0. Joined to the map by the `wikidata` tag that about a quarter of its pubs carry (`src/engine/listed-pubs.json`, built by `scripts/build-listed-pubs.mjs`). In seven sample areas this took pubs known to be listed from 25 to 158 of 1,259. |
+| Pubs of the Year | Wikipedia's list of the winners of CAMRA's [National Pub of the Year](https://en.wikipedia.org/wiki/National_Pub_of_the_Year) | CC BY-SA 4.0. Thirty pubs, placed by the coordinates of their articles or by postcode (`src/engine/pub-winners.json`). |
 | Tide times | Tidal constants from [TICON-4](https://doi.org/10.17882/109129) (Hart-Davis, Dettmering and Seitz, 2025), through the [Neaps tide database](https://github.com/openwatersio/tide-database); sums by Neaps' [tide predictor](https://github.com/openwatersio/neaps) | Constants CC BY 4.0; predictor MIT. Kept in the repository (`src/ui/tides.json`, built by `scripts/build-tides.mjs`); nothing is asked of anyone when a walk is opened. |
 | Gust speeds and the chance of rain | [Open-Meteo](https://open-meteo.com/) forecast | CC BY 4.0; free for non-commercial use, under 10,000 requests a day. Asked for the same way. |
 | Open access land (England) | [Natural England](https://naturalengland-defra.opendata.arcgis.com) CRoW Act 2000 access layer | © Natural England. Contains Ordnance Survey data © Crown copyright. Open Government Licence. |

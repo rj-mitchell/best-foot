@@ -75,7 +75,7 @@ const DEFAULTS: Settings = {
 };
 
 const KEY = 'trails.settings.v1';
-const KNOWN_LIKES: Like[] = ['water', 'summit', 'woods', 'history'];
+const KNOWN_LIKES: Like[] = ['water', 'summit', 'woods', 'history', 'oldpub'];
 
 export function loadSettings(): Settings {
   try {

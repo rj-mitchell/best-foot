@@ -71,6 +71,7 @@ const LIKES: [Like, string][] = [
   ['summit', 'A summit'],
   ['woods', 'Woodland'],
   ['history', 'History'],
+  ['oldpub', 'Historic pub'],
 ];
 
 export function FindPanel({ settings: s, update, depart, setDepart, find, selected, colourOf, near, searchDepart, saved, last, onOpenSaved, after, onSearch, onEdit, onSelect, onOpen }: Props) {

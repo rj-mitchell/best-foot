@@ -2,7 +2,7 @@
  * Ties the engine together: loads map data, finds and scores walks, measures
  * climb and time, and looks up public transport for one-way routes.
  */
-import { starsOf } from './heritage';
+import { isOldPub, pastOf, prizeOf } from './pub-past';
 import { hillFor } from './hills';
 import { storiedAlong } from './storied';
 import { bboxAround, bboxOfPoints, bearing, fastDist, inBritishIsles, projectOnSegment, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
@@ -64,7 +64,7 @@ export interface SuggestRequest {
 
 export type StopWish = 'none' | 'pub' | 'cafe' | 'either';
 export type HillWish = 'any' | 'gentle' | 'hilly';
-export type Like = 'water' | 'summit' | 'woods' | 'history';
+export type Like = 'water' | 'summit' | 'woods' | 'history' | 'oldpub';
 
 /** Roads a car, a bus or a taxi can bring you along. */
 const DRIVABLE = /^(living_street|residential|unclassified|road|tertiary|secondary|primary|trunk)(_link)?$/;
@@ -81,7 +81,7 @@ export const isOld = (p: Poi): boolean =>
 
 /**
  * How well a walk gives what was asked for, from 0 to 1 for each thing asked: half the walk by
- * water, a proper summit, half of it in woods, two or three old places.
+ * water, a proper summit, half of it in woods, two or three old places, a pub with a past.
  */
 export function likedBy(like: Like, c: { stats: { length: number; scenic: { coast: number; water: number; wood: number } }; highlights: Highlight[]; coords?: ArrayLike<number> }): number {
   const L = c.stats.length || 1;
@@ -101,6 +101,12 @@ export function likedBy(like: Like, c: { stats: { length: number; scenic: { coas
       // Ground with a story is history too, though nothing stands on it: a common fought for, a moor trespassed on.
       return Math.min(1, sum / 1.8 + (c.coords ? 0.6 * storiedAlong(c.coords) : 0));
     }
+    case 'oldpub': {
+      // One is enough, and the more of a past it has the better: a listed building will do, a starred interior is the thing.
+      let best = 0;
+      for (const h of c.highlights) if (isOldPub(h)) best = Math.max(best, pastOf(h));
+      return best ? Math.min(1, 0.45 + 0.55 * best) : 0;
+    }
   }
 }
 
@@ -110,6 +116,7 @@ const LIKE_LACK: Record<Like, string> = {
   summit: 'goes over a summit',
   woods: 'spends much of its length in woodland',
   history: 'passes much in the way of historic places',
+  oldpub: 'passes a historic pub',
 };
 
 /** Somewhere to eat or drink close to where a walk ends. */
@@ -256,6 +263,8 @@ export function pickRefreshment(
   oneWay: boolean,
   wish: StopWish = 'none',
   dog = false,
+  /** A historic pub was asked for: then one is the place to stop, if there is one anywhere near the middle. */
+  oldpub = false,
 ): Highlight | null {
   const hi = oneWay ? 1 : 0.8;
   const ideal = oneWay ? 0.62 : 0.55;
@@ -266,7 +275,9 @@ export function pickRefreshment(
     // With a dog along, somewhere that says no dogs is no stop at all.
     if (dog && h.dogs === false) continue;
     const f = h.at / length;
-    if (f < 0.3 || f > hi) continue;
+    // (Asked for a historic pub, one with a real past is worth stopping at early or late.)
+    const wide = oldpub && pastOf(h) >= 0.55;
+    if (f < (wide ? 0.15 : 0.3) || f > (wide ? Math.max(hi, 0.92) : hi)) continue;
     const open = openAt(h.hours, new Date(depart.getTime() + minutes * f * 60000));
     if (open && !open.open) continue;
     // Nearest the middle wins; known-open beats unknown, and a pub or café beats a restaurant.
@@ -277,9 +288,11 @@ export function pickRefreshment(
       // Most places do not say either way: one that welcomes dogs is worth going a little out of the middle for.
       (dog && h.dogs !== true ? (h.kind === 'pub' ? 0.06 : 0.12) : 0) -
       // A pub the map says keeps real ale or cider, or brews its own, is worth a little further too;
-      // and one whose historic interior CAMRA lists is worth further still, the more stars the more.
+      // one with a past is worth further still, the more of one the more (three stars from CAMRA
+      // for its interior most of all); and so is one that has been CAMRA's pub of the year.
       (keepsAle(h) ? 0.05 : 0) -
-      [0, 0.07, 0.1, 0.13][starsOf(h)];
+      (oldpub ? 0.4 : 0.13) * pastOf(h) -
+      (prizeOf(h) ? 0.08 : 0);
     if (q < bq) {
       bq = q;
       best = h;
@@ -380,8 +393,10 @@ function tidyHighlights(list: Highlight[], length: number, oneWay: boolean, keep
     if (keep && h.id === keep.id) {
       // The chosen stop always stays.
     } else if (isRefreshment(h.kind)) {
-      if (!h.name || !mid(h) || refreshments >= 8) continue;
-      refreshments++;
+      // Eight is plenty, in a town; but a pub with a real past, or a prize, is not one of the crowd.
+      const notable = pastOf(h) >= 0.55 || !!prizeOf(h);
+      if (!h.name || !mid(h) || (refreshments >= 8 && !notable)) continue;
+      if (!notable) refreshments++;
     } else if (h.kind === 'shop') {
       if (!mid(h) || shops >= 3) continue;
       shops++;
@@ -714,15 +729,16 @@ export class Planner {
     const hills: HillWish = req.hills ?? 'any';
     const likes: Like[] = [...new Set(req.likes ?? [])];
     const dog = !!req.dog;
+    const keen = likes.includes('oldpub');
     const choosy = wish !== 'none' || hills !== 'any' || likes.length > 0;
     const flatMinutes = (len: number) => walkingMinutes(len, len * 0.02, pace, run);
     /** Places of the wished-for kind that walks could be built around. */
     const viaFor = (gr: Graph): Poi[] | undefined => {
       if (wish === 'none' && !likes.length) return undefined;
-      const want = { summit: likes.includes('summit'), history: likes.includes('history'), water: likes.includes('water') };
+      const want = { summit: likes.includes('summit'), history: likes.includes('history'), water: likes.includes('water'), oldpub: likes.includes('oldpub') };
       return gr.pois.filter((p) => {
         if (!p.name) return false;
-        if ((want.summit && isTop(p)) || (want.history && isOld(p)) || (want.water && p.kind === 'waterfall')) return true;
+        if ((want.summit && isTop(p)) || (want.history && isOld(p)) || (want.water && p.kind === 'waterfall') || (want.oldpub && isOldPub(p))) return true;
         if (wish === 'none' || !wants(wish, p.kind) || (dog && p.dogs === false)) return false;
         const open = openAt(p.hours, new Date(depart.getTime() + flatMinutes(D) * 0.55 * 60000));
         return !open || open.open;
@@ -734,7 +750,7 @@ export class Planner {
       for (const c of cands) {
         const L = c.stats.length;
         const oneWay = c.shape === 'linear';
-        const stop = wish === 'none' ? null : pickRefreshment(c.highlights, L, flatMinutes(L), depart, oneWay, wish, dog);
+        const stop = wish === 'none' ? null : pickRefreshment(c.highlights, L, flatMinutes(L), depart, oneWay, wish, dog, keen);
         // Worth most near the middle, less towards either end of the window.
         if (stop) c.score += 0.3 - 0.4 * Math.min(0.3, Math.abs(stop.at / L - (oneWay ? 0.62 : 0.55)));
         // Asked for, it counts for more than anything else about a walk bar its length; asking for several things does not let them swamp that too.
@@ -752,7 +768,7 @@ export class Planner {
     const settle = (gr: Graph) => (c: Candidate) => {
       if (c.shape !== 'loop' && c.shape !== 'lollipop') return;
       const L = c.stats.length;
-      const stopOf = (hl: Highlight[]) => pickRefreshment(hl, L, flatMinutes(L), depart, false, wish, dog);
+      const stopOf = (hl: Highlight[]) => pickRefreshment(hl, L, flatMinutes(L), depart, false, wish, dog, keen);
       const worth = (s: Highlight | null) => (s ? 0.3 - 0.4 * Math.min(0.3, Math.abs(s.at / L - 0.55)) : 0);
       const here = stopOf(c.highlights);
       const there = stopOf(c.highlights.map((h) => ({ ...h, at: L - h.at })));
@@ -896,8 +912,8 @@ export class Planner {
         const stop =
           run && wish === 'none'
             ? null
-            : (pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, wish, dog) ??
-              (wish === 'none' ? null : pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, 'none', dog)));
+            : (pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, wish, dog, keen) ??
+              (wish === 'none' ? null : pickRefreshment(s.r.highlights, s.r.length, s.r.minutes, depart, oneWay, 'none', dog, keen)));
         s.r.refreshment = stop ?? undefined;
         // Places right at the end are listed separately as "at the finish".
         const atEnd = new Set((s.r.atFinish ?? []).map((p) => p.id));

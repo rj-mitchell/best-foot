@@ -13,6 +13,7 @@ import {
 } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { BBox, LatLon } from '../engine/geo';
+import { starsOf } from '../engine/pub-past';
 import { HILLS, labelOf } from '../engine/hills';
 import type { RouteResult } from '../engine/planner';
 import type { TrailsGeoJSON } from '../worker/protocol';
@@ -447,7 +448,7 @@ export class MapView {
         .filter((h) => h.name && h.kind !== 'water' && h.kind !== 'wood' && h.kind !== 'place' && h.kind !== 'parking' && h.kind !== 'toilets')
         .map((h, i) => ({
           type: 'Feature' as const,
-          properties: { name: h.name, icon: POI_ICON[h.kind], order: h.id === sel?.refreshment?.id ? -1 : h.kind === 'peak' ? 0 : i + 1 },
+          properties: { name: starsOf(h) ? `${h.name} ${'★'.repeat(starsOf(h))}` : h.name, icon: POI_ICON[h.kind], order: h.id === sel?.refreshment?.id ? -1 : h.kind === 'peak' ? 0 : i + 1 },
           geometry: { type: 'Point' as const, coordinates: [h.lon, h.lat] },
         }));
       (this.map.getSource('highlights') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: hl } as never);

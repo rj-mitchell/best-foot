@@ -9,7 +9,7 @@ import { isRefreshment, type Poi } from '../../engine/types';
 import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, saysNothing, servesOf, typeOf, type Article, type Photo } from '../about';
 import { siteHours } from '../sitehours';
 import { leadOrder, readStoryInTurn } from '../story';
-import { STARS_MEAN, starsOf } from '../../engine/heritage';
+import { STARS_MEAN, prizeOf, starsOf } from '../../engine/pub-past';
 import { hillFor, labelOf, listOf, topOf } from '../../engine/hills';
 import { Pictures } from './Pictures';
 import { PlacePhoto } from './PlacePhoto';
@@ -234,6 +234,10 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   const about = stop ? [] : [...(known ? [known] : []), ...factsOf(place, units)];
   const serves = stop ? servesOf(place) : [];
   const stars = starsOf(place);
+  const prize = prizeOf(place);
+  // Of a pub: that the building is listed, and how old it is.
+  const past = stop && place.kind !== 'shop' ? factsOf(place, units).filter((f) => / listed$|^dates from /.test(f)) : [];
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const phone = place.info?.phone;
   return (
     <li>
@@ -320,6 +324,12 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
             .
           </div>
         )}
+        {prize && (
+          <div class="small along-facts along-stars">
+            <span aria-hidden="true">🏆</span> CAMRA's National Pub of the Year {prize}.
+          </div>
+        )}
+        {past.length > 0 && <div class="small muted along-facts">{cap(past.join(' · '))}</div>}
         {stop && place.kind !== 'shop' && (
           <div class="small muted along-facts">
             {serves.length ? serves.join(' · ') : 'What it serves isn’t on the map.'}

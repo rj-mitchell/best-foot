@@ -19,7 +19,7 @@ import {
   type WalkStats,
 } from './route';
 import { going } from './profile';
-import { starsOf } from './heritage';
+import { pastOf, prizeOf } from './pub-past';
 import { hillFor, labelOf } from './hills';
 import { taste } from './scenic';
 import { storiedAlong, storiedNear } from './storied';
@@ -218,8 +218,9 @@ export function interestOf(p: Poi): number {
     case 'pub':
     case 'restaurant':
     case 'cafe':
-      // A pub is a stop, not a sight, unless its interior is one: those CAMRA lists as historic.
-      w = [0, 0.25, 0.4, 0.6][starsOf(p)];
+      // A pub is a stop, not a sight, unless it has a past (an interior CAMRA lists as historic,
+      // a listed building, a great age) or has been CAMRA's pub of the year.
+      w = Math.max(0.6 * pastOf(p), prizeOf(p) ? 0.3 : 0);
       break;
   }
   // An article, that is: a bare catalogue entry is no sign of note, since every listed barn has one.

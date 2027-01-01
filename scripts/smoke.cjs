@@ -45,6 +45,10 @@ async function attempt(browser) {
     if ((await oneWay.count()) && (await oneWay.isChecked())) await oneWay.uncheck();
     await page.click('.btn-big');
     await page.waitForSelector('.card', { timeout: 150000 });
+    // The map is fetched after the app starts: it must arrive, and fill its place on the page.
+    await page.waitForSelector('.maplibregl-canvas', { timeout: 30000 });
+    const mapHeight = await page.evaluate(() => document.querySelector('.maplibregl-map').clientHeight);
+    if (mapHeight < 200) throw new Error(`the map is only ${mapHeight}px high`);
     await page.waitForFunction(() => !document.querySelector('.loading'), null, { timeout: 150000 }).catch(() => {});
     const cards = await page.$$eval('.card', (els) => els.map((e) => e.querySelector('.card-title')?.textContent?.trim() ?? ''));
     if (!cards.length || cards.some((t) => !t)) throw new Error(`cards without titles: ${JSON.stringify(cards)}`);

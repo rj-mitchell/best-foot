@@ -12,7 +12,6 @@ import {
   type StyleSpecification,
 } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import 'maplibre-gl/dist/maplibre-gl.css';
 import type { BBox, LatLon } from '../engine/geo';
 import { HILLS, labelOf } from '../engine/hills';
 import type { RouteResult } from '../engine/planner';

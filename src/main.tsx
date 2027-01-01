@@ -1,5 +1,8 @@
 import { render } from 'preact';
 import { App } from './ui/App';
+// The map library's own styles come with the page, and before the app's, which adjust them:
+// the library itself is fetched later (see App.tsx).
+import 'maplibre-gl/dist/maplibre-gl.css';
 import './ui/styles.css';
 
 render(<App />, document.getElementById('app')!);

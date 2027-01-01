@@ -16,7 +16,8 @@ import { accessLand } from './access';
 import { download, trackGpx } from './gpx';
 import { readGpx, readShareLink, shareLink, type SharedWalk } from './share';
 import { describePoint } from './geocode';
-import { MapView, ROUTE_COLOURS, type BaseMap } from './map';
+import { ROUTE_COLOURS } from './colours';
+import type { BaseMap, MapView } from './map';
 import { canKeepMaps, keepMap, mapKept, pruneMaps, type KeptMap } from './offline';
 import { keepAbout } from './about';
 import { HILLS, HILL_LISTS, labelOf } from '../engine/hills';
@@ -84,6 +85,8 @@ export function App() {
 
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapView | null>(null);
+  // The map library is the biggest part of the app, so it is fetched after the rest has started.
+  const [mapReady, setMapReady] = useState(false);
   const searchSeq = useRef(0);
   const colours = useRef(new Map<string, number>());
   const planSeq = useRef(0);
@@ -126,49 +129,65 @@ export function App() {
 
   /* ---------- map setup ---------- */
   useEffect(() => {
-    const s = live.current.settings;
-    const view = s.start ? { center: s.start, zoom: 12.5 } : UK_VIEW;
-    const mv = new MapView(mapEl.current!, s.base, view, {
-      onTap: (p) => {
-        const st = live.current;
-        if (st.following || st.detail) return;
-        if (!inBritishIsles(p)) return flash('Best Foot only covers Britain and Ireland for now.');
-        if (st.tab === 'plan') return setWaypoints((w) => [...w, p]);
-        if (st.find.status === 'idle' || st.find.status === 'error') {
-          update({ start: { ...p, label: 'Dropped pin' } });
-          void describePoint(p).then((label) => {
-            const cur = live.current.settings.start;
-            if (label && cur && cur.lat === p.lat && cur.lon === p.lon) update({ start: { ...p, label } });
-          });
-        }
-      },
-      onHillTap: (id) => {
-        const h = HILLS.find((x) => x.id === id);
-        if (!h) return;
-        const list = labelOf(h.lists);
-        flash(`${h.name}, ${fmtHeight(h.m, live.current.settings.units)}${list ? `: a ${list.name}` : ''}`);
-      },
-      onRouteTap: (id) => {
-        if (live.current.tab === 'find' && !live.current.following && !live.current.detail) {
-          setSelected(id);
-          setSheet((sz) => (sz === 'peek' ? 'half' : sz));
-        }
-      },
-      onMove: (bbox, zoom) => {
-        loadTrails(bbox, zoom);
-        loadAccess(bbox, zoom);
-      },
-      onWaypointDrag: (i, p) => setWaypoints((w) => w.map((x, j) => (j === i ? p : x))),
-    });
-    mv.setTrailsVisible(s.showTrails);
-    mv.setWaymarkedVisible(s.showWaymarked);
-    mv.setAccessVisible(s.showAccess);
-    mv.setHills(s.showHills, hillBits(s.hillLists));
-    mapRef.current = mv;
-    mv.padding = panelPadding('half', false);
-    // With no starting point yet, frame Great Britain in the part of the map the panel leaves visible.
-    if (!s.start) mv.map.fitBounds([-7.8, 49.9, 1.9, 58.8], { padding: 4, duration: 0 });
-    return () => mv.map.remove();
+    let gone = false;
+    let made: MapView | null = null;
+    const make = ({ MapView }: typeof import('./map')) => {
+      if (gone) return;
+      const s = live.current.settings;
+      const view = s.start ? { center: s.start, zoom: 12.5 } : UK_VIEW;
+      const mv = new MapView(mapEl.current!, s.base, view, {
+        onTap: (p) => {
+          const st = live.current;
+          if (st.following || st.detail) return;
+          if (!inBritishIsles(p)) return flash('Best Foot only covers Britain and Ireland for now.');
+          if (st.tab === 'plan') return setWaypoints((w) => [...w, p]);
+          if (st.find.status === 'idle' || st.find.status === 'error') {
+            update({ start: { ...p, label: 'Dropped pin' } });
+            void describePoint(p).then((label) => {
+              const cur = live.current.settings.start;
+              if (label && cur && cur.lat === p.lat && cur.lon === p.lon) update({ start: { ...p, label } });
+            });
+          }
+        },
+        onHillTap: (id) => {
+          const h = HILLS.find((x) => x.id === id);
+          if (!h) return;
+          const list = labelOf(h.lists);
+          flash(`${h.name}, ${fmtHeight(h.m, live.current.settings.units)}${list ? `: a ${list.name}` : ''}`);
+        },
+        onRouteTap: (id) => {
+          if (live.current.tab === 'find' && !live.current.following && !live.current.detail) {
+            setSelected(id);
+            setSheet((sz) => (sz === 'peek' ? 'half' : sz));
+          }
+        },
+        onMove: (bbox, zoom) => {
+          loadTrails(bbox, zoom);
+          loadAccess(bbox, zoom);
+        },
+        onWaypointDrag: (i, p) => setWaypoints((w) => w.map((x, j) => (j === i ? p : x))),
+      });
+      mv.setTrailsVisible(s.showTrails);
+      mv.setWaymarkedVisible(s.showWaymarked);
+      mv.setAccessVisible(s.showAccess);
+      mv.setHills(s.showHills, hillBits(s.hillLists));
+      mapRef.current = mv;
+      mv.padding = panelPadding('half', false);
+      // With no starting point yet, frame Great Britain in the part of the map the panel leaves visible.
+      if (!s.start) mv.map.fitBounds([-7.8, 49.9, 1.9, 58.8], { padding: 4, duration: 0 });
+      made = mv;
+      setMapReady(true);
+    };
+    // Once more if the first try fails, as it can on a train.
+    const load = () => import('./map');
+    void load()
+      .catch(() => new Promise<typeof import('./map')>((ok, no) => setTimeout(() => load().then(ok, no), 3000)))
+      .then(make)
+      .catch(() => !gone && flash('The map could not be loaded. Check your connection and reload.'));
+    return () => {
+      gone = true;
+      made?.map.remove();
+    };
   }, []);
 
   // Show a newly chosen starting point.
@@ -286,12 +305,21 @@ export function App() {
     }
     mv.setStart(tab === 'find' && !following && !detailRoute && find.status !== 'done' ? settings.start : null);
     mv.setWaypoints(tab === 'plan' && !following && !detailRoute ? waypoints : []);
-  }, [tab, find, selected, detailRoute, shown, plan.route, waypoints, following, settings.start]);
+  }, [tab, find, selected, detailRoute, shown, plan.route, waypoints, following, settings.start, mapReady]);
 
   // Tell the map how much of it the panel covers, so routes are framed in what's visible.
   useEffect(() => {
     if (mapRef.current) mapRef.current.padding = panelPadding(sheet, !!following);
-  }, [sheet, following]);
+  }, [sheet, following, mapReady]);
+
+  // Walks found, or one opened, before the map arrived: frame them now it has.
+  useEffect(() => {
+    if (!mapReady) return;
+    const st = live.current;
+    const open = st.following ?? st.find.routes.find((r) => r.id === st.detail);
+    if (open) mapRef.current?.fitRoutes([open]);
+    else if (st.find.status === 'done' && st.find.routes.length) mapRef.current?.fitRoutes(st.find.routes);
+  }, [mapReady]);
 
   // Start fetching the paths around the chosen start while the rest of the search is being set up.
   const warmLat = settings.start?.lat;

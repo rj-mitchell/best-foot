@@ -17,6 +17,7 @@ import type { BBox, LatLon } from '../engine/geo';
 import { HILLS, labelOf } from '../engine/hills';
 import type { RouteResult } from '../engine/planner';
 import type { TrailsGeoJSON } from '../worker/protocol';
+import { ROUTE_COLOURS } from './colours';
 import { POI_ICON } from './icons';
 import { rideKind, rideSvg } from './transport';
 
@@ -24,7 +25,7 @@ setWorkerUrl(workerUrl);
 
 export type BaseMap = 'outdoor' | 'topo' | 'osm';
 
-export const ROUTE_COLOURS = ['#d81b60', '#1565c0', '#ef6c00', '#6a1b9a', '#00796b', '#5d4037', '#c0ca33'];
+export { ROUTE_COLOURS };
 
 const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>';
 /** How long the map's credits stay open when the app starts, before folding behind the "i". */

@@ -181,7 +181,8 @@ function Privacy() {
           passes the question on without saying who asked; only if that fails does your browser ask MET Norway itself.
         </li>
         <li>
-          <b>Wikipedia, Wikidata and Wikimedia Commons</b>: the places a route passes, for what is written about them and their photographs.
+          <b>Wikipedia, Wikidata and Wikimedia Commons</b>: the places a route passes, for what is written about them and their photographs;
+          and, for the photographs from along the way, a handful of points on the route itself.
         </li>
         <li>
           <b>Natural England</b> (through Esri): the area on screen, when open access land is shown.
@@ -306,6 +307,18 @@ function Terms() {
           </a>
           ; shortened, with a link to each article where it is quoted) and Wikidata (CC0); photographs from Wikimedia Commons, each credited
           and linked where it is shown.
+        </li>
+        <li>
+          Photographs from along the way: found on Wikimedia Commons by where they were taken, many of them given by the contributors to the{' '}
+          <a href="https://www.geograph.org.uk" target="_blank" rel="noopener">
+            Geograph
+          </a>{' '}
+          project; each is under its own free licence, and is credited and linked where it is shown.
+        </li>
+        <li>
+          Where a walk's ground has been seen on screen, and how the right to walk it was come by: short notes written for the app from the
+          Wikipedia article each links to. The outlines of the national parks and national landscapes are OpenStreetMap's, simplified. The
+          lists of Munros, Corbetts and county tops are as Wikipedia gives them.
         </li>
         <li>
           What writers said of a place: short passages from books whose authors died long enough ago that their words are out of copyright,

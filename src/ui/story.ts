@@ -14,6 +14,7 @@
 import { fastDist } from '../engine/geo';
 import type { RouteResult } from '../engine/planner';
 import { fameOf, type Highlight } from '../engine/suggest';
+import { listOf } from '../engine/hills';
 import { isRefreshment } from '../engine/types';
 import { getJson, photoOf, readAbout, squash, trim, type Photo } from './about';
 
@@ -21,7 +22,7 @@ import { getJson, photoOf, readAbout, squash, trim, type Photo } from './about';
 export interface Subject {
   id: string;
   name: string;
-  what: 'place' | 'land' | 'water' | 'trail';
+  what: 'place' | 'land' | 'water' | 'trail' | 'area';
   /** Metres along the walk: where the place is passed, or the middle of the stretch on the land or by the water. */
   at: number;
   /** Metres of the walk spent on it or beside it, for land, water and trails. */
@@ -29,6 +30,8 @@ export interface Subject {
   lat: number;
   lon: number;
   poi?: Highlight;
+  /** The article about it, where that is known without looking. */
+  article?: string;
 }
 
 export interface Story {
@@ -357,7 +360,7 @@ export function readStory(s: Subject): Promise<Story | null> {
   if (!job) {
     job = (async () => {
       let page: Page | null = null;
-      const linked = s.poi ? await linkedTitle(s) : null;
+      const linked = s.article ?? (s.poi ? await linkedTitle(s) : null);
       if (linked) page = await fetchPage(linked);
       if (!page && !linked) {
         // By name: the article called what this is called, if it is this; failing that, one of the name close by.
@@ -374,6 +377,9 @@ export function readStory(s: Subject): Promise<Story | null> {
         const a = await readAbout(s.poi);
         if (a) found = { title: s.name, lead: a.text, badges: [], url: a.url, ...(a.image ? { image: a.image } : {}) };
       }
+      // A Munro is a Munro whether or not its article is filed as one.
+      const list = s.poi ? listOf(s.poi) : null;
+      if (found && list && !found.badges.includes(list)) found = { ...found, badges: [list, ...found.badges].slice(0, 4) };
       remember(s.id, found);
       return found;
     })().finally(() => inflight.delete(s.id));

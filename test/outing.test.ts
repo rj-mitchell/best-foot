@@ -279,6 +279,22 @@ describe('why this walk', () => {
     );
   });
 
+  it('says what a hill-walker would say of a summit first: that it is a Munro, or the top of its county', () => {
+    const peak = (name: string, at: number, lat: number, lon: number, ele: number) => place(name, 'peak', at, { lat, lon, ele, dominance: 4000, info: { wikipedia: `en:${name}` } });
+    const lead = (hl: Highlight[]) => {
+      const r = walk({ highlights: hl });
+      return whyWalk(r, { highlights: hl }, [r]).split('. ')[0];
+    };
+    expect(lead([peak('Ben Lomond', 5000, 56.19, -4.633, 974)])).toBe('A hilly walk over the top of Ben Lomond, a Munro');
+    expect(lead([peak('Ben Ledi', 5000, 56.259, -4.323, 879)])).toBe('A hilly walk over the top of Ben Ledi, a Corbett');
+    expect(lead([peak('Leith Hill', 5000, 51.1763, -0.3707, 294)])).toBe('A hilly walk over the top of Leith Hill, the highest point in Surrey');
+    expect(lead([peak('Scafell Pike', 5000, 54.4542, -3.2115, 978)])).toBe('A hilly walk over the top of Scafell Pike, the highest mountain in England');
+    expect(lead([peak('Beinn Ghlas', 3500, 56.535, -4.237, 1103), peak('Ben Lawers', 6000, 56.545, -4.221, 1214)])).toBe('A hilly walk over the top of Beinn Ghlas and Ben Lawers, both Munros');
+    // One of two: it is said of the one it is true of.
+    expect(lead([peak('Ben Lomond', 3500, 56.19, -4.633, 974), peak('Ptarmigan', 6500, 56.2, -4.65, 731)])).toBe('A hilly walk over the top of Ben Lomond and Ptarmigan: Ben Lomond is a Munro');
+    expect(lead([peak('Great Top', 5000, 54, -3, 600)])).toBe('A hilly walk over the top of Great Top');
+  });
+
   it('falls back on the river or the lake when there is no one place to go to, and owns up to road', () => {
     const river = walk({ waters: [{ name: 'River Wharfe', length: 4600 }], scenic: { water: 4600, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 }, byKind: { path: 3000, track: 0, lane: 6000, road: 1000 } });
     expect(whyWalk(river, { highlights: [] }, [river])).toBe("A hilly walk that follows the River Wharfe for about half of the way. There aren't many paths here, so a lot of it is on lanes and streets. One stretch is along a busier road.");

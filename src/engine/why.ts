@@ -16,6 +16,7 @@ import { gradeOf, hardestStretch } from './elevation';
 import { fastDist } from './geo';
 import { isOld, isTop, likedBy, type Like, type RouteResult } from './planner';
 import { fameOf, goalOf, interestOf, type Highlight } from './suggest';
+import { listOf, topOf } from './hills';
 import type { TransitInfo } from './transit';
 import { isRefreshment } from './types';
 
@@ -192,8 +193,23 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
     const then = !second ? '' : toPlace(second, level).startsWith(lead) ? ` and ${theRiver(second.name!)}` : ` and ${toPlace(second, level)}`;
     const summit = answers('summit', both.some(isTop));
     const history = answers('history', both.some(isOld));
+    // What a hill-walker would say of it first: that it is a Munro, or that nothing in the county is higher.
+    const known = both.map((h) => topOf(h) ?? (listOf(h) ? `a ${listOf(h)}` : null));
+    const lists = both.map((h) => listOf(h));
+    const listed =
+      both.length === 2 && lists[0] && lists[0] === lists[1] && !topOf(both[0]) && !topOf(both[1])
+        ? `, both ${lists[0]}s`
+        : both.length === 1 && known[0]
+          ? `, ${known[0]}`
+          : known[0] && !known[1]
+            ? `: ${theRiver(both[0].name!)} is ${known[0]}`
+            : known[1] && !known[0]
+              ? `: ${theRiver(both[1].name!)} is ${known[1]}`
+              : known[0] && known[1]
+                ? `: ${known[0]}, and ${known[1]}`
+                : '';
     // (A hill walk, unless "hilly" has said so already.)
-    out.push(sentence(summit || history, `${outing(both.some(isTop) && effort !== 'hilly' && effort !== 'flat' ? 'hill' : '')} ${first}${then}`));
+    out.push(sentence(summit || history, `${outing(both.some(isTop) && effort !== 'hilly' && effort !== 'flat' ? 'hill' : '')} ${first}${then}${listed}`));
   } else if (water && water.length >= 0.25 * L) {
     out.push(sentence(answers('water', true), `${outing()} that follows ${theRiver(water.name)} for ${shareWord(water.length / L) ?? 'a good stretch'} of the way`));
     followsWater = true;

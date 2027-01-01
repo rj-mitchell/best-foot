@@ -37,13 +37,16 @@ export interface Heard extends Voice {
 export type VoiceRow = [string, number, number, number, string, string, number, string, string];
 
 /**
- * The passages about places this walk goes, the nearest the walk's own named places first.
- * Three at most, no two of one place, and no more than two by one writer.
+ * A way of asking whether a walk goes to a place that something is known about. It answers with
+ * how far along the walk the place comes and how well it fits (lower is better; under 1 if the
+ * walk is named for the place or passes something of its name), or null if the walk does not go
+ * near enough. A place the walk is not named for has to be close: not the downs, on a walk round
+ * the town below them.
  */
-export function heardOn(r: RouteResult, rows: VoiceRow[], most = 3): Heard[] {
+export function nearness(r: RouteResult): (lat: number, lon: number, reachKm: number, place: string) => { at: number; rank: number } | null {
   const c = r.coords;
   const n = c.length / 2;
-  if (n < 2 || !rows.length) return [];
+  if (n < 2) return () => null;
   let south = 90, north = -90, west = 180, east = -180;
   for (let i = 0; i < n; i++) {
     if (c[2 * i] < south) south = c[2 * i];
@@ -54,12 +57,11 @@ export function heardOn(r: RouteResult, rows: VoiceRow[], most = 3): Heard[] {
   const along = new Float64Array(n);
   for (let i = 1; i < n; i++) along[i] = along[i - 1] + fastDist(c[2 * i - 2], c[2 * i - 1], c[2 * i], c[2 * i + 1]);
   const scale = (r.length || 1) / (along[n - 1] || 1);
-  // What the walk itself is named for and passes: a passage about one of those is about this walk.
+  // What the walk itself is named for and passes: something known of one of those is about this walk.
   const own = [r.title, ...r.highlights.map((h) => h.name ?? ''), ...(r.lands ?? []).map((l) => l.name), ...(r.waters ?? []).map((w) => w.name)].map(squash).filter((s) => s.length >= 4);
-  const found: (Heard & { rank: number })[] = [];
-  for (const [place, lat, lon, reach, author, work, year, quote, url] of rows) {
+  return (lat, lon, reach, place) => {
     const dLat = reach / 111;
-    if (lat < south - dLat || lat > north + dLat || lon < west - dLat * 1.8 || lon > east + dLat * 1.8) continue;
+    if (lat < south - dLat || lat > north + dLat || lon < west - dLat * 1.8 || lon > east + dLat * 1.8) return null;
     let best = Infinity;
     let bi = 0;
     for (let i = 0; i < n; i++) {
@@ -69,12 +71,24 @@ export function heardOn(r: RouteResult, rows: VoiceRow[], most = 3): Heard[] {
         bi = i;
       }
     }
-    if (best > reach * 1000) continue;
+    if (best > reach * 1000) return null;
     const k = squash(place);
     const named = own.some((o) => o.includes(k) || (k.includes(o) && o.length >= 6));
-    // Words about somewhere the walk is not named for have to be about ground it is close to: not the downs, on a walk round the town below them.
-    if (!named && best > reach * 600) continue;
-    found.push({ place, lat, lon, reach, author, work, year, quote, url, at: along[bi] * scale, rank: (named ? 0 : 1) + best / (reach * 1000) });
+    if (!named && best > reach * 600) return null;
+    return { at: along[bi] * scale, rank: (named ? 0 : 1) + best / (reach * 1000) };
+  };
+}
+
+/**
+ * The passages about places this walk goes, the nearest the walk's own named places first.
+ * Three at most, no two of one place, and no more than two by one writer.
+ */
+export function heardOn(r: RouteResult, rows: VoiceRow[], most = 3): Heard[] {
+  const near = nearness(r);
+  const found: (Heard & { rank: number })[] = [];
+  for (const [place, lat, lon, reach, author, work, year, quote, url] of rows) {
+    const hit = near(lat, lon, reach, place);
+    if (hit) found.push({ place, lat, lon, reach, author, work, year, quote, url, ...hit });
   }
   found.sort((a, b) => a.rank - b.rank);
   const out: Heard[] = [];

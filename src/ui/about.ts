@@ -350,7 +350,7 @@ export function trim(text: string, max = 700): string {
 }
 
 /** Plain words from the scrap of HTML that Commons keeps an author's name in. */
-const plain = (html: string) =>
+export const plain = (html: string) =>
   html
     .replace(/<[^>]*>/g, '')
     .replace(/&amp;/g, '&')

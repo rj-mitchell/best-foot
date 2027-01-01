@@ -7,6 +7,8 @@ import type { TransitInfo } from '../../engine/transit';
 import type { PrintJob } from './PrintView';
 import { isRefreshment, type Poi } from '../../engine/types';
 import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, saysNothing, servesOf, typeOf, type Article, type Photo } from '../about';
+import { listOf, topOf } from '../../engine/hills';
+import { Pictures } from './Pictures';
 import { PlacePhoto } from './PlacePhoto';
 import { WalkStory } from './WalkStory';
 import { call } from '../api';
@@ -192,7 +194,9 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   if (place.dogs !== undefined) facts.push(place.dogs ? 'dogs welcome' : 'no dogs');
   if (place.outdoor) facts.push('outdoor seating');
   const type = stop ? null : typeOf(place);
-  const about = stop ? [] : factsOf(place, units);
+  // What a hill is known for among those who climb them comes first.
+  const known = stop ? null : (topOf(place) ?? (listOf(place) ? `a ${listOf(place)}` : null));
+  const about = stop ? [] : [...(known ? [known] : []), ...factsOf(place, units)];
   const serves = stop ? servesOf(place) : [];
   const phone = place.info?.phone;
   return (
@@ -618,6 +622,8 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
       )}
 
       <WalkStory route={shown} units={units} run={run} skipPhoto={leadSrc} onFocus={onFocus} />
+
+      <Pictures route={shown} units={units} run={run} onFocus={onFocus} />
 
       {shown.profile && (
         <section>

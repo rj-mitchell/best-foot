@@ -71,7 +71,24 @@ everything runs in the browser, on open data.
   telling (its history first, then its legends, what was written or painted
   there, and where its name comes from), what it is listed as (a Munro, a
   scheduled monument, a National Trail, "founded in the 1150s") and a
-  photograph.
+  photograph. It says which national park or national landscape the walk is
+  in, and tells that too.
+- **The right to walk here.** Where the ground a walk covers was fought over,
+  won, given or lost, it says so: the trespass on Kinder Scout, the fences
+  pulled down by night on Berkhamsted Common, the brewer who took a princess's
+  gatekeeper to court over Richmond Park, the summits given as war memorials.
+  Some fifty places, each with its source.
+- **On screen.** Where a walk passes somewhere a film or series was made, it
+  says which and what the place played: the cove in the wizard film, the
+  viaduct the school train crosses, the falls where Robin Hood fought Little
+  John. Some two hundred places in Britain and Ireland.
+- **Hills on a list.** A summit that is a Munro or a Corbett, or the highest
+  ground in its country or county, is called so in the walk's opening line and
+  in the list of places ("a walk up Ben Lomond, a Munro"; "Leith Hill, the
+  highest point in Surrey").
+- **Along the way, in pictures.** A strip of photographs taken close to the
+  line of the walk, in the order they are come to, each with what it shows,
+  how far in it is and who took it. Tap one to see where on the map.
 - **In their words.** Where a writer described the place a walk goes, the
   passage is quoted beside it: Pepys on Epsom Downs, Dorothy Wordsworth's
   daffodils by Ullswater, Ruskin at Friar's Crag, Borrow on Snowdon, Stevenson
@@ -513,6 +530,10 @@ used for, so they are worth reading before publishing it widely.
 | Outdoor base map | [OpenFreeMap](https://openfreemap.org) | © OpenMapTiles, OpenStreetMap contributors. |
 | About places | [Wikipedia](https://en.wikipedia.org) and [Wikidata](https://www.wikidata.org) | Article openings are CC BY-SA and shown with a link to the article. Fetched from the browser when "About" is opened or a walk is saved. |
 | The story of a walk | [Wikipedia](https://en.wikipedia.org) | The article's opening and one section of its history, CC BY-SA, shortened and shown with a link to the article; what it is listed as is read from the article's categories. Fetched from the browser, a piece at a time, when a walk is opened or saved, and kept on the device. |
+| Photographs along the way | [Wikimedia Commons](https://commons.wikimedia.org), much of it from [Geograph](https://www.geograph.org.uk) | Found by asking Commons what was photographed within 350 m of four to eight points along the route, from the browser, when the strip is scrolled near; one picture is chosen at each point from its title, size, shape and licence (see `src/ui/pictures.ts`). Each is under its own free licence, credited and linked under the picture. Kept on the device per walk. |
+| On screen, and the right to walk here | [Wikipedia](https://en.wikipedia.org) | About 250 short notes written for the app from the article each links to, shipped in `src/ui/lore.json` as kind, place, position, reach, heading, note and source. |
+| National parks and national landscapes | © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL | The outlines of 21 national parks and 45 national landscapes (areas of outstanding natural beauty), simplified to about 300 m, in `src/ui/areas.json`. |
+| Munros, Corbetts, country and county tops | [Wikipedia](https://en.wikipedia.org)'s lists | Names and heights only, in `src/engine/hills.ts`; matched to the map's summits by name and height (or, for a county top, name and position). |
 | What writers said | [Project Gutenberg](https://www.gutenberg.org) and the [Internet Archive](https://archive.org) | Passages by authors who died before 1956, so out of copyright in the UK and Ireland; chosen by hand, each checked word for word against the text it is from (spelling left as printed), and shipped with the app in `src/ui/voices.json` as place, position, reach, author, work, year, words and source. |
 | Photographs of places | [Wikimedia Commons](https://commons.wikimedia.org), by way of Wikipedia | Each under its own free licence; credited and linked beside the photograph. |
 | Weather | [MET Norway](https://api.met.no) Locationforecast | CC BY 4.0. Asked for directly from the browser, with coordinates rounded to about a kilometre. |
@@ -597,6 +618,25 @@ JS, Preact) carry their own open licences.
   loved place with no article has no story, and a thin article gives a thin
   one. Which section is "the history" is judged from its heading. Articles are
   English-language ones first.
+- **The photographs along the way are picked unseen.** They are chosen from
+  their titles, sizes and licences, not by anyone looking at them, so a dull
+  one gets through now and then, and a fine one called "IMG 2041" is passed
+  over. They were taken within 350 m of the route, which is not always on it,
+  and in whatever season the photographer was there. A walk where fewer than
+  two are found shows none. They need a connection the first time.
+- **The screen and access notes are a collection too.** They cover the places
+  most people would think of and plenty they would not, but nothing like all.
+  A note is shown when a walk comes close to the point set for its place, so
+  a big place (a moor, a glen) can be walked through without its note showing.
+  Places that can only be seen by paying to go in are left out.
+- **Not every protected landscape is there.** The High Weald is missing (its
+  outline could not be had), and Scotland's national scenic areas are not
+  included. Outlines are simplified, so a walk along the very edge of a park
+  can be put on the wrong side of it.
+- **A Munro is known by its name and height.** A summit the map gives no
+  height for, or spells quite differently from the list, is not recognised.
+  Other lists (Hewitts, Marilyns, Donalds, Grahams) are not
+  carried.
 - **The quotations are a collection, not a survey.** They are thickest where
   the famous books are (the Lakes, the southern downs, Wessex, the Highlands,
   Snowdonia) and thin in East Anglia and the Midlands. A passage is shown when

@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import { listOf, topOf } from '../src/engine/hills';
+import type { RouteResult } from '../src/engine/planner';
+import areas from '../src/ui/areas.json';
+import lore from '../src/ui/lore.json';
+import { areaOf, loreOn, type AreaRow, type LoreRow } from '../src/ui/lore';
+import { captionOf, pickPicture, samplePoints } from '../src/ui/pictures';
+
+/** A walk along a line of points, ten metres to the unit of length for each hundredth of a degree or so. */
+function walk(points: [number, number][], title = 'A circular', extra: Partial<RouteResult> = {}): RouteResult {
+  const coords: number[] = [];
+  const STEPS = 20;
+  for (let i = 0; i < points.length - 1; i++)
+    for (let k = 0; k < STEPS; k++) coords.push(points[i][0] + ((points[i + 1][0] - points[i][0]) * k) / STEPS, points[i][1] + ((points[i + 1][1] - points[i][1]) * k) / STEPS);
+  coords.push(...points[points.length - 1]);
+  let length = 0;
+  for (let i = 2; i < coords.length; i += 2) length += Math.hypot((coords[i] - coords[i - 2]) * 111_000, (coords[i + 1] - coords[i - 1]) * 65_000);
+  return { id: 'w', title, coords, length, highlights: [], start: { lat: points[0][0], lon: points[0][1] }, ...extra } as unknown as RouteResult;
+}
+
+describe('hills on a list', () => {
+  const peak = (name: string, lat: number, lon: number, ele?: number) => ({ kind: 'peak', name, lat, lon, ele });
+  it('knows a Munro and a Corbett by name and height together', () => {
+    expect(listOf(peak('Ben Lomond', 56.19, -4.633, 974))).toBe('Munro');
+    expect(listOf(peak('Ben Ledi', 56.259, -4.323, 879))).toBe('Corbett');
+    // One of a dozen hills of the name, and not one of the listed ones.
+    expect(listOf(peak('Beinn Dearg', 56.5, -4.5, 600))).toBeNull();
+    expect(listOf(peak('Beinn Dearg', 57.786, -4.93, 1084))).toBe('Munro');
+  });
+  it('reads a Gaelic name with or without its accents', () => {
+    expect(listOf(peak('Sgurr Mor', 57.7, -5.017, 1110))).toBe('Munro');
+    expect(listOf(peak('Sgùrr Mòr', 57.7, -5.017, 1109))).toBe('Munro');
+  });
+  it('leaves hills outside Scotland and hills with no height alone', () => {
+    expect(listOf(peak('Ben Lomond', 56.19, -4.633))).toBeNull();
+    expect(listOf(peak('Skiddaw', 54.651, -3.148, 931))).toBeNull();
+  });
+  it('says what a summit is the highest point of', () => {
+    expect(topOf(peak('Scafell Pike', 54.4542, -3.2115, 978))).toBe('the highest mountain in England');
+    expect(topOf(peak('Yr Wyddfa', 53.0685, -4.0763, 1085))).toBe('the highest mountain in Wales');
+    expect(topOf(peak('Leith Hill', 51.1763, -0.3707, 294))).toBe('the highest point in Surrey');
+    expect(topOf(peak('Galtymore', 52.366, -8.179, 918))).toBe('the highest point in County Limerick and County Tipperary');
+  });
+  it('is not taken in by another hill of the same name', () => {
+    expect(topOf(peak('Black Hill', 53.0, -2.0, 300))).toBeNull();
+    expect(topOf(peak('Box Hill', 51.25, -0.31, 224))).toBeNull();
+  });
+});
+
+describe('photographs along the way', () => {
+  const page = (title: string, over: Record<string, unknown> = {}, meta: Record<string, string> = {}) => ({
+    title: `File:${title}`,
+    imageinfo: [
+      {
+        thumburl: `https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/${encodeURIComponent(title)}/330px-x.jpg`,
+        thumbwidth: 330,
+        thumbheight: 220,
+        width: 1600,
+        height: 1067,
+        mime: 'image/jpeg',
+        descriptionurl: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(title)}`,
+        extmetadata: Object.fromEntries(Object.entries({ Artist: '<a href="//x">Ann Other</a>', LicenseShortName: 'CC BY-SA 2.0', ImageDescription: '', ...meta }).map(([k, v]) => [k, { value: v }])),
+        ...over,
+      },
+    ],
+  });
+  const reply = (...pages: unknown[]) => ({ query: { pages: Object.fromEntries(pages.map((p, i) => [String(i + 1), p])) } });
+
+  it('makes a caption of a file name', () => {
+    expect(captionOf('File:Derwentwater from Walla Crag - geograph.org.uk - 123456.jpg')).toBe('Derwentwater from Walla Crag');
+    expect(captionOf('File:Cat_Bells_summit.JPG')).toBe('Cat Bells summit');
+  });
+  it('prefers a view to a road sign', () => {
+    const got = pickPicture(reply(page('Road sign on the A66 - geograph.org.uk - 1.jpg'), page('Derwentwater from Walla Crag - geograph.org.uk - 2.jpg')));
+    expect(got?.title).toBe('Derwentwater from Walla Crag');
+    expect(got?.credit).toBe('Ann Other, CC BY-SA 2.0');
+    expect(got?.page).toContain('commons.wikimedia.org');
+  });
+  it('knows a view from a path from a picture of a path', () => {
+    expect(pickPicture(reply(page('Derwentwater from the path to Walla Crag.jpg')))?.title).toBe('Derwentwater from the path to Walla Crag');
+    expect(pickPicture(reply(page('Footpath to Low Farm.jpg', { width: 640, height: 480 })))).toBeNull();
+    expect(pickPicture(reply(page('Durdle Door.jpg', { width: 640, height: 480 }, { ImageDescription: 'The arch from the beach' })))?.title).toBe('Durdle Door');
+  });
+  it('will not show what it has no licence to, or what is too small or the wrong shape', () => {
+    expect(pickPicture(reply(page('View over the lake.jpg', {}, { LicenseShortName: 'Fair use' })))).toBeNull();
+    expect(pickPicture(reply(page('View over the lake.jpg', { width: 320, height: 240 })))).toBeNull();
+    expect(pickPicture(reply(page('View over the lake.jpg', { width: 1000, height: 1500 })))).toBeNull();
+    expect(pickPicture(reply(page('View over the lake.jpg', { mime: 'image/svg+xml' })))).toBeNull();
+  });
+  it('does not show one picture twice', () => {
+    const r = reply(page('View over the lake.jpg'));
+    const first = pickPicture(r)!;
+    expect(pickPicture(r, new Set([first.page]))).toBeNull();
+  });
+  it('shows nothing rather than something dull', () => {
+    expect(pickPicture(reply(page('Bus shelter.jpg'), page('Houses on Station Road.jpg')))).toBeNull();
+    expect(pickPicture({})).toBeNull();
+  });
+  it('looks at a handful of points spread along the walk, and once where it doubles back', () => {
+    const round = samplePoints(walk([[54.6, -3.14], [54.62, -3.1], [54.58, -3.08], [54.6, -3.14]]));
+    expect(round.length).toBeGreaterThanOrEqual(4);
+    expect(round.length).toBeLessThanOrEqual(8);
+    expect(round.every((p, i) => !i || p.at > round[i - 1].at)).toBe(true);
+    const thereAndBack = samplePoints(walk([[54.6, -3.14], [54.62, -3.14], [54.6, -3.14]]));
+    expect(thereAndBack.length).toBeLessThan(5);
+    expect(samplePoints(walk([[54.6, -3.14], [54.6005, -3.14]]))).toEqual([]);
+  });
+});
+
+describe('what else is known of the ground', () => {
+  const rows: LoreRow[] = [
+    ['access', 'Kinder Scout', 53.385, -1.874, 4, 'The mass trespass of 1932', 'Walkers trespassed.', 'https://en.wikipedia.org/wiki/Mass_trespass_of_Kinder_Scout'],
+    ['screen', 'Kinder Scout', 53.385, -1.874, 2, 'A film', 'It was filmed here.', 'https://en.wikipedia.org/wiki/Kinder_Scout'],
+    ['screen', 'Malham Cove', 54.072, -2.158, 1, 'A film', 'It was filmed here.', 'https://en.wikipedia.org/wiki/Malham_Cove'],
+  ];
+  it('tells it of a walk that goes there, and not of one that does not', () => {
+    const kinder = walk([[53.37, -1.82], [53.385, -1.874], [53.4, -1.85], [53.37, -1.82]], 'Kinder Scout circular');
+    expect(loreOn(kinder, rows).map((l) => `${l.kind} ${l.place}`)).toEqual(['access Kinder Scout', 'screen Kinder Scout']);
+    expect(loreOn(walk([[51.3, -0.3], [51.32, -0.28], [51.3, -0.3]]), rows)).toEqual([]);
+  });
+  it('wants a walk that only comes near to come nearer', () => {
+    // Three kilometres off, on a walk named for somewhere else: within the four, but not close enough.
+    const near = walk([[53.412, -1.874], [53.42, -1.86], [53.412, -1.874]], 'Snake Pass circular');
+    expect(loreOn(near, rows)).toEqual([]);
+  });
+
+  // A square one degree each way round 54.5 N, 3 W.
+  const square: AreaRow = ['the Lake District National Park', 'np', 'Lake District National Park', [[540000, -35000, 10000, 0, 0, 10000, -10000, 0]]];
+  const inner: AreaRow = ['the Inner National Landscape', 'nl', '', [[544000, -31000, 2000, 0, 0, 2000, -2000, 0]]];
+  it('says which park a walk is in, and how much of it', () => {
+    const in_ = areaOf(walk([[54.5, -3.0], [54.52, -2.98], [54.5, -3.0]]), [square, inner]);
+    expect(in_?.name).toBe('the Lake District National Park');
+    expect(in_?.share).toBe(1);
+    expect(areaOf(walk([[52.5, -3.0], [52.52, -2.98], [52.5, -3.0]]), [square])).toBeNull();
+    const across = areaOf(walk([[54.5, -3.6], [54.5, -3.4]]), [square]);
+    expect(across?.share).toBeGreaterThan(0.3);
+    expect(across?.share).toBeLessThan(0.7);
+  });
+  it('puts a national park before a landscape within it', () => {
+    expect(areaOf(walk([[54.5, -3.0], [54.51, -3.0]]), [inner, square])?.kind).toBe('np');
+  });
+
+  it('ships notes that are where they say, short, and sourced from somewhere free to read', () => {
+    const all = lore as unknown as LoreRow[];
+    expect(all.length).toBeGreaterThan(100);
+    for (const [kind, place, lat, lon, reach, heading, note, url] of all) {
+      expect(['access', 'screen']).toContain(kind);
+      expect(place.length).toBeGreaterThan(2);
+      expect(lat).toBeGreaterThan(49.8);
+      expect(lat).toBeLessThan(60.9);
+      expect(lon).toBeGreaterThan(-10.7);
+      expect(lon).toBeLessThan(1.8);
+      expect(reach).toBeLessThanOrEqual(5);
+      expect(heading.length).toBeGreaterThan(2);
+      expect(note.length).toBeGreaterThan(40);
+      expect(note.length).toBeLessThanOrEqual(340);
+      expect(new URL(url).host).toBe('en.wikipedia.org');
+    }
+  });
+  it('ships the parks and landscapes, each with an outline that closes on these islands', () => {
+    const all = areas as unknown as AreaRow[];
+    expect(all.filter((a) => a[1] === 'np').length).toBeGreaterThanOrEqual(15);
+    expect(all.length).toBeGreaterThan(50);
+    for (const [name, kind, , rings] of all) {
+      expect(name).toMatch(/ (National Park|National Landscape|Area of Outstanding Natural Beauty)$/);
+      expect(['np', 'nl']).toContain(kind);
+      expect(rings.length).toBeGreaterThan(0);
+      for (const ring of rings) {
+        expect(ring.length % 2).toBe(0);
+        expect(ring.length).toBeGreaterThanOrEqual(8);
+        expect(ring[0] / 1e4).toBeGreaterThan(49.8);
+        expect(ring[0] / 1e4).toBeLessThan(60.9);
+      }
+    }
+    // Places whose park nobody would dispute.
+    const at = (lat: number, lon: number) => areaOf(walk([[lat, lon], [lat + 0.004, lon + 0.004]]), all)?.name;
+    expect(at(54.6, -3.14)).toBe('the Lake District National Park');
+    expect(at(53.385, -1.874)).toBe('the Peak District National Park');
+    expect(at(51.2, -0.4)).toBe('the Surrey Hills National Landscape');
+    expect(at(50.58, -3.92)).toBe('Dartmoor National Park');
+    expect(at(52.48, -1.9)).toBeUndefined();
+  });
+});

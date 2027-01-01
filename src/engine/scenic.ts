@@ -139,6 +139,8 @@ export const scenicFlags = (scenic: string, i: number): number => VALUE[scenic.c
 
 interface Shape {
   bit: number;
+  /** Index of its name, for a wood or a piece of open country that has one; -1 otherwise. */
+  ni: number;
   south: number;
   west: number;
   north: number;
@@ -232,7 +234,13 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
       for (let b = lo; b <= hi; b++) bands[b].push(i);
     }
     const bit = f.cls === 'wood' ? WOOD : f.cls === 'grim' ? GRIM : f.cls === 'tidal' ? TIDAL << RISK_SHIFT : f.cls === 'range' ? RANGE << RISK_SHIFT : OPEN;
-    const shape: Shape = { bit, south, west, north, east, seg, bands };
+    // A down, a common, a heath, a park or a wood with a name is somewhere: paths across it say so.
+    let ni = -1;
+    if (f.name && (bit === WOOD || bit === OPEN)) {
+      ni = nameIndex.get(f.name) ?? names.push(f.name) - 1;
+      nameIndex.set(f.name, ni);
+    }
+    const shape: Shape = { bit, ni, south, west, north, east, seg, bands };
     shapes.push(shape);
     for (let a = Math.floor(south / COARSE); a <= Math.floor(north / COARSE); a++)
       for (let b = Math.floor(west / COARSE); b <= Math.floor(east / COARSE); b++) {
@@ -252,6 +260,9 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
     const flags = new Uint8Array(n);
     /** How many points of this way lie beside each named water. */
     let tally: Map<number, number> | null = null;
+    /** …and how many lie on each named piece of land. */
+    let lands: Map<number, number> | null = null;
+    const here: number[] = [];
     for (let i = 0; i < n; i++) {
       const lat = c[2 * i];
       const lon = c[2 * i + 1];
@@ -282,11 +293,19 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
           }
       }
       const cands = coarse.get(coarseKey(Math.floor(lat / COARSE), Math.floor(lon / COARSE)));
-      if (cands)
+      if (cands) {
+        here.length = 0;
         for (const s of cands) {
-          if (f & s.bit) continue;
-          if (inside(s, lat, lon)) f |= s.bit;
+          // Already known to be in a wood here: only a name could add anything, and each name counts once a point.
+          if (s.ni < 0 ? f & s.bit : here.includes(s.ni)) continue;
+          if (!inside(s, lat, lon)) continue;
+          f |= s.bit;
+          if (s.ni >= 0) {
+            here.push(s.ni);
+            (lands ??= new Map()).set(s.ni, (lands.get(s.ni) ?? 0) + 1);
+          }
         }
+      }
       if (f & 63) any = true;
       if (f >> RISK_SHIFT) risky = true;
       flags[i] = f;
@@ -305,6 +324,11 @@ export function markScenic(ways: OsmWay[], feats: ScenicFeature[]): void {
     if (tally) for (const [ni, count] of tally) if (count >= 2 && (top < 0 || count > tally.get(top)!)) top = ni;
     if (top >= 0) w.beside = names[top];
     else delete w.beside;
+    // The land most of it crosses, if a good part of it is on any: a path that clips the corner of a park is not in it.
+    let land = -1;
+    if (lands) for (const [ni, count] of lands) if (count >= Math.max(2, 0.4 * n) && (land < 0 || count > lands.get(land)!)) land = ni;
+    if (land >= 0) w.on = names[land];
+    else delete w.on;
   }
 }
 
@@ -365,6 +389,18 @@ export interface WaterBeside {
   name: string;
   length: number;
 }
+
+/** A named down, common, heath, moor, park or wood and how far a walk goes across it. */
+export interface LandCrossed {
+  name: string;
+  length: number;
+}
+
+/** Names that say what kind of ground it is and not where: nobody sets out for "Recreation Ground". */
+const NO_PLACE = /^(the )?(recreation ground|playing fields?|sports (ground|field)|football (ground|pitch)|cricket (ground|pitch)|golf course|village green|green|park|open space|amenity (area|space)|field|meadow|woodland|wood|woods|plantation|copse)$/i;
+
+/** Is a piece of land's name one a walk could be said to cross? */
+export const isNamedLand = (name: string): boolean => !NO_PLACE.test(name.trim()) && !/\b(recreation ground|playing fields?|sports (ground|field)|cemetery|churchyard|car park|allotments?|school|academy|college|campus)\b/i.test(name);
 
 /**
  * Lengths (m) of each kind of scenery along points i0…i1 of a way, and the

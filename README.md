@@ -43,8 +43,8 @@ everything runs in the browser, on open data.
 - **Why this walk?** Each suggestion says in a short paragraph what it is
   like, as someone who knew the ground might: what kind of outing it is ("A
   hilly walk over the top of Latrigg", "A flat towpath walk along the canal"),
-  where the main climb comes, what country it goes through and how much of it
-  is on paths, what is worth seeing on the way, where the break comes, and how
+  where the main climb comes, what country it goes through, by name where it
+  has one ("A gentle walk over Epsom Downs"), and how much of it is on paths, what is worth seeing on the way, where the break comes, and how
   it stands among the other walks offered (the gentlest, the most time by
   water).
 - **Why this way round, and which end to ride at.** A circular walk always

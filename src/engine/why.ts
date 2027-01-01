@@ -45,6 +45,14 @@ function toPlace(h: Highlight, level = false): string {
   return `to ${name}`;
 }
 
+/** How a piece of country is crossed: "over Epsom Downs", "across Epsom Common", "through Richmond Park". */
+export function acrossLand(name: string): string {
+  const said = /^the /i.test(name) ? `the ${name.slice(4)}` : name;
+  if (/\b(woods?|forest|copse|coppice|plantation|grove|spinney|hanger|park|gardens?|reserve|chase|warren)\b/i.test(name)) return `through ${said}`;
+  if (/\b(downs?|hills?|fells?|moors?|edge|ridge|pike|beacon|top)\b/i.test(name)) return `over ${said}`;
+  return `across ${said}`;
+}
+
 /** What kind of walk a stretch of water makes for. */
 function waterWalk(name: string): string {
   if (/\b(canal|navigation)\b/i.test(name)) return 'towpath';
@@ -155,6 +163,10 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   const said = new Set<string>();
   let followsWater = false;
   let saidCountry = false;
+  // The named country it crosses, where that is a good part of the walk: Epsom Downs, Ilkley Moor.
+  const land = r.lands?.find((l) => l.length >= 0.2 * L);
+  const land2 = land && r.lands?.find((l) => l !== land && l.length >= 0.2 * L);
+  let saidLand = false;
   let saidPaths = false;
   const lake = ctx.how?.startsWith('round a lake') ? r.waters?.[0] : undefined;
   const water = r.waters?.[0];
@@ -188,6 +200,14 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   } else if (sc.coast >= 0.3 * L) {
     out.push(sentence(answers('water', true), `${outing()} along the coast`));
     followsWater = true;
+  } else if (land) {
+    // No one place to go to, but the country it crosses has a name: that is where the walk is.
+    const first = acrossLand(land.name);
+    const next = land2 ? acrossLand(land2.name) : '';
+    const then = !land2 ? '' : next.split(' ')[0] === first.split(' ')[0] ? ` and ${next.slice(next.indexOf(' ') + 1)}` : ` and ${next}`;
+    out.push(sentence(answers('woods', wood >= 0.29), `${outing()} ${first}${then}`));
+    saidCountry = true;
+    saidLand = true;
   } else if (wood >= 0.42 || open >= 0.42 || (wood >= 0.19 && open >= 0.19)) {
     // No one place to go to: the country it is in is the point.
     const woods = wood >= 0.19 && answers('woods', true);
@@ -238,7 +258,7 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   const beside = `beside ${names.length ? list(names) : 'water'}`;
   const wetShare = followsWater ? 0 : wet;
   const wantsWater = met.has('water') && !followsWater;
-  const land = saidCountry
+  const kinds = saidCountry
     ? []
     : ([
         [wood, 'woodland', 'through woodland'],
@@ -251,14 +271,17 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   let country = '';
   // Whether it can take "mostly on paths" after a comma (a phrase can; a sentence with its own verb reads better with its own).
   let phrase = false;
-  if (hasWater && (!land.length || wetShare > land[0][0])) {
-    country = `${share(wetShare)} of it is ${beside}${land.length ? `, with some ${land[0][1]}` : ''}`;
-  } else if (land.length >= 2) {
-    country = land[0][0] >= 0.62 ? `mostly ${land[0][1]}, with some ${land[1][1]}` : `a mix of ${land[0][1]} and ${land[1][1]}`;
+  if (hasWater && (!kinds.length || wetShare > kinds[0][0])) {
+    country = `${share(wetShare)} of it is ${beside}${kinds.length ? `, with some ${kinds[0][1]}` : ''}`;
+  } else if (land && !saidLand && !saidCountry) {
+    // The walk was said to be for somewhere else, but this is the country it gets there by.
+    country = `${share(land.length / L)} of it is ${acrossLand(land.name)}${land2 ? ` and ${acrossLand(land2.name)}` : ''}${hasWater ? `, with a stretch ${beside}` : ''}`;
+  } else if (kinds.length >= 2) {
+    country = kinds[0][0] >= 0.62 ? `mostly ${kinds[0][1]}, with some ${kinds[1][1]}` : `a mix of ${kinds[0][1]} and ${kinds[1][1]}`;
     phrase = true;
     if (hasWater) country += ` with a stretch ${beside}`;
-  } else if (land.length === 1) {
-    country = `${share(land[0][0])} of it is ${land[0][2]}${hasWater ? `, with a stretch ${beside}` : ''}`;
+  } else if (kinds.length === 1) {
+    country = `${share(kinds[0][0])} of it is ${kinds[0][2]}${hasWater ? `, with a stretch ${beside}` : ''}`;
   }
   const wished = (hasWater && answers('water', wantsWater)) || (!saidCountry && wood >= 0.19 && answers('woods', true));
   const paths = saidPaths || (run && r.ground && off < 0.72) ? '' : off >= 0.9 ? 'on paths nearly all the way' : off >= 0.72 ? 'mostly on paths' : '';

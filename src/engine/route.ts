@@ -2,7 +2,7 @@
 import { Graph } from './graph';
 import { fastDist } from './geo';
 import { MIN_FACTOR, type Ground } from './profile';
-import type { ScenicLengths, WaterBeside } from './scenic';
+import type { LandCrossed, ScenicLengths, WaterBeside } from './scenic';
 import type { Kind } from './types';
 
 class MinHeap {
@@ -196,6 +196,8 @@ export interface WalkStats {
   scenic: ScenicLengths;
   /** Named rivers, lakes and beaches walked beside, longest first. */
   waters: WaterBeside[];
+  /** Named downs, commons, heaths, parks and woods crossed, longest first. */
+  lands: LandCrossed[];
   /** Metres on each kind of ground: sealed, firm, soft and rough. */
   ground: Record<Ground, number>;
   /** Metres of steps. */
@@ -259,6 +261,7 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
   const ground: Record<Ground, number> = { hard: 0, firm: 0, soft: 0, rough: 0 };
   const scenic: ScenicLengths = { water: 0, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 };
   const beside = new Map<string, number>();
+  const across = new Map<string, number>();
   const seen = new Set<string>();
   const trail = new Map<number, number>();
   for (const ei of walk.edges) {
@@ -292,13 +295,15 @@ export function walkStats(g: Graph, walk: Walk): WalkStats {
       scenic.grim += sc.grim;
       scenic.loud += sc.loud;
       if (w.beside && !again) beside.set(w.beside, (beside.get(w.beside) ?? 0) + sc.water + sc.coast);
+      if (w.on && !again) across.set(w.on, (across.get(w.on) ?? 0) + Math.min(e.len, sc.wood + sc.open));
     }
   }
   const trails = [...trail.entries()]
     .map(([r, l]) => ({ name: g.routes[r].name, length: l }))
     .sort((a, b) => b.length - a.length);
   const waters = [...beside.entries()].map(([name, l]) => ({ name, length: l })).sort((a, b) => b.length - a.length);
-  return { length, byKind, rightOfWay, unverified, demanding, paid, repeated, trails, scenic, waters, ground, steps, stiles: Math.round(stiles), gates: Math.round(gates), lit, tidal, range };
+  const lands = [...across.entries()].map(([name, l]) => ({ name, length: l })).sort((a, b) => b.length - a.length);
+  return { length, byKind, rightOfWay, unverified, demanding, paid, repeated, trails, scenic, waters, lands, ground, steps, stiles: Math.round(stiles), gates: Math.round(gates), lit, tidal, range };
 }
 
 /** Flat [lat, lon, …] line for a walk. */

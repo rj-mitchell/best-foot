@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { likedBy, pickRefreshment, type RouteResult } from '../src/engine/planner';
-import { mainClimb, rideAdvice, whyWalk } from '../src/engine/why';
+import { acrossLand, mainClimb, rideAdvice, whyWalk } from '../src/engine/why';
 import type { TransitInfo } from '../src/engine/transit';
 import type { Highlight } from '../src/engine/suggest';
 import { readAbout, saysNothing } from '../src/ui/about';
@@ -333,6 +333,26 @@ describe('why this walk', () => {
     const mere = place('Windermere', 'water', 6000, { info: { wikipedia: 'en:Windermere' }, box: [54.27, -2.96, 54.42, -2.9] });
     const shore = walk({ ascent: 100, highlights: [mere] });
     expect(whyWalk(shore, { highlights: [mere] }, [shore])).toMatch(/^A gentle walk to the shore of Windermere\. /);
+  });
+
+  it('names the country a walk crosses', () => {
+    expect(acrossLand('Epsom Downs')).toBe('over Epsom Downs');
+    expect(acrossLand('Epsom Common')).toBe('across Epsom Common');
+    expect(acrossLand('Horton Country Park')).toBe('through Horton Country Park');
+    expect(acrossLand('The New Forest')).toBe('through the New Forest');
+    const downs = walk({ ascent: 100, lands: [{ name: 'Epsom Downs', length: 4500 }], scenic: { water: 0, coast: 0, wood: 0, open: 5000, grim: 0, loud: 0 } });
+    expect(whyWalk(downs, { highlights: [] }, [downs])).toBe("A gentle walk over Epsom Downs. It's mostly on paths.");
+    const two = walk({ ascent: 20, lands: [{ name: 'Epsom Common', length: 3500 }, { name: 'Ashtead Common', length: 2600 }, { name: 'Round Wood', length: 500 }] });
+    expect(whyWalk(two, { highlights: [] }, [two])).toMatch(/^A flat walk across Epsom Common and Ashtead Common\. /);
+    const mixed = walk({ ascent: 20, lands: [{ name: 'Epsom Common', length: 3500 }, { name: 'Horton Country Park', length: 2600 }] });
+    expect(whyWalk(mixed, { highlights: [] }, [mixed])).toMatch(/^A flat walk across Epsom Common and through Horton Country Park\. /);
+    // Where the walk is for somewhere else, the country is still said, after it.
+    const top = place('Great Top', 'peak', 5000, { dominance: 4000, info: { wikipedia: 'en:Great Top' } });
+    const both = walk({ highlights: [top], lands: [{ name: 'Ilkley Moor', length: 4500 }] });
+    expect(whyWalk(both, { highlights: [top] }, [both])).toBe("A hilly walk over the top of Great Top. About half of it is over Ilkley Moor, and it's mostly on paths.");
+    // A corner of a park crossed on the way is not what the walk is.
+    const corner = walk({ ascent: 100, lands: [{ name: 'Nonsuch Park', length: 900 }] });
+    expect(whyWalk(corner, { highlights: [] }, [corner])).not.toMatch(/Nonsuch/);
   });
 
   it('says where the climbing comes', () => {

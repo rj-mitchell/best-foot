@@ -18,6 +18,8 @@ export interface OsmWay {
   risk?: string;
   /** The named water it runs beside, if any: "River Ouse", "Derwent Water". */
   beside?: string;
+  /** The named land it crosses, if any: "Epsom Downs", "Ilkley Moor", "Newton Wood". */
+  on?: string;
   /** Where along it there is a stile to climb: positions in `nodes`. Absent when there is none. */
   stiles?: number[];
   /** …and where there is a kissing gate to squeeze through. */

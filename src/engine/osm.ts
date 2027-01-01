@@ -7,7 +7,7 @@ import { markScenic, scenicClass, scenicName, type ScenicFeature } from './sceni
 import { isRefreshment, type KV, type OsmRoute, type OsmWay, type Poi, type PoiKind, type Progress, type TileData } from './types';
 
 export const TILE_ZOOM = 12;
-export const TILE_VERSION = 8;
+export const TILE_VERSION = 9;
 const TILE_MAX_AGE_MS = 45 * 24 * 3600 * 1000;
 /** Largest block of tiles requested from Overpass in one query (per side). */
 const CHUNK = 3;

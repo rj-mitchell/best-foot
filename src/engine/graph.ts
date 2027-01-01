@@ -17,6 +17,8 @@ export interface GraphWay extends WayClass {
   risk?: string;
   /** The named water it runs beside, if any. */
   beside?: string;
+  /** The named land it crosses, if any. */
+  on?: string;
   /** Indices into `coords` of the stiles and kissing gates on it, if any. */
   stiles?: number[];
   gates?: number[];
@@ -146,8 +148,8 @@ export class Graph {
         const have = ways.get(w.id);
         ways.set(
           w.id,
-          have && (have.scenic !== w.scenic || have.beside !== w.beside || have.risk !== w.risk)
-            ? { ...w, scenic: mergeScenic(have.scenic, w.scenic), risk: mergeScenic(have.risk, w.risk), beside: have.beside ?? w.beside }
+          have && (have.scenic !== w.scenic || have.beside !== w.beside || have.on !== w.on || have.risk !== w.risk)
+            ? { ...w, scenic: mergeScenic(have.scenic, w.scenic), risk: mergeScenic(have.risk, w.risk), beside: have.beside ?? w.beside, on: have.on ?? w.on }
             : w,
         );
       }
@@ -196,7 +198,7 @@ export class Graph {
       const cls = classifyWay(w.tags, onRoute.length > 0, builtUp(w), inScotland({ lat: w.coords[0], lon: w.coords[1] }));
       if (!cls) continue;
       kept.push(w);
-      g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, scenic: w.scenic, risk: w.risk, beside: w.beside, stiles: w.stiles, gates: w.gates, routes: onRoute, edges: [], ...cls });
+      g.ways.push({ id: w.id, tags: w.tags, coords: w.coords, scenic: w.scenic, risk: w.risk, beside: w.beside, on: w.on, stiles: w.stiles, gates: w.gates, routes: onRoute, edges: [], ...cls });
     }
 
     // A node becomes a vertex if it ends a way or is used more than once.

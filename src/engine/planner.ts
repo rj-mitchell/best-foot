@@ -12,7 +12,7 @@ import { Graph } from './graph';
 import { going, setGoing, type Going, type Ground, type Mode, type Surface } from './profile';
 import { TILE_ZOOM, TileStore, type FetchLike } from './osm';
 import { hazardsOf, joinWalks, shortestPath, walkCoords, walkStats, type Hazard, type Walk, type WalkStats } from './route';
-import type { ScenicLengths, WaterBeside } from './scenic';
+import { isNamedLand, type LandCrossed, type ScenicLengths, type WaterBeside } from './scenic';
 import {
   fameOf,
   findHighlights,
@@ -181,6 +181,8 @@ export interface RouteResult {
   scenic?: ScenicLengths;
   /** Named rivers, lakes and beaches the walk runs beside for a fair way, longest first. */
   waters?: WaterBeside[];
+  /** Named downs, commons, heaths, parks and woods it crosses for a fair way, longest first. Absent on walks saved by older versions. */
+  lands?: LandCrossed[];
   highlights: Highlight[];
   start: LatLon;
   end: LatLon;
@@ -392,7 +394,7 @@ function listNames(names: string[]): string {
 function titleFor(
   shape: Shape,
   highlights: Highlight[],
-  stats: { length: number; trails: { name: string; length: number }[]; waters?: WaterBeside[] },
+  stats: { length: number; trails: { name: string; length: number }[]; waters?: WaterBeside[]; lands?: LandCrossed[] },
   coords: number[],
   startName: string | null,
   endName: string | null,
@@ -406,6 +408,9 @@ function titleFor(
     const fresh = namedFeatures({ highlights, length: stats.length }, new Set([...avoid, ...used]), 1);
     if (fresh.length) feats = [feats[0], fresh[0]];
   }
+  // Country crossed for a good part of the walk is where the walk is: Epsom Downs, Ilkley Moor.
+  const land = stats.lands?.find((l) => l.length >= Math.max(1500, 0.2 * stats.length) && !avoid.has(l.name) && isNamedLand(l.name));
+  if (land && !feats.includes(land.name) && !used.has(land.name)) feats = [land.name, ...feats].slice(0, 2);
   // A river or lake followed for a good part of the walk says more about it than anything it passes.
   const water = stats.waters?.find((w) => w.length >= Math.max(1200, 0.15 * stats.length) && !avoid.has(w.name) && !/basin|sewage|drain\b/i.test(w.name));
   if (water && !feats.includes(water.name) && !used.has(water.name)) feats = [water.name, ...feats].slice(0, 2);
@@ -660,6 +665,7 @@ export class Planner {
       trails: stats.trails.filter((t) => t.length > 0.06 * stats.length).slice(0, 4),
       scenic: stats.scenic,
       waters: stats.waters.filter((w) => w.length >= 400).slice(0, 3),
+      lands: stats.lands.filter((l) => l.length >= 400 && isNamedLand(l.name)).slice(0, 3),
       highlights,
       start: { lat: coords[0], lon: coords[1] },
       end: { lat: coords[n - 2], lon: coords[n - 1] },

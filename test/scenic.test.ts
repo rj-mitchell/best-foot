@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Graph } from '../src/engine/graph';
 import { parseOverpass, type OverpassElement } from '../src/engine/osm';
 import { shortestPath, walkStats } from '../src/engine/route';
-import { COAST, GRIM, LOUD, OPEN, WATER, WOOD, scenicFlags, markScenic, mergeScenic, scenicAlong, scenicClass, scenicName, type ScenicFeature } from '../src/engine/scenic';
+import { COAST, GRIM, LOUD, OPEN, WATER, WOOD, isNamedLand, scenicFlags, markScenic, mergeScenic, scenicAlong, scenicClass, scenicName, type ScenicFeature } from '../src/engine/scenic';
 import { interestOf } from '../src/engine/suggest';
 import type { OsmWay, Poi } from '../src/engine/types';
 import { factsOf, readAbout, servesOf, typeOf } from '../src/ui/about';
@@ -79,6 +79,32 @@ describe('scenery', () => {
     ];
     markScenic([path], feats);
     expect(flagsOf(path)).toEqual([WATER, WATER, WATER, 0, WOOD, 0, WOOD, 0, GRIM, 0, OPEN, OPEN]);
+  });
+
+  it('says which named land a path crosses, and not one whose corner it clips', () => {
+    // Twelve points west to east. A down covers the first eight; a small wood inside it covers three of those.
+    const over = way(1, 54.0, -3.0, 12);
+    const clips = way(2, 54.0, -2.9905, 12);
+    const down: ScenicFeature = { cls: 'open', area: true, name: 'Test Downs', lines: [ring(53.998, -3.001, 54.002, -2.9925)] };
+    const wood: ScenicFeature = { cls: 'wood', area: true, name: 'Little Wood', lines: [ring(53.999, -2.9985, 54.001, -2.996)] };
+    markScenic([over, clips], [down, wood]);
+    expect(over.on).toBe('Test Downs');
+    // The second path starts at the down's far edge and leaves it at once.
+    expect(clips.on).toBeUndefined();
+    // In the wood it is woodland and open down at once; the name is the down's, which more of the path is on.
+    expect(flagsOf(over).slice(0, 8).every((f) => f & OPEN)).toBe(true);
+    expect(flagsOf(over).some((f) => f & WOOD)).toBe(true);
+    // A path wholly in the wood is in the wood.
+    const inWood = way(3, 54.0, -2.998, 3);
+    markScenic([inWood], [wood]);
+    expect(inWood.on).toBe('Little Wood');
+    // Land with no name says nothing.
+    markScenic([inWood], [{ ...wood, name: undefined }]);
+    expect(inWood.on).toBeUndefined();
+    expect(isNamedLand('Epsom Downs')).toBe(true);
+    expect(isNamedLand('Recreation Ground')).toBe(false);
+    expect(isNamedLand('Tattenham Way Recreation Ground')).toBe(false);
+    expect(isNamedLand('St Mary\'s Churchyard')).toBe(false);
   });
 
   it('counts a seafront as coast, and leaves plain paths unmarked', () => {

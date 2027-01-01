@@ -945,3 +945,5 @@ a { color: var(--green-dark); }
 /* Weather warnings, one to a line */
 .wx-warn { list-style: none; padding-left: 12px; }
 .wx-warn li + li { margin-top: 5px; }
+
+.story-more { margin: 2px 0 12px; }

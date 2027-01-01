@@ -159,6 +159,12 @@ export function WalkStory({ route, units, run, skipPhoto, onFocus }: { route: Ro
           </p>
         </article>
       ))}
+      {/* Straight after the stories showing, so that the rest open where the button was, not somewhere above it. */}
+      {!all && told.length > FIRST && (
+        <button class="pill story-more" onClick={() => setAll(true)}>
+          {told.length - FIRST === 1 ? 'One more place' : `${told.length - FIRST} more places`} on this {run ? 'run' : 'walk'}
+        </button>
+      )}
       {!told.length && waiting > 0 && !heard.length && !lore.length && <p class="muted small">Looking up its history…</p>}
       {looseLore.map((l) => (
         <article class="story-card" key={l.note}>
@@ -174,11 +180,6 @@ export function WalkStory({ route, units, run, skipPhoto, onFocus }: { route: Ro
       {loose.map((v) => (
         <Said v={v} naming key={v.quote} />
       ))}
-      {!all && told.length > FIRST && (
-        <button class="pill" onClick={() => setAll(true)}>
-          {told.length - FIRST === 1 ? 'One more' : `${told.length - FIRST} more`} on this {run ? 'run' : 'walk'}
-        </button>
-      )}
       {told.length > 0 && <p class="muted small story-source">From Wikipedia, shortened (CC BY-SA); each link has the rest. Photographs from Wikimedia Commons.</p>}
     </section>
   );

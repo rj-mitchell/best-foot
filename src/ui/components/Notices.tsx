@@ -218,7 +218,7 @@ function Terms() {
       </p>
       <p>
         The app's own code is{' '}
-        <a href="https://github.com/rj-mitchell/trails" target="_blank" rel="noopener">
+        <a href="https://github.com/rj-mitchell/best-foot" target="_blank" rel="noopener">
           open source
         </a>
         , free for anyone to use, copy and change under the MIT licence. The map data and other material it

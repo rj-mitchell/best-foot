@@ -2,15 +2,15 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { RouteResult } from '../../engine/planner';
 import { cumulative, pointAt } from '../follow';
 import { fmtClock, type Units } from '../format';
-import { forecast, gusts, highPoint, outlook, symbolOf, topLine, withGusts, type Hour } from '../weather';
+import { forecast, gusts, highPoint, outlook, symbolOf, topLine, withGusts, type Extras, type Hour } from '../weather';
 
 /** The forecast for the hours the walk would take, and for its highest point if that is well above the start. */
 export function Weather({ route, depart, units }: { route: RouteResult; depart: string; units: Units }) {
   const [low, setLow] = useState<Hour[] | null | undefined>(undefined);
   const [high, setHigh] = useState<Hour[] | null>(null);
   // Gusts come from a second service, and the forecast is shown without waiting for them.
-  const [lowGusts, setLowGusts] = useState<Map<number, number> | null>(null);
-  const [highGusts, setHighGusts] = useState<Map<number, number> | null>(null);
+  const [lowGusts, setLowGusts] = useState<Extras | null>(null);
+  const [highGusts, setHighGusts] = useState<Extras | null>(null);
   const top = useMemo(() => highPoint(route.profile), [route.id]);
   // Asked again when the hour changes, not with every tick of the clock.
   const hour = Math.floor(Date.parse(depart) / 3600000);
@@ -80,6 +80,7 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
               <span aria-hidden="true">{symbolOf(h)}</span>
               <b>{Math.round(h.temp)}°</b>
               <span class={`wx-rain ${h.rain / h.span >= 0.15 ? '' : 'wx-none'}`}>{h.rain / h.span >= 0.15 ? `${(h.rain / h.span).toFixed(h.rain / h.span < 1 ? 1 : 0)} mm` : '–'}</span>
+              {o.chance != null && <span class={`wx-odds ${(h.chance ?? 0) >= 30 ? '' : 'wx-none'}`}>{h.chance === undefined ? '' : `${Math.round(h.chance / 5) * 5}%`}</span>}
             </li>
           ))}
         </ol>
@@ -107,7 +108,7 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
         </a>
         {o.gust != null && (
           <>
-            , gusts from{' '}
+            , gusts and chance of rain from{' '}
             <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">
               Open-Meteo
             </a>

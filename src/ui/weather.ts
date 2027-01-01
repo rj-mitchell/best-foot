@@ -5,8 +5,8 @@
  * It is asked for a place rounded to about a kilometre, which is all the
  * weather needs and all it gets told about where the walk is.
  *
- * MET Norway gives gust speeds for the Nordic countries only, so those come
- * from a second service, Open-Meteo (free to sites that charge nothing), asked
+ * MET Norway gives gust speeds and the chance of rain for the Nordic
+ * countries only, so those come from a second service, Open-Meteo (free to sites that charge nothing), asked
  * in the same way. The forecast stands without them if they cannot be had.
  */
 import type { LatLon } from '../engine/geo';
@@ -33,6 +33,8 @@ export interface Hour {
   gust?: number;
   /** The UV index under a clear sky, where given. */
   uv?: number;
+  /** The chance of rain (or snow) in any hour of the period, as a percentage, where known. */
+  chance?: number;
 }
 
 /** Wind chill (the usual North American and UK formula), for when the forecast gives none. */
@@ -108,22 +110,34 @@ export function forecast(at: LatLon, altitude?: number, fetchFn: typeof fetch = 
 const GUSTS = 'https://api.open-meteo.com/v1/forecast';
 const OWN_GUSTS = '/api/gusts';
 
-/** The strongest gust in each hour, in metres a second, by the time the hour ends (ms): Open-Meteo's reply. */
-export function readGusts(json: any): Map<number, number> {
-  const out = new Map<number, number>();
+/** What the second service adds to an hour: its strongest gust (metres a second) and the chance of rain in it (%). */
+export interface Extra {
+  gust?: number;
+  chance?: number;
+}
+export type Extras = Map<number, Extra>;
+
+/** Open-Meteo's reply, by the time each hour ends (ms): its figures are for the hour just gone. */
+export function readGusts(json: any): Extras {
+  const out: Extras = new Map();
   const times = json?.hourly?.time;
   const gusts = json?.hourly?.wind_gusts_10m;
+  const chances = json?.hourly?.precipitation_probability;
   if (!Array.isArray(times) || !Array.isArray(gusts)) return out;
   times.forEach((t: unknown, i: number) => {
-    if (typeof t === 'number' && typeof gusts[i] === 'number') out.set(t * 1000, gusts[i]);
+    if (typeof t !== 'number') return;
+    const e: Extra = {};
+    if (typeof gusts[i] === 'number') e.gust = gusts[i];
+    if (Array.isArray(chances) && typeof chances[i] === 'number') e.chance = chances[i];
+    if (e.gust !== undefined || e.chance !== undefined) out.set(t * 1000, e);
   });
   return out;
 }
 
-const gustCache = new Map<string, { at: number; gusts: Promise<Map<number, number>> }>();
+const gustCache = new Map<string, { at: number; gusts: Promise<Extras> }>();
 
-/** Gusts near a place, hour by hour. Asked for once an hour per square kilometre. Throws if they cannot be had. */
-export function gusts(at: LatLon, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<Map<number, number>> {
+/** Gusts and the chance of rain near a place, hour by hour. Asked for once an hour per square kilometre. Throws if they cannot be had. */
+export function gusts(at: LatLon, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<Extras> {
   const lat = at.lat.toFixed(2);
   const lon = at.lon.toFixed(2);
   const key = `${lat},${lon}`;
@@ -139,21 +153,27 @@ export function gusts(at: LatLon, fetchFn: typeof fetch = fetch, now = Date.now(
   // Through this site first (functions/api/gusts.ts), so that the service hears from the site and not the
   // walker; straight to it if the site has been told its allowance is spent, or is served without the function.
   const got = read(`${OWN_GUSTS}?lat=${lat}&lon=${lon}`).catch(() =>
-    read(`${GUSTS}?latitude=${lat}&longitude=${lon}&hourly=wind_gusts_10m&wind_speed_unit=ms&timeformat=unixtime&forecast_days=10`),
+    read(`${GUSTS}?latitude=${lat}&longitude=${lon}&hourly=wind_gusts_10m,precipitation_probability&wind_speed_unit=ms&timeformat=unixtime&forecast_days=10`),
   );
   gustCache.set(key, { at: now, gusts: got });
   got.catch(() => gustCache.delete(key));
   return got;
 }
 
-/** The forecast with each period given its strongest gust, where one is known. */
-export function withGusts(hours: Hour[], known: Map<number, number> | null): Hour[] {
+/** The forecast with each period given its strongest gust and its chance of rain, where they are known. */
+export function withGusts(hours: Hour[], known: Extras | null): Hour[] {
   if (!known?.size) return hours;
   return hours.map((h) => {
-    // A gust figure is for the hour just gone, so a period's gusts are those of the hours ending within it.
+    // The figures are for the hour just gone, so a period's are those of the hours ending within it.
     let top = -1;
-    for (let k = 1; k <= h.span; k++) top = Math.max(top, known.get(h.t + k * 3600000) ?? -1);
-    return top < 0 ? h : { ...h, gust: Math.max(top, h.wind, h.gust ?? 0) };
+    let chance = -1;
+    for (let k = 1; k <= h.span; k++) {
+      const e = known.get(h.t + k * 3600000);
+      top = Math.max(top, e?.gust ?? -1);
+      chance = Math.max(chance, e?.chance ?? -1);
+    }
+    if (top < 0 && chance < 0) return h;
+    return { ...h, ...(top < 0 ? {} : { gust: Math.max(top, h.wind, h.gust ?? 0) }), ...(chance < 0 ? {} : { chance }) };
   });
 }
 
@@ -206,6 +226,8 @@ export interface Outlook {
   windiest: number;
   /** The strongest gust, if the forecast has gusts. */
   gust: number | null;
+  /** The chance of rain in the likeliest hour, as a percentage, if that is known. */
+  chance: number | null;
 }
 
 /**
@@ -240,6 +262,13 @@ export function outlook(all: Hour[], depart: number, minutes: number): Outlook |
   else if (total < 8) wet = wetShare > 0.6 ? `${what === 'rain' ? 'Rain' : what === 'snow' ? 'Snow' : 'Sleet'} for most of it${amount}.` : `${what === 'rain' ? 'Rain' : what === 'snow' ? 'Snow' : 'Sleet'} for part of it${amount}.`;
   else if (total / Math.max(1, (finish - depart) / 3600000) < 2) wet = `${what === 'rain' ? 'Rain' : what === 'snow' ? 'Snow' : 'Sleet'} for most of it${amount}.`;
   else wet = `Very wet: heavy ${what}${amount}.`;
+  // How likely, from the second service where it could be had: worth saying unless it is dry and all but sure to stay so.
+  const odds = hours.some((h) => h.chance !== undefined) ? Math.max(...hours.map((h) => h.chance ?? 0)) : null;
+  if (odds != null) {
+    const pc = Math.round(odds / 10) * 10;
+    if (wet === 'Dry.') wet = pc >= 30 ? `Dry on the forecast, but a ${pc}% chance of ${what === 'rain' ? 'a shower' : what}.` : wet;
+    else if (pc >= 10) wet += ` ${pc >= 90 ? 'All but certain' : `A ${pc}% chance`} in the likeliest hour.`;
+  }
 
   // The sky, going by the commonest kind of hour that is not about rain.
   const counts = new Map<string, number>();
@@ -296,7 +325,7 @@ export function outlook(all: Hour[], depart: number, minutes: number): Outlook |
   const usual = hours[Math.floor(hours.length / 2)];
   const symbol = symbolOf(wetHour && wetShare >= 0.3 ? wetHour : (hours.find((h) => (SKY.find(([re]) => re.test(h.sym))?.[1] ?? 'Cloudy') === sky) ?? usual));
 
-  return { hours, line: line(gusting), wet, warn: warnings.length ? warnings.slice(0, 3).join(' ') : null, warnings: warnings.slice(0, 3), symbol, coarse, coldest, windiest, gust: gustsKnown ? gust : null };
+  return { hours, line: line(gusting), wet, warn: warnings.length ? warnings.slice(0, 3).join(' ') : null, warnings: warnings.slice(0, 3), symbol, coarse, coldest, windiest, gust: gustsKnown ? gust : null, chance: odds };
 }
 
 /** The highest point of a walk, if it is far enough above the start for its weather to differ: where, and how high. */

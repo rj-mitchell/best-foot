@@ -947,3 +947,6 @@ a { color: var(--green-dark); }
 .wx-warn li + li { margin-top: 5px; }
 
 .story-more { margin: 2px 0 12px; }
+
+.wx-odds { font-size: 11px; color: #2a6fa8; white-space: nowrap; min-height: 1em; }
+.wx-odds.wx-none { color: var(--muted, #7a857e); }

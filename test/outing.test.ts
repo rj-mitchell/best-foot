@@ -144,15 +144,27 @@ describe('the forecast for a walk', () => {
   it('puts the second service’s gusts on the forecast’s hours', () => {
     const at = (h: number) => (T0 + h * 3600000) / 1000;
     // A gust figure is the strongest of the hour just gone: the one stamped 10:00 belongs to the hour from 9.
-    const known = readGusts({ hourly: { time: [at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8)], wind_gusts_10m: [30, 12, 14, null, 9, 9, 9, 22, 9] } });
+    const known = readGusts({ hourly: { time: [at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8)], wind_gusts_10m: [30, 12, 14, null, 9, 9, 9, 22, 9], precipitation_probability: [90, 10, 35, null, 0, 0, 80, 0, 0] } });
     expect(known.size).toBe(8);
     const got = withGusts(hours([[0, 8, 6, 0, 'cloudy'], [1, 8, 6, 0, 'cloudy'], [2, 8, 6, 0, 'cloudy'], [3, 8, 15, 0, 'cloudy', true]]), known);
     // Hour by hour; none where the service gave none; and a six-hour period takes the strongest within it
     // (never less than the steady wind, since the two come from different models).
     expect(got.map((h) => h.gust)).toEqual([12, 14, undefined, 22]);
+    // The chance of rain goes the same way: the likeliest hour of a long period stands for it.
+    expect(got.map((h) => h.chance)).toEqual([10, 35, undefined, 80]);
     expect(withGusts(hours([[3, 8, 25, 0, 'cloudy', true]]), known)[0].gust).toBe(25);
     const o = outlook(got, T0, 120)!;
     expect(o.line).toBe('Cloudy, 8°, feeling like 5° in the wind. A fresh breeze, 15 mph from the west, gusting 30 mph.');
+    // Dry on the forecast, yet a fair chance of a shower: it says so. A small chance is not worth a word.
+    expect(o.wet).toBe('Dry on the forecast, but a 40% chance of a shower.');
+    expect(o.chance).toBe(35);
+    expect(outlook(got, T0, 50)!.wet).toBe('Dry.');
+    // Rain forecast: how sure.
+    const wetDay = withGusts(hours([[0, 8, 6, 1.2, 'rain'], [1, 8, 6, 1.5, 'rain']]), readGusts({ hourly: { time: [at(1), at(2)], wind_gusts_10m: [8, 8], precipitation_probability: [70, 95] } }));
+    expect(outlook(wetDay, T0, 120)!.wet).toMatch(/^Rain for most of it \(about \d mm\)\. All but certain in the likeliest hour\.$/);
+    expect(outlook(wetDay, T0, 50)!.wet).toMatch(/A 70% chance in the likeliest hour\.$/);
+    // Without the second service nothing is said of chances.
+    expect(outlook(hours([[0, 8, 6, 1.2, 'rain']]), T0, 50)!.chance).toBeNull();
     // A reply that is not a forecast gives nothing, and the hours are left as they were.
     expect(readGusts({ error: true }).size).toBe(0);
     const plain = hours([[0, 8, 6, 0, 'cloudy']]);

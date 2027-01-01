@@ -181,7 +181,7 @@ function Privacy() {
           passes the question on without saying who asked; only if that fails does your browser ask MET Norway itself.
         </li>
         <li>
-          <b>Open-Meteo</b>: the same, for how hard the wind will gust. It is asked through this site too, and by your browser when the
+          <b>Open-Meteo</b>: the same, for how hard the wind will gust and how likely rain is. It is asked through this site too, and by your browser when the
           site's share of its free allowance is spent.
         </li>
         <li>
@@ -302,7 +302,7 @@ function Terms() {
           <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">
             CC BY 4.0
           </a>
-          , put into words by the app. Gust speeds:{' '}
+          , put into words by the app. Gust speeds and the chance of rain:{' '}
           <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">
             Open-Meteo
           </a>

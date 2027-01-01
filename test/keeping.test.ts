@@ -151,8 +151,8 @@ describe('the app and the forecast', () => {
 });
 
 describe('gusts, from a second service', () => {
-  const OM = 'https://api.open-meteo.com/v1/forecast?latitude=54.07&longitude=-2.15&hourly=wind_gusts_10m&wind_speed_unit=ms&timeformat=unixtime&forecast_days=10';
-  const good = JSON.stringify({ hourly: { time: [1800000000, 1800003600], wind_gusts_10m: [12.5, 14] } });
+  const OM = 'https://api.open-meteo.com/v1/forecast?latitude=54.07&longitude=-2.15&hourly=wind_gusts_10m,precipitation_probability&wind_speed_unit=ms&timeformat=unixtime&forecast_days=10';
+  const good = JSON.stringify({ hourly: { time: [1800000000, 1800003600], wind_gusts_10m: [12.5, 14], precipitation_probability: [20, 65] } });
 
   it('asks only about places in Britain and Ireland, to the kilometre', () => {
     expect(gustsFor(new URLSearchParams('lat=54.07123&lon=-2.15456'))).toBe(OM);
@@ -188,7 +188,7 @@ describe('gusts, from a second service', () => {
       return u.startsWith('/api/') ? new Response('{"error":"no forecast"}', { status: 502 }) : new Response(good);
     }) as unknown as typeof fetch;
     const g = await gusts({ lat: 54.07123, lon: -2.15456 }, net, 5);
-    expect([...g]).toEqual([[1800000000000, 12.5], [1800003600000, 14]]);
+    expect([...g]).toEqual([[1800000000000, { gust: 12.5, chance: 20 }], [1800003600000, { gust: 14, chance: 65 }]]);
     expect(asked).toEqual(['/api/gusts?lat=54.07&lon=-2.15', OM]);
     // Within the hour the same square is not asked about again.
     await gusts({ lat: 54.0744, lon: -2.1512 }, net, 50 * 60000);

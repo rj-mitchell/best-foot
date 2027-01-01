@@ -88,6 +88,13 @@ up at, still carry its working name, Trails.)
   issued. So is an Environment Agency flood alert or warning in force round
   the walk (England only), with the opening of the Agency's message. Each
   links to the latest from its source.
+- **Tides.** A walk by the sea shows high and low water from before you set
+  out to after you are back, with how high each is and whether it is a big
+  (spring) tide. It is worked out on the phone, so it needs no connection,
+  for the nearest of 73 tide gauges round Britain and Ireland, and says which
+  and how far off. Where the walk crosses ground the sea covers, it says when
+  you would reach it and how that stands with high water, and never that a
+  crossing is safe.
 - **The story of a walk.** Under "Why this walk?", what is known of the ground
   it covers: the fell it climbs, the common it crosses, the river or the old
   road it follows, each with what it is, the part of its past most worth
@@ -605,6 +612,7 @@ used for, so they are worth reading before publishing it widely.
 | Weather | [MET Norway](https://api.met.no) Locationforecast | CC BY 4.0. Asked for through the site's own function (or by the browser if that fails), with coordinates rounded to about a kilometre. |
 | Weather warnings | Met Office, through [MeteoAlarm](https://www.meteoalarm.org)'s feed for the United Kingdom | Terms equivalent to CC BY 4.0, with conditions: shown unaltered, with the time of issue, the source named, a link, a stated disclaimer, and never more than ten minutes behind. Fetched by the site's function only. |
 | Flood warnings | [Environment Agency](https://environment.data.gov.uk/flood-monitoring/doc/reference) real-time flood-monitoring API | Open Government Licence v3.0, no key. England only. |
+| Tide times | Tidal constants from [TICON-4](https://doi.org/10.17882/109129) (Hart-Davis, Dettmering and Seitz, 2025), through the [Neaps tide database](https://github.com/openwatersio/tide-database); sums by Neaps' [tide predictor](https://github.com/openwatersio/neaps) | Constants CC BY 4.0; predictor MIT. Kept in the repository (`src/ui/tides.json`, built by `scripts/build-tides.mjs`); nothing is asked of anyone when a walk is opened. |
 | Gust speeds and the chance of rain | [Open-Meteo](https://open-meteo.com/) forecast | CC BY 4.0; free for non-commercial use, under 10,000 requests a day. Asked for the same way. |
 | Open access land (England) | [Natural England](https://naturalengland-defra.opendata.arcgis.com) CRoW Act 2000 access layer | © Natural England. Contains Ordnance Survey data © Crown copyright. Open Government Licence. |
 | Topographic base map | [OpenTopoMap](https://opentopomap.org) | CC-BY-SA. |
@@ -682,8 +690,17 @@ JS, Preact) carry their own open licences.
   it at all.
 - **Tides and ranges are only as complete as the map too.** A path over sands
   that nobody has mapped as tidal, or below the high-water mark with no flats
-  drawn, gets no warning; nor does the app know the day's tide or firing
-  times, only where to look them up. Cliff edges, rivers in spate, snow and
+  drawn, gets no warning; nor does the app know the day's firing times, only
+  where to look them up.
+- **Tide times are the gauge's, not the beach's.** They are worked out from
+  each gauge's tidal constants, and agree with official tables at the gauge
+  to a few minutes (checked against the Marine Institute's for Dublin). But
+  the nearest gauge may be up to 50 km off, where the tide can turn an hour
+  earlier or later, and further still up an estuary; weather moves it too.
+  Coast with no gauge within 50 km (much of west Wales and the west
+  Highlands) gets none. The constants kept are those under CC BY 4.0; a
+  further 21 gauges are licensed for non-commercial use only and are left
+  out. Cliff edges, rivers in spate, snow and
   ice are not known about.
 - **Official warnings are not complete.** Weather warnings are the Met
   Office's, so they cover Northern Ireland but not the Republic (Met Éireann's

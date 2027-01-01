@@ -29,6 +29,7 @@ import { ElevationChart } from './ElevationChart';
 import { GradeBadge, KindBar, SHAPE_LABEL, offRoadPct } from './RouteCard';
 import { TransitBox } from './TransitBox';
 import { DoneBefore } from './Walked';
+import { Tides } from './Tides';
 import { Weather } from './Weather';
 import { RideIcon } from './RideIcon';
 
@@ -650,6 +651,8 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
       <LeadPhoto route={route} onPhoto={setLeadSrc} />
 
       <Weather route={shown} depart={depart} units={units} />
+
+      <Tides route={shown} depart={depart} />
 
       {oneWay && (
         <section>

@@ -755,6 +755,14 @@ a { color: var(--green-dark); }
 .wx-none { color: var(--muted, #7a857e); }
 .wx-top { margin: 4px 0; }
 
+/* Tides */
+.tide-turns { list-style: none; display: flex; gap: 4px; margin: 6px 0 8px; padding: 0; }
+.tide-turns li { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; padding: 6px 0; background: var(--bg-soft, rgba(0, 0, 0, 0.04)); border-radius: 8px; }
+.tide-turns li.tide-during { outline: 1.5px solid var(--line); }
+.tide-turns b { font-size: 15px; }
+.tide-crossing { margin: 6px 0; }
+.tide-note { margin-top: 6px; }
+
 /* Photographs of places */
 .photo { margin: 6px 0 8px; }
 .photo img { display: block; width: 100%; height: auto; max-height: 240px; object-fit: cover; border-radius: 10px; background: var(--line); }

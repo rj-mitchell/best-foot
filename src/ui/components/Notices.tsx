@@ -337,6 +337,22 @@ function Terms() {
           . England only.
         </li>
         <li>
+          Tide times: worked out on your phone from the tidal constants of{' '}
+          <a href="https://doi.org/10.17882/109129" target="_blank" rel="noopener">
+            TICON-4
+          </a>{' '}
+          (Hart-Davis, Dettmering and Seitz, 2025), under{' '}
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">
+            CC BY 4.0
+          </a>
+          , as gathered and checked by the{' '}
+          <a href="https://github.com/openwatersio/tide-database" target="_blank" rel="noopener">
+            Neaps tide database
+          </a>{' '}
+          (rounded, and only the gauges of Britain and Ireland kept), with Neaps' tide predictor. A guide, not a tide table: not for
+          navigation, nor for judging a crossing.
+        </li>
+        <li>
           About the places, and the story of a walk: text from{' '}
           <a href="https://en.wikipedia.org" target="_blank" rel="noopener">
             Wikipedia

@@ -92,7 +92,7 @@ everything runs in the browser, on open data.
   pulled down by night on Berkhamsted Common, the Act that wrote the public's
   right to Epsom Downs into law, the crofters who raided a deer forest on
   Lewis, the gates a court ordered unlocked in the Trossachs, the villages
-  emptied for the army and never handed back. Some 160 places, each with a
+  emptied for the army and never handed back. Some 200 places, each with a
   source that is free to read.
 - **On screen.** Where a walk passes somewhere a film or series was made, it
   says which and what the place played: the cove in the wizard film, the
@@ -113,7 +113,7 @@ everything runs in the browser, on open data.
 - **In their words.** Where a writer described the place a walk goes, the
   passage is quoted beside it: Pepys on Epsom Downs, Dorothy Wordsworth's
   daffodils by Ullswater, Ruskin at Friar's Crag, Borrow on Snowdon, Stevenson
-  on Arthur's Seat, Hardy's Egdon Heath. Some 290 passages by 58 writers, from
+  on Arthur's Seat, Hardy's Egdon Heath. Some 350 passages by 75 writers, from
   Langland's Malvern Hills to Edward Thomas's Adlestrop, all out of copyright, each with its
   author, work and year and a link to the whole text. They come with the app
   and need no connection.

@@ -47,8 +47,11 @@ everything runs in the browser, on open data.
   is on paths, what is worth seeing on the way, where the break comes, and how
   it stands among the other walks offered (the gentlest, the most time by
   water).
-- **Why this way round, and which end to ride at.** A circular walk says why
-  it is suggested the way round it is. A one-way walk says whether to ride
+- **Why this way round, and which end to ride at.** A circular walk always
+  says why it is suggested the way round it is: the steep ground climbed and
+  not descended, the best kept for the second half, the road done early, or,
+  where none of those tells the two ways apart, the climbing got over sooner while
+  you are fresh. A one-way walk says whether to ride
   first or walk first: a bus that runs hourly or less, or whose last departure
   is close to when the walk would end, is better taken out at the start, so
   that the walk ends where it began with nothing to miss.

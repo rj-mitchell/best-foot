@@ -3,7 +3,7 @@
  * climb and time, and looks up public transport for one-way routes.
  */
 import { bboxAround, bboxOfPoints, bearing, fastDist, inBritishIsles, projectOnSegment, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
-import { directionLean, turnRound, type Reason } from './direction';
+import { directionLean, finerLean, finerReason, FINER_WEIGHT, turnRound, type Finer, type Reason } from './direction';
 import { waypointsAlong } from './trace';
 import { describeWalk, type Mark, type Turn } from './turns';
 import { Elevation, highGround, profileOf, valleyFloor, walkingMinutes } from './elevation';
@@ -737,29 +737,39 @@ export class Planner {
       const terms: Record<Reason, number> = { ...directionLean(gr, c), stop: (wish === 'none' ? 0.15 : 0.5) * (worth(here) - worth(there)) };
       let lean = 0;
       for (const k in terms) lean += terms[k as Reason];
-      if (Math.abs(lean) < 0.02) return;
+      // Where those leave nothing in it, finer things decide: there is always something to choose by.
+      const finer = finerLean(gr, c);
+      const all: Record<string, number> = { ...terms };
+      if (Math.abs(lean) < 0.02) {
+        for (const k in finer) {
+          all[k] = FINER_WEIGHT[k as Finer] * finer[k as Finer];
+          lean += all[k];
+        }
+      }
       const turn = lean < 0;
       if (turn) turnRound(c);
       // The reason given is whichever counted most for the way chosen.
-      let why: Reason | null = null;
-      for (const k in terms) {
-        const v = turn ? -terms[k as Reason] : terms[k as Reason];
-        if (v > 0.01 && (!why || v > (turn ? -terms[why] : terms[why]))) why = k as Reason;
+      let why: Reason | Finer | null = null;
+      for (const k in all) {
+        const v = turn ? -all[k] : all[k];
+        if (v > 0 && (!why || v > (turn ? -all[why] : all[why]))) why = k as Reason | Finer;
       }
       const stop = turn ? there : here;
       const goal = goalOf(c.highlights, L, false);
       c.way =
-        why === 'steep'
-          ? 'the steepest ground is climbed, not descended'
-          : why === 'rough'
-            ? 'the rough, scrambly ground is tackled going up'
-            : why === 'goal' && goal?.name
-              ? `${goal.name} comes in the second half`
-              : why === 'roads'
-                ? `the road ${going.mode === 'run' ? 'running' : 'walking'} is done early`
-                : why === 'stop' && stop?.name
-                  ? `${stop.name} comes at a good point for a break`
-                  : undefined;
+        why === null
+          ? undefined
+          : why === 'steep'
+            ? 'the steepest ground is climbed, not descended'
+            : why === 'rough'
+              ? 'the rough, scrambly ground is tackled going up'
+              : why === 'goal'
+                ? `${goal?.name ?? 'the best of it'} comes in the second half`
+                : why === 'roads'
+                  ? `the road ${going.mode === 'run' ? 'running' : 'walking'} is done early`
+                  : why === 'stop'
+                    ? `${stop?.name ?? 'the place to stop'} comes at a good point for a break`
+                    : finerReason(why, finer[why], c.stats.waters[0]?.name);
     };
 
     // Buses and trains are asked about straight away: that needs no map data.

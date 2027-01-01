@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { directionLean, turnRound } from '../src/engine/direction';
+import { directionLean, finerLean, finerReason, turnRound } from '../src/engine/direction';
 import { Elevation, highGround, profileOf, valleyFloor, type Profile } from '../src/engine/elevation';
 import { fastDist } from '../src/engine/geo';
 import { Graph } from '../src/engine/graph';
@@ -324,6 +324,46 @@ describe('which way round', () => {
     expect(c.coords).toEqual(again.coords);
     expect(c.highlights.map((h) => Math.round(h.at))).toEqual(again.highlights.map((h) => Math.round(h.at)));
     expect(c.highlights.find((h) => h.id === 'pike')!.at).toBeGreaterThan(0.5 * c.stats.length);
+  });
+
+  it('always has something to choose by, where the weightier reasons leave nothing in it', () => {
+    // A gentle rise over the first two kilometres and a long easy way back down: nothing steep, nothing rough, no road.
+    const { g, c } = round([path, path, path, path]);
+    c.profile = heights(c, [[0, 100], [2000, 220], [6000, 100]]);
+    const main = directionLean(g, c);
+    expect(Math.abs(main.steep) + Math.abs(main.rough) + Math.abs(main.goal) + Math.abs(main.roads)).toBe(0);
+    const finer = finerLean(g, c);
+    expect(finer.climb).toBeGreaterThan(0.35);
+    expect(finerReason('climb', finer.climb)).toBe("the climbing is over sooner, while you're fresh, and the easier going is left to finish on");
+    turnRound(c);
+    expect(finerLean(g, c).climb).toBeCloseTo(-finer.climb, 5);
+    // Less in it, and it is said more softly.
+    c.profile = heights(c, [[0, 100], [2800, 220], [6000, 100]]);
+    expect(finerLean(g, c).climb).toBeCloseTo(-finerLean(g, (turnRound(c), c)).climb, 5);
+    turnRound(c);
+    const slight = finerLean(g, c).climb;
+    expect(slight).toBeGreaterThan(0);
+    expect(slight).toBeLessThan(0.35);
+    expect(finerReason('climb', slight)).toBe("a little more of the climbing comes early, while you're fresh");
+    // Level ground says nothing either way.
+    c.profile = heights(c, [[0, 100], [6000, 100]]);
+    expect(finerLean(g, c).climb).toBe(0);
+  });
+
+  it('keeps the sights for later when nothing else decides', () => {
+    const [lat, lon] = at(500, 1500);
+    const mill: Poi = { id: 'mill', kind: 'historic', sub: 'watermill', lat, lon, name: 'Old Mill', info: { wikipedia: 'en:Old Mill' } };
+    const { g, c } = round([path, path, path, path], [mill]);
+    // The mill is on the third side, two-thirds of the way round.
+    expect(c.highlights.find((h) => h.id === 'mill')!.at).toBeGreaterThan(0.5 * c.stats.length);
+    const finer = finerLean(g, c);
+    expect(finer.sights).toBeGreaterThan(0);
+    turnRound(c);
+    expect(finerLean(g, c).sights).toBeCloseTo(-finer.sights, 5);
+    expect(finerReason('sights', 0.8)).toBe('the best of what there is to see is kept for the second half');
+    expect(finerReason('water', 0.8, 'River Esk')).toBe('the stretch beside the River Esk is kept for later');
+    expect(finerReason('water', 0.2)).toBe('a little more of the time beside the water comes later on');
+    expect(finerReason('noise', 0.8)).toBe('the noisier, less pleasant stretch is got out of the way early');
   });
 
   it('can be reversed by hand, and the place for a break moves with it', () => {

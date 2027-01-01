@@ -504,10 +504,10 @@ export function RouteDetail({ route, colour, units, paceKmh, depart: usual, back
           <h3>Why this way round?</h3>
           <p>
             {turned
-              ? `You have reversed it. ${route.direction ? `It was suggested the other way so that ${route.direction}.` : 'There was little to choose between the two ways.'}`
+              ? `You have reversed it. ${route.direction ? `It was suggested the other way so that ${route.direction}.` : 'It is the same ground either way, with nothing to tell the two apart.'}`
               : route.direction
                 ? `So that ${route.direction}.`
-                : 'There is little to choose between the two ways round: Reverse turns it about.'}
+                : 'It is the same ground either way, with nothing to tell the two apart: Reverse turns it about.'}
           </p>
         </div>
       )}

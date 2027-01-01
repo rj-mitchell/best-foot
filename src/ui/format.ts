@@ -24,6 +24,11 @@ export function fmtClimb(m: number, units: Units): string {
   return units === 'mi' ? `${Math.round((m * 3.28084) / 10) * 10} ft` : `${Math.round(m / 5) * 5} m`;
 }
 
+/** How high a summit stands: to the metre or the foot, since that is how those who climb them know them. */
+export function fmtHeight(m: number, units: Units): string {
+  return units === 'mi' ? `${Math.round(m * 3.28084).toLocaleString('en-GB')} ft` : `${Math.round(m)} m`;
+}
+
 /** How long, to the nearest five minutes; or to the minute with `exact`, as a runner wants it. */
 export function fmtDuration(minutes: number, exact = false): string {
   const total = exact ? Math.max(1, Math.round(minutes)) : Math.max(5, Math.round(minutes / 5) * 5);

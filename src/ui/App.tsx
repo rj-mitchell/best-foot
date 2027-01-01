@@ -11,7 +11,7 @@ import { PlanPanel } from './components/PlanPanel';
 import { RouteDetail } from './components/RouteDetail';
 import { DoneList, FinishSheet } from './components/Walked';
 import { addDone, doneBefore, finish, loadDone, removeDone, storeTrack, updateDone, type DoneWalk, type Track } from './done';
-import { fmtDist } from './format';
+import { fmtDist, fmtHeight } from './format';
 import { accessLand } from './access';
 import { download, trackGpx } from './gpx';
 import { readGpx, readShareLink, shareLink, type SharedWalk } from './share';
@@ -19,6 +19,9 @@ import { describePoint } from './geocode';
 import { MapView, ROUTE_COLOURS, type BaseMap } from './map';
 import { canKeepMaps, keepMap, mapKept, pruneMaps, type KeptMap } from './offline';
 import { keepAbout } from './about';
+import { HILLS, labelOf } from '../engine/hills';
+import { SummitLists } from './components/Summits';
+import { doneIds, followed, isDone, loadSummits, saveSummits, summitsOf, withWalk, type Summits } from './summits';
 import { newerVersion, takeNewVersion } from './fresh';
 import { keepStories } from './story';
 import { addSaved, forgetLast, keyOf, loadLast, loadSaved, rememberLast, removeSaved, type SavedWalk } from './saved';
@@ -66,6 +69,13 @@ export function App() {
   /** Walks that have been walked, and one just stopped that is waiting to be kept or not. */
   const [done, setDone] = useState<DoneWalk[]>(loadDone);
   const [finished, setFinished] = useState<{ route: RouteResult; track: Track } | null>(null);
+  const [summits, setSummitsState] = useState<Summits>(loadSummits);
+  const setSummits = (next: Summits) => {
+    setSummitsState(next);
+    if (!saveSummits(next)) flash('This device has no room to keep that.');
+  };
+  /** The listed summits the walk just stopped went over. */
+  const finishedTops = useMemo(() => (finished ? summitsOf(finished.route, finished.track) : []), [finished]);
   /** A walk being brought in from a link or a file. */
   const [bringing, setBringing] = useState('');
   /** A saved walk opened from the list (it belongs to neither the search results nor the planner). */
@@ -132,6 +142,13 @@ export function App() {
           });
         }
       },
+      onHillTap: (id) => {
+        const h = HILLS.find((x) => x.id === id);
+        if (!h) return;
+        const list = labelOf(h.lists);
+        const done = isDone(loadSummits(), h.id);
+        flash(`${h.name}, ${fmtHeight(h.m, live.current.settings.units)}${list ? `: a ${list.name}` : ''}${done ? ', done' : ''}`);
+      },
       onRouteTap: (id) => {
         if (live.current.tab === 'find' && !live.current.following && !live.current.detail) {
           setSelected(id);
@@ -147,6 +164,7 @@ export function App() {
     mv.setTrailsVisible(s.showTrails);
     mv.setWaymarkedVisible(s.showWaymarked);
     mv.setAccessVisible(s.showAccess);
+    mv.setHills(s.showHills, loadSummits());
     mapRef.current = mv;
     mv.padding = panelPadding('half', false);
     // With no starting point yet, frame Great Britain in the part of the map the panel leaves visible.
@@ -221,6 +239,9 @@ export function App() {
       loadAccess(v.bbox, v.zoom);
     }
   }, [settings.showAccess]);
+  useEffect(() => {
+    mapRef.current?.setHills(settings.showHills, summits);
+  }, [settings.showHills, summits]);
 
   // Each walk keeps the colour it was first shown in, even when more walks arrive and the list reorders.
   for (const r of find.routes) if (!colours.current.has(r.id)) colours.current.set(r.id, colours.current.size);
@@ -319,8 +340,10 @@ export function App() {
           surface: settings.surface,
           lit: settings.lit,
           hills: settings.hills,
-          likes: settings.likes,
+          likes: HILLS.length ? settings.likes : settings.likes.filter((l) => l !== 'newTop'),
           dog: settings.dog,
+          done: settings.likes.includes('newTop') ? doneIds(summits) : undefined,
+          lists: followed(summits),
         },
         (message) => {
           if (seq === searchSeq.current) setFind((f) => ({ ...f, message }));
@@ -437,6 +460,8 @@ export function App() {
     if (finished && keep) {
       const next = addDone(done, finish(finished.route, finished.track, keep.rating, keep.note));
       if (next) setDone(next);
+      const ticked = withWalk(summits, finishedTops);
+      if (ticked.fresh.length) setSummits(ticked.next);
       flash(next ? `Kept in the ${finished.route.mode === 'run' ? 'runs' : 'walks'} you have done.` : 'This device has no room to keep it.');
     }
     storeTrack(null);
@@ -590,6 +615,12 @@ export function App() {
             <input type="checkbox" checked={settings.showAccess} onChange={(e) => update({ showAccess: (e.target as HTMLInputElement).checked })} /> Open
             access land (England)
           </label>
+          {HILLS.length > 0 && (
+            <label class="radio">
+              <input type="checkbox" checked={settings.showHills} onChange={(e) => update({ showHills: (e.target as HTMLInputElement).checked })} /> Summits on
+              the hill lists
+            </label>
+          )}
           <ul class="legend legend-map">
             <li><span class="lk lk-footpath" /> Public footpath</li>
             <li><span class="lk lk-bridleway" /> Bridleway or byway</li>
@@ -597,6 +628,11 @@ export function App() {
             <li><span class="lk lk-track" /> Track</li>
             <li><span class="lk lk-named" /> Waymarked trail</li>
             {settings.showAccess && <li><span class="lk lk-access" /> Open access land: go anywhere on it on foot</li>}
+            {settings.showHills && HILLS.length > 0 && (
+              <li>
+                <span class="lk lk-hill" /> A listed summit (tap it for its name); <span class="lk lk-hill is-done" /> one you have done
+              </li>
+            )}
           </ul>
           <button class="btn btn-quiet" onClick={() => setLayersOpen(false)}>
             Done
@@ -683,6 +719,8 @@ export function App() {
                 route={finished.route}
                 track={finished.track}
                 units={units}
+                tops={finishedTops}
+                summits={summits}
                 onKeep={(rating, note) => closeFinished({ rating, note })}
                 onDiscard={() => closeFinished(null)}
                 onResume={() => {
@@ -748,6 +786,22 @@ export function App() {
                     />
                   )
                 }
+                summits={
+                  find.status === 'idle' && HILLS.length > 0 && (
+                    <SummitLists
+                      summits={summits}
+                      units={units}
+                      near={settings.start}
+                      onChange={setSummits}
+                      onShow={(h) => {
+                        setSheet('peek');
+                        mapRef.current?.flyTo(h, 13.5);
+                        mapRef.current?.setFocus(h, h.name);
+                      }}
+                    />
+                  )
+                }
+                canBag={HILLS.length > 0}
                 onSearch={search}
                 onEdit={() => {
                   searchSeq.current++;

@@ -7,7 +7,7 @@ import type { TransitInfo } from '../../engine/transit';
 import type { PrintJob } from './PrintView';
 import { isRefreshment, type Poi } from '../../engine/types';
 import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, saysNothing, servesOf, typeOf, type Article, type Photo } from '../about';
-import { listOf, topOf } from '../../engine/hills';
+import { hillFor, labelOf, listOf, topOf } from '../../engine/hills';
 import { Pictures } from './Pictures';
 import { PlacePhoto } from './PlacePhoto';
 import { WalkStory } from './WalkStory';
@@ -195,7 +195,8 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   if (place.outdoor) facts.push('outdoor seating');
   const type = stop ? null : typeOf(place);
   // What a hill is known for among those who climb them comes first.
-  const known = stop ? null : (topOf(place) ?? (listOf(place) ? `a ${listOf(place)}` : null));
+  const onList = stop ? null : labelOf(hillFor(place)?.lists ?? 0);
+  const known = stop ? null : (topOf(place) ?? (onList ? `a ${onList.name}: ${onList.gloss}` : listOf(place) ? `a ${listOf(place)}` : null));
   const about = stop ? [] : [...(known ? [known] : []), ...factsOf(place, units)];
   const serves = stop ? servesOf(place) : [];
   const phone = place.info?.phone;

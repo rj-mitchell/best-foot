@@ -521,6 +521,18 @@ as turning points. It is worth about as much as the best single sight, so it
 tips the choice between walks that are otherwise alike; it does not send a
 walk down a main road to reach a famous common.
 
+**Hill lists** (Munros, Corbetts, Wainwrights; Grahams, Donalds, Hewitts and
+Nuttalls; Marilyns) come from The Database of British and Irish Hills, which
+is free to reuse under CC BY 4.0. Its download is not fetched by the build:
+get the CSV from hills-database.co.uk and run
+`npx tsx scripts/build-hills.ts <file>` to write `src/engine/hills.json`.
+With that file filled in, a summit is called by the best-known list it is on
+(with a line saying what that list is), a listed summit counts for more as
+somewhere to go, the map marks them, a count of the summits you have done is
+kept on the device, and a search can ask for one you have not done. With the
+file empty none of this shows, and Munros and Corbetts are still known by
+name and height from the short list in `src/engine/hills.ts`.
+
 **A stop on the way** makes suitable pubs or cafés into turning points, so
 loops go out to one and come back another way, and one-way walks go via one
 before heading for the bus. A place counts only if it comes after the first

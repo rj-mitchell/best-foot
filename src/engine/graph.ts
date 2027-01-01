@@ -2,6 +2,7 @@
  * The walking network: OSM ways joined at shared nodes, with runs of
  * plain shape points collapsed so that vertices are only junctions and ends.
  */
+import { HILLS, hillFor, hillsIn } from './hills';
 import { fastDist, projectOnSegment, type LatLon, inScotland } from './geo';
 import { MIN_FACTOR, PAID, barrierCost, classifyWay, type WayClass } from './profile';
 import { mergeScenic, riskAlong, scenicAlong, scenicFlags, taste, TIDAL, type ScenicLengths } from './scenic';
@@ -78,6 +79,33 @@ export interface Snap {
 
 /** How far scenery sways the choice of route on each kind of ground. */
 const SCENIC_PULL: Record<GraphWay['kind'], number> = { path: 1, track: 1, lane: 0.6, road: 0.3 };
+
+/**
+ * The map's places with the listed summits made sure of: a summit the map has without a name or a
+ * height is given the list's, and one the map has not got at all is added (its id says so).
+ */
+function withListed(pois: Poi[]): Poi[] {
+  if (!HILLS.length || !pois.length) return pois;
+  let south = 90, north = -90, west = 180, east = -180;
+  for (const p of pois) {
+    if (p.lat < south) south = p.lat;
+    if (p.lat > north) north = p.lat;
+    if (p.lon < west) west = p.lon;
+    if (p.lon > east) east = p.lon;
+  }
+  const here = hillsIn([south, west, north, east]);
+  if (!here.length) return pois;
+  const got = new Set<number>();
+  const out = pois.map((p) => {
+    if (p.kind !== 'peak') return p;
+    const hill = hillFor(p);
+    if (!hill) return p;
+    got.add(hill.id);
+    return p.name && p.ele ? p : { ...p, name: p.name ?? hill.name, ele: p.ele ?? hill.m };
+  });
+  for (const h of here) if (!got.has(h.id)) out.push({ id: `hill:${h.id}`, kind: 'peak', name: h.name, lat: h.lat, lon: h.lon, ele: h.m });
+  return out;
+}
 
 /** Peaks of known height, each with how far it is to the nearest higher one (see Poi.dominance). */
 function withDominance(pois: Poi[]): Poi[] {
@@ -166,7 +194,7 @@ export class Graph {
   static build(osmWays: OsmWay[], routes: OsmRoute[], pois: Poi[] = []): Graph {
     const g = new Graph();
     g.routes = routes;
-    g.pois = withDominance(pois);
+    g.pois = withDominance(withListed(pois));
 
     const wayRoutes = new Map<number, number[]>();
     routes.forEach((r, ri) => {

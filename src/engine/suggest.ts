@@ -19,6 +19,7 @@ import {
   type WalkStats,
 } from './route';
 import { going } from './profile';
+import { hillFor, labelOf } from './hills';
 import { taste } from './scenic';
 import { storiedAlong, storiedNear } from './storied';
 import { isRefreshment, type Poi } from './types';
@@ -231,8 +232,11 @@ export function fameOf(p: Poi): number {
   if (p.kind === 'peak') {
     // Every hillock is the highest thing near it: without an article, only a mountain that stands well clear counts.
     const dom = p.dominance ?? 0;
-    const top = article || ((p.ele ?? 0) >= 600 && dom >= 2000) ? Math.min(1, dom / 5000) : 0;
-    return w + 0.3 * top;
+    // A summit on a list is somewhere people set out for because it is on it: the more so, the better known the list.
+    const tier = labelOf(hillFor(p)?.lists ?? 0)?.tier;
+    const listed = tier === 1 ? 0.2 : tier === 2 ? 0.12 : tier === 3 ? 0.06 : 0;
+    const top = article || listed || ((p.ele ?? 0) >= 600 && dom >= 2000) ? Math.min(1, dom / 5000) : 0;
+    return w + 0.3 * top + listed;
   }
   // Anyone can mark a viewpoint on the map.
   if (p.kind === 'viewpoint' && !article) return Math.min(w, 0.7);

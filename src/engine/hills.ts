@@ -5,6 +5,7 @@
  * of each country, each English county and each Irish one. Names and heights only, as the lists
  * on Wikipedia give them.
  */
+import rows from './hills.json';
 
 /** Each Munro by the names it goes by, squashed to letters, with its height in metres. */
 const MUNROS =
@@ -125,7 +126,8 @@ function read(packed: string): Map<string, number[]> {
   return out;
 }
 
-interface Hill {
+interface Spot {
+  id?: string;
   kind?: string;
   name?: string;
   lat: number;
@@ -134,10 +136,13 @@ interface Hill {
 }
 
 /**
- * Whether a summit is a Munro or a Corbett: by its name and its height together, since a dozen
- * hills in the Highlands are called Beinn Dearg. A summit the map gives no height for is left out.
+ * Which list a summit is on, by the best-known that has it ("Munro", "Wainwright", "Marilyn"), or
+ * null. With the full lists to hand (see HILLS) it is known by where it stands; without them, a
+ * Munro or a Corbett is known by its name and its height together, since a dozen hills in the
+ * Highlands are called Beinn Dearg, and a summit the map gives no height for is left out.
  */
-export function listOf(p: Hill): 'Munro' | 'Corbett' | null {
+export function listOf(p: Spot): string | null {
+  if (HILLS.length) return labelOf(hillFor(p)?.lists ?? 0)?.name ?? null;
   if (!p.name || !p.ele || (p.kind && p.kind !== 'peak')) return null;
   // Scotland, near enough: nothing in the north of Ireland or of England is this high with such a name.
   if (p.lat < 55.0 || p.lat > 59.4 || p.lon < -7.8 || p.lon > -1.7) return null;
@@ -165,7 +170,7 @@ const IRISH = /^(Kerry|Wicklow|Limerick|Tipperary|Down|Mayo|Carlow|Wexford|Water
  * What a summit is the highest point of, in words ("the highest point in Surrey"), if it is: the
  * country before the county, and two counties together where it stands on their border.
  */
-export function topOf(p: Hill): string | null {
+export function topOf(p: Spot): string | null {
   if (!p.name || (p.kind && p.kind !== 'peak' && p.kind !== 'viewpoint')) return null;
   const k = hillKey(p.name);
   const mine = TOPS.filter(([, name, lat, lon]) => {
@@ -181,4 +186,202 @@ export function topOf(p: Hill): string | null {
   if (areas.length === 1 && IN[areas[0]]) return IN[areas[0]];
   const county = (a: string) => (IRISH.test(a) ? `County ${a}` : a === 'Durham' ? 'County Durham' : a);
   return `the highest point in ${areas.slice(0, 2).map(county).join(' and ')}`;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * The lists in full: every summit on them, with where it stands.
+ *
+ * From The Database of British and Irish Hills (hills-database.co.uk), which is published under
+ * the Creative Commons Attribution 4.0 licence, by scripts/build-hills.ts. Until that has been
+ * run the file is empty, and only what is written out above is known.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** [number in the database, name, lat, lon, metres, lists (the bits of HILL_LISTS added up)] */
+export type HillRow = [number, string, number, number, number, number];
+
+export interface Hill {
+  /** Its number in the Database of British and Irish Hills: the same from one edition to the next. */
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  /** Height in metres. */
+  m: number;
+  /** Which lists it is on (see HILL_LISTS). */
+  lists: number;
+}
+
+export interface HillList {
+  /** The column it has in the database. */
+  code: string;
+  bit: number;
+  name: string;
+  plural: string;
+  /** What puts a hill on it, to follow "a Graham: ". */
+  gloss: string;
+  /** 1 for the lists people set out to finish, 3 for the one that takes in every hill that stands alone. */
+  tier: 1 | 2 | 3;
+}
+
+/** The lists carried, the most prized first: a hill on two is called by the earlier. */
+export const HILL_LISTS: HillList[] = [
+  { code: 'M', bit: 1, name: 'Munro', plural: 'Munros', gloss: 'a Scottish mountain over 3,000 ft', tier: 1 },
+  { code: 'C', bit: 2, name: 'Corbett', plural: 'Corbetts', gloss: 'a Scottish mountain of 2,500 to 3,000 ft with a drop of 500 ft all round', tier: 1 },
+  { code: 'W', bit: 4, name: 'Wainwright', plural: 'Wainwrights', gloss: 'one of the 214 Lake District fells that Alfred Wainwright described', tier: 1 },
+  { code: 'G', bit: 8, name: 'Graham', plural: 'Grahams', gloss: 'a Scottish hill of 2,000 to 2,500 ft with a drop of 150 m all round', tier: 2 },
+  { code: 'D', bit: 16, name: 'Donald', plural: 'Donalds', gloss: 'a hill over 2,000 ft in the Scottish Lowlands', tier: 2 },
+  { code: 'Hew', bit: 32, name: 'Hewitt', plural: 'Hewitts', gloss: 'a hill over 2,000 ft in England, Wales or Ireland with a drop of 30 m all round', tier: 2 },
+  { code: 'N', bit: 64, name: 'Nuttall', plural: 'Nuttalls', gloss: 'a top over 2,000 ft in England or Wales with a drop of 15 m all round', tier: 2 },
+  { code: 'Ma', bit: 128, name: 'Marilyn', plural: 'Marilyns', gloss: 'a hill of any height that stands 150 m clear of the ground all round it', tier: 3 },
+];
+
+/** Every bit of HILL_LISTS: all the lists at once. */
+export const ALL_LISTS = HILL_LISTS.reduce((a, l) => a | l.bit, 0);
+
+/** The best-known list among those given (as bits added up), or null for none. */
+export function labelOf(lists: number): HillList | null {
+  return HILL_LISTS.find((l) => lists & l.bit) ?? null;
+}
+
+/** Every summit on the lists. Empty until the lists have been built in (see above). */
+export let HILLS: Hill[] = [];
+let byId = new Map<number, Hill>();
+/** The summits by the square of country each stands in: squares a fiftieth of a degree each way. */
+let byCell = new Map<number, Hill[]>();
+const CELL = 50;
+const cellOf = (lat: number, lon: number) => Math.floor(lat * CELL) * 100_000 + Math.floor((lon + 180) * CELL);
+
+/** What each place asked about turned out to be (see hillFor). */
+let found = new WeakMap<object, Hill | null>();
+
+/** Take these as the lists. (The app does this once, below; tests do it with a few hills of their own.) */
+export function useHills(rows: HillRow[]): void {
+  HILLS = rows.map(([id, name, lat, lon, m, lists]) => ({ id, name, lat, lon, m, lists }));
+  byId = new Map(HILLS.map((h) => [h.id, h]));
+  byCell = new Map();
+  for (const h of HILLS) {
+    const k = cellOf(h.lat, h.lon);
+    const list = byCell.get(k);
+    if (list) list.push(h);
+    else byCell.set(k, [h]);
+  }
+  found = new WeakMap();
+}
+useHills(rows as unknown as HillRow[]);
+
+export const hillById = (id: number): Hill | undefined => byId.get(id);
+
+/**
+ * What the walker is collecting, for a search that asks for a summit new to them: the lists they
+ * follow, and the summits they have done already. Set when a search begins (see Planner.suggest).
+ */
+export const collecting = { lists: ALL_LISTS, done: new Set<number>() };
+
+/** Whether a place on the map is a listed summit the walker follows the list of and has not done. */
+export function isNewTop(p: Spot): boolean {
+  const hill = hillFor(p);
+  return !!hill && (hill.lists & collecting.lists) !== 0 && !collecting.done.has(hill.id);
+}
+
+const RAD = Math.PI / 180;
+/** Metres between two points close together. */
+function gap(aLat: number, aLon: number, bLat: number, bLon: number): number {
+  const x = (bLon - aLon) * Math.cos(((aLat + bLat) / 2) * RAD);
+  const y = bLat - aLat;
+  return Math.sqrt(x * x + y * y) * 111_195;
+}
+
+/** The listed summits in a box of country: [south, west, north, east]. */
+export function hillsIn(box: [number, number, number, number]): Hill[] {
+  const out: Hill[] = [];
+  if (!HILLS.length) return out;
+  const [south, west, north, east] = box;
+  const cells = (Math.floor(north * CELL) - Math.floor(south * CELL) + 1) * (Math.floor((east + 180) * CELL) - Math.floor((west + 180) * CELL) + 1);
+  const inBox = (h: Hill) => h.lat >= south && h.lat <= north && h.lon >= west && h.lon <= east;
+  // A box the size of a county is quicker gone through hill by hill than square by square.
+  if (cells > HILLS.length) return HILLS.filter(inBox);
+  for (let a = Math.floor(south * CELL); a <= Math.floor(north * CELL); a++)
+    for (let b = Math.floor((west + 180) * CELL); b <= Math.floor((east + 180) * CELL); b++)
+      for (const h of byCell.get(a * 100_000 + b) ?? []) if (inBox(h)) out.push(h);
+  return out;
+}
+
+/** The listed summit nearest a point, if one stands within `within` metres of it. */
+export function hillNear(lat: number, lon: number, within = 150): Hill | null {
+  const dLat = within / 111_195;
+  const dLon = dLat / Math.max(0.2, Math.cos(lat * RAD));
+  let best: Hill | null = null;
+  let least = within;
+  for (const h of hillsIn([lat - dLat, lon - dLon, lat + dLat, lon + dLon])) {
+    const d = gap(lat, lon, h.lat, h.lon);
+    if (d <= least) {
+      least = d;
+      best = h;
+    }
+  }
+  return best;
+}
+
+/**
+ * The listed summit that a place on the map is, if it is one: the summit standing where the map
+ * has it, or one of the same name a little way off (the map's cairn and the surveyors' highest
+ * point are not always the same stones).
+ */
+export function hillFor(p: Spot): Hill | null {
+  if (!HILLS.length || (p.kind && p.kind !== 'peak')) return null;
+  const known = found.get(p);
+  if (known !== undefined) return known;
+  let hill: Hill | null = null;
+  if (p.id?.startsWith('hill:')) hill = byId.get(Number(p.id.slice(5))) ?? null;
+  hill ??= hillNear(p.lat, p.lon, 150);
+  if (!hill && p.name) {
+    const k = hillKey(p.name);
+    const dLat = 500 / 111_195;
+    const dLon = dLat / Math.max(0.2, Math.cos(p.lat * RAD));
+    hill = hillsIn([p.lat - dLat, p.lon - dLon, p.lat + dLat, p.lon + dLon]).find((h) => hillKey(h.name) === k && gap(p.lat, p.lon, h.lat, h.lon) <= 500) ?? null;
+  }
+  found.set(p, hill);
+  return hill;
+}
+
+/** Metres from a point to the nearest part of the line from a to b. */
+function offLine(lat: number, lon: number, aLat: number, aLon: number, bLat: number, bLon: number): number {
+  const k = Math.cos(lat * RAD);
+  const ax = (aLon - lon) * k, ay = aLat - lat, bx = (bLon - lon) * k, by = bLat - lat;
+  const dx = bx - ax, dy = by - ay;
+  const len = dx * dx + dy * dy;
+  const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+  const x = ax + t * dx, y = ay + t * dy;
+  return Math.sqrt(x * x + y * y) * 111_195;
+}
+
+/**
+ * The listed summits a line (lat, lon, lat, lon…) goes over: those it passes within `within`
+ * metres of, in the order it comes to them. A path round the side of a hill is not over it.
+ */
+export function hillsAlong(coords: ArrayLike<number>, within = 90): Hill[] {
+  const n = coords.length >> 1;
+  if (n < 1 || !HILLS.length) return [];
+  let south = 90, north = -90, west = 180, east = -180;
+  for (let i = 0; i < n; i++) {
+    const la = coords[2 * i], lo = coords[2 * i + 1];
+    if (la < south) south = la;
+    if (la > north) north = la;
+    if (lo < west) west = lo;
+    if (lo > east) east = lo;
+  }
+  const dLat = within / 111_195;
+  const dLon = dLat / Math.max(0.2, Math.cos(north * RAD));
+  const out: { hill: Hill; at: number }[] = [];
+  for (const h of hillsIn([south - dLat, west - dLon, north + dLat, east + dLon])) {
+    for (let i = 0; i < n; i++) {
+      const j = Math.min(n - 1, i + 1);
+      if (Math.abs(coords[2 * i] - h.lat) > 0.02 && Math.abs(coords[2 * j] - h.lat) > 0.02) continue;
+      if (offLine(h.lat, h.lon, coords[2 * i], coords[2 * i + 1], coords[2 * j], coords[2 * j + 1]) <= within) {
+        out.push({ hill: h, at: i });
+        break;
+      }
+    }
+  }
+  return out.sort((a, b) => a.at - b.at).map((o) => o.hill);
 }

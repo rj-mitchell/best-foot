@@ -23,6 +23,8 @@ export interface Settings {
   showWaymarked: boolean;
   /** Shade England's open access land on the map. */
   showAccess: boolean;
+  /** Mark the summits on the hill lists on the map. */
+  showHills: boolean;
   targetKind: 'distance' | 'time';
   km: number;
   hours: number;
@@ -54,6 +56,7 @@ const DEFAULTS: Settings = {
   showTrails: true,
   showWaymarked: true,
   showAccess: false,
+  showHills: true,
   targetKind: 'distance',
   km: 8,
   hours: 2,

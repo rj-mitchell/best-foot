@@ -14,6 +14,7 @@ import {
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { BBox, LatLon } from '../engine/geo';
+import { HILLS, labelOf } from '../engine/hills';
 import type { RouteResult } from '../engine/planner';
 import type { TrailsGeoJSON } from '../worker/protocol';
 import { POI_ICON } from './icons';
@@ -69,10 +70,35 @@ function pin(className: string, label = '', drawing = ''): HTMLElement {
   return el;
 }
 
+/** The marks for listed summits: the lists people set out to finish, the lesser lists, the Marilyns, and any summit done. */
+const HILL_MARKS: Record<string, string> = { 'hill-1': '#9a3412', 'hill-2': '#a16207', 'hill-3': '#6b7280', 'hill-done': '#15803d' };
+
+/** A small filled triangle with a white edge, as a picture the map can place. */
+function hillMark(fill: string): ImageData {
+  const size = 28;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.beginPath();
+  ctx.moveTo(size / 2, 4);
+  ctx.lineTo(size - 4, size - 5);
+  ctx.lineTo(4, size - 5);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+  return ctx.getImageData(0, 0, size, size);
+}
+
 export interface MapEvents {
   /** A tap on the map that did not hit a route. */
   onTap(p: LatLon): void;
   onRouteTap(id: string): void;
+  /** A tap on a listed summit's mark: its number in the hills database. */
+  onHillTap?(id: number): void;
   /** The view settled; `bbox` is what is visible. */
   onMove(bbox: BBox, zoom: number): void;
   onWaypointDrag(index: number, p: LatLon): void;
@@ -85,6 +111,8 @@ export class MapView {
   private showTrails = true;
   private showWaymarked = true;
   private showAccess = false;
+  private showHills = true;
+  private hills: { type: 'FeatureCollection'; features: unknown[] } = { type: 'FeatureCollection', features: [] };
   private access: AccessLand = NO_ACCESS_LAND;
   private routes: { route: RouteResult; colour: string }[] = [];
   private selected: string | null = null;
@@ -154,6 +182,8 @@ export class MapView {
           )
         : [];
       const other = hits.find((h) => h.properties.id !== this.selected) ?? hits[0];
+      const hill = other ? null : this.ready && this.map.getLayer('summits') ? this.map.queryRenderedFeatures([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]], { layers: ['summits'] })[0] : null;
+      if (hill && this.events.onHillTap) return this.events.onHillTap(Number(hill.properties.id));
       if (other) this.events.onRouteTap(String(other.properties.id));
       else this.events.onTap({ lat: e.lngLat.lat, lon: e.lngLat.lng });
     });
@@ -290,6 +320,30 @@ export class MapView {
       paint: { 'text-color': '#ffffff', 'text-halo-color': ['get', 'colour'], 'text-halo-width': 1.2 },
     });
 
+    // Listed summits: a small triangle each, by how well known its list is, and green once done.
+    for (const [name, fill] of Object.entries(HILL_MARKS)) if (!map.hasImage(name)) map.addImage(name, hillMark(fill), { pixelRatio: 2 });
+    map.addSource('summits', { type: 'geojson', data: this.hills as never });
+    map.addLayer({
+      id: 'summits',
+      type: 'symbol',
+      source: 'summits',
+      minzoom: 9.5,
+      layout: {
+        visibility: this.showHills ? 'visible' : 'none',
+        'icon-image': ['case', ['==', ['get', 'd'], 1], 'hill-done', ['concat', 'hill-', ['to-string', ['get', 't']]]],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 9.5, 0.7, 13, 1],
+        'icon-allow-overlap': ['step', ['zoom'], false, 12, true],
+        'symbol-sort-key': ['get', 't'],
+        'text-field': ['step', ['zoom'], '', 12.5, ['get', 'name']],
+        'text-font': ['Noto Sans Regular'],
+        'text-size': 11,
+        'text-anchor': 'top',
+        'text-offset': [0, 0.6],
+        'text-optional': true,
+      },
+      paint: { 'text-color': '#3b2a1a', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 },
+    });
+
     map.addSource('highlights', { type: 'geojson', data: EMPTY as never });
     map.addLayer({
       id: 'highlights',
@@ -333,6 +387,22 @@ export class MapView {
     this.showAccess = show;
     if (!this.ready) return;
     for (const id of ['access-fill', 'access-edge']) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', show ? 'visible' : 'none');
+  }
+
+  /** Show the listed summits or not, with those the walker has done marked as done. */
+  setHills(show: boolean, summits: { done: Record<string, number> }): void {
+    this.showHills = show;
+    this.hills = {
+      type: 'FeatureCollection',
+      features: (show ? HILLS : []).map((h) => ({
+        type: 'Feature',
+        properties: { id: h.id, name: h.name, t: labelOf(h.lists)?.tier ?? 3, d: summits.done[h.id] ? 1 : 0 },
+        geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
+      })),
+    };
+    if (!this.ready) return;
+    (this.map.getSource('summits') as GeoJSONSource | undefined)?.setData(this.hills as never);
+    if (this.map.getLayer('summits')) this.map.setLayoutProperty('summits', 'visibility', show ? 'visible' : 'none');
   }
 
   setAccess(data: AccessLand): void {

@@ -236,6 +236,19 @@ each square kilometre's forecast from MET Norway once and hands it to everyone
 who asks until it goes stale (try it with `npx wrangler pages dev dist`). Where
 the app is served without it, the app asks MET Norway itself.
 
+Three small files go up with the app and matter only on Cloudflare Pages.
+`public/_headers` says what browsers are told about every file: the page may
+run only its own scripts (and Cloudflare's visit counter), may not be framed by
+another site, and is only fetched over HTTPS. `functions/_middleware.ts` sends
+anyone arriving at the www address, or at the address the app was first put up
+under, on to bestfoot.uk. `public/_routes.json` keeps that function (and the
+forecast one) to the page itself and `/api/`, so that the thousands of path
+files are served as plain files and not counted as function calls.
+
+Visits are counted by Cloudflare Web Analytics, switched on for the domain in
+Cloudflare and added to the page there, not in this code. It uses no cookies,
+and the privacy page says what it sees.
+
 The site's address (https://bestfoot.uk) is built into the page for link
 previews: set `SITE_URL` when building for another
 (`SITE_URL=https://example.org npm run build`). The address people can write

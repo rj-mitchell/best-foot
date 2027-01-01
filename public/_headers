@@ -1,3 +1,16 @@
+# What browsers are told about every file. (Cloudflare Pages reads this; see its "_headers" docs.)
+#
+# The page may run only its own scripts, plus Cloudflare's visit counter; it may not be framed by
+# another site; and it is only ever fetched over HTTPS. It draws pictures and fetches map data,
+# timetables and forecasts from a good many other sites (README, "Data sources"), so those two
+# are open to any HTTPS address.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self' blob:; child-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Frame-Options: DENY
+  Cross-Origin-Opener-Policy: same-origin
+  Permissions-Policy: geolocation=(self), screen-wake-lock=(self), camera=(), microphone=(), payment=(), usb=(), bluetooth=(), accelerometer=(), gyroscope=(), magnetometer=()
+
 /sw.js
   Cache-Control: no-cache
 /index.html

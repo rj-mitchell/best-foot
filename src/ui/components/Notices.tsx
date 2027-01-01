@@ -138,8 +138,8 @@ function Privacy() {
   return (
     <>
       <p>
-        <b>Best Foot has no accounts, no adverts, no analytics and no tracking, and it sets no cookies.</b> There is no Best Foot server that
-        receives anything about you.
+        <b>Best Foot has no accounts, no adverts and no tracking, and it sets no cookies.</b> There is no Best Foot server that receives
+        anything about you. Visits to the page are counted, and that is all: see Cloudflare, below.
       </p>
       <h3>What is kept on your device</h3>
       <p>
@@ -161,7 +161,10 @@ function Privacy() {
       </p>
       <ul>
         <li>
-          <b>Cloudflare</b>, which hosts the app and its files of paths: which parts of the country you look at.
+          <b>Cloudflare</b>, which hosts the app and its files of paths: which parts of the country you look at. Cloudflare also counts visits
+          for us (its Web Analytics): that the page was opened and how quickly it loaded, the site you came from, and your kind of browser and
+          your country. It uses no cookies, keeps nothing on your device, and does not follow you from one visit to the next or on to other
+          sites. Where you searched and the routes you looked at are not part of it, nor is a route in a link you were sent.
         </li>
         <li>
           <b>OpenFreeMap</b> (or <b>OpenTopoMap</b> or <b>OpenStreetMap</b>, if you choose their maps), <b>Waymarked Trails</b> and <b>Amazon Web

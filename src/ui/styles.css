@@ -950,3 +950,8 @@ a { color: var(--green-dark); }
 
 .wx-odds { font-size: 11px; color: #2a6fa8; white-space: nowrap; min-height: 1em; }
 .wx-odds.wx-none { color: var(--muted, #7a857e); }
+
+/* A warning somebody official has issued, as against the app's own reading of the forecast */
+.wx-official { border-left: 4px solid var(--warn-ink); }
+.wx-official a { color: inherit; }
+.wx-issued { display: block; margin-top: 4px; font-size: 12px; opacity: 0.85; }

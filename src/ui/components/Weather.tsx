@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { RouteResult } from '../../engine/planner';
 import { cumulative, pointAt } from '../follow';
 import { fmtClock, type Units } from '../format';
+import { atTime, duringWalk, floods, reachOf, weatherWarnings, type FloodWarning, type WeatherWarning } from '../alerts';
 import { forecast, gusts, highPoint, outlook, symbolOf, topLine, withGusts, type Extras, type Hour } from '../weather';
 
 /** The forecast for the hours the walk would take, and for its highest point if that is well above the start. */
@@ -11,6 +12,9 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
   // Gusts come from a second service, and the forecast is shown without waiting for them.
   const [lowGusts, setLowGusts] = useState<Extras | null>(null);
   const [highGusts, setHighGusts] = useState<Extras | null>(null);
+  // What the Met Office and the Environment Agency have issued for where the walk is.
+  const [issued, setIssued] = useState<WeatherWarning[]>([]);
+  const [flooding, setFlooding] = useState<FloodWarning[]>([]);
   const top = useMemo(() => highPoint(route.profile), [route.id]);
   // Asked again when the hour changes, not with every tick of the clock.
   const hour = Math.floor(Date.parse(depart) / 3600000);
@@ -23,6 +27,15 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
     setHighGusts(null);
     gusts(route.start)
       .then((g) => live && setLowGusts(g))
+      .catch(() => undefined);
+    setIssued([]);
+    setFlooding([]);
+    const reach = reachOf(route.coords);
+    weatherWarnings(reach.at)
+      .then((w) => live && setIssued(w))
+      .catch(() => undefined);
+    floods(reach.at, reach.km)
+      .then((f) => live && setFlooding(f))
       .catch(() => undefined);
     forecast(route.start, route.profile?.ele[0])
       .then((h) => live && setLow(h))
@@ -54,6 +67,9 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
     ) : null;
   }
   const up = high && top ? outlook(withGusts(high, highGusts), start, route.minutes) : null;
+  const official = duringWalk(issued, start, route.minutes);
+  // A flood warning says how things stand now: it is shown for a walk today or tomorrow, not one next week.
+  const floodsNow = start - Date.now() < 36 * 3600000 ? flooding : [];
   // What the tops add to the valley's warnings: the same kind of warning said once, the graver place winning.
   const kind = (w: string) => w.split(/[:,(]/)[0];
   const higher = up ? up.warnings.filter((w) => !o.warnings.some((x) => kind(x) === kind(w))) : [];
@@ -86,6 +102,35 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
         </ol>
       )}
       {up && top && up.coldest < o.coldest - 1 && <div class="small wx-top">{topLine(up, top.ele, units)}</div>}
+      {official.map((w) => (
+        <div class="warn wx-official" key={w.event + w.onset}>
+          <b>{w.event}</b> from the Met Office, covering this area: {atTime(w.onset)} to {atTime(w.expires)}.{' '}
+          <span class="wx-issued">
+            Issued {atTime(w.sent)}.{' '}
+            <a href="https://weather.metoffice.gov.uk/warnings-and-advice/uk-warnings" target="_blank" rel="noopener noreferrer">
+              What it says
+            </a>
+            . Time delays between this website and the{' '}
+            <a href={w.link} target="_blank" rel="noopener noreferrer">
+              www.meteoalarm.org
+            </a>{' '}
+            website are possible: for the most up-to-date information as published by the Met Office, please refer to www.meteoalarm.org.
+          </span>
+        </div>
+      ))}
+      {floodsNow.map((f) => (
+        <div class="warn wx-official" key={f.url}>
+          <b>{f.severity}</b> from the Environment Agency: {f.area}
+          {f.water && !f.area.toLowerCase().includes(f.water.toLowerCase()) ? ` (${f.water})` : ''}. {f.message}{' '}
+          <span class="wx-issued">
+            {atTime(f.changed) ? `Updated ${atTime(f.changed)}. ` : ''}
+            <a href={f.url} target="_blank" rel="noopener noreferrer">
+              The latest on it
+            </a>
+            .
+          </span>
+        </div>
+      ))}
       {o.warnings.length > 0 && (
         <ul class="warn wx-warn">
           {o.warnings.map((w) => (

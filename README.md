@@ -74,6 +74,11 @@ everything runs in the browser, on open data.
   likely (about 2 mm). A 70% chance in the likeliest hour." If that service
   cannot be reached, the forecast stands without them, and a windy day is
   given with what gusts usually add.
+- **Official warnings.** A Met Office weather warning that covers the walk
+  while it would be out is shown as issued, with when it runs and when it was
+  issued. So is an Environment Agency flood alert or warning in force round
+  the walk (England only), with the opening of the Agency's message. Each
+  links to the latest from its source.
 - **The story of a walk.** Under "Why this walk?", what is known of the ground
   it covers: the fell it climbs, the common it crosses, the river or the old
   road it follows, each with what it is, the part of its past most worth
@@ -289,7 +294,10 @@ each square kilometre's forecast from MET Norway once and hands it to everyone
 who asks until it goes stale (try it with `npx wrangler pages dev dist`). Where
 the app is served without it, the app asks MET Norway itself.
 `functions/api/gusts.ts` does the same for gust speeds and the chance of rain
-from Open-Meteo.
+from Open-Meteo, and `functions/api/floods.ts` for the Environment Agency's
+flood warnings. `functions/api/warnings.ts` fetches the whole of MeteoAlarm's
+feed of Met Office warnings, keeps it four minutes, and picks out those whose
+outlines take in the place asked about.
 
 Three small files go up with the app and matter only on Cloudflare Pages.
 `public/_headers` says what browsers are told about every file: the page may
@@ -582,6 +590,8 @@ used for, so they are worth reading before publishing it widely.
 | What writers said | [Project Gutenberg](https://www.gutenberg.org) and the [Internet Archive](https://archive.org) | Passages by authors who died before 1956, so out of copyright in the UK and Ireland; chosen by hand, each checked word for word against the text it is from (spelling left as printed), and shipped with the app in `src/ui/voices.json` as place, position, reach, author, work, year, words and source. |
 | Photographs of places | [Wikimedia Commons](https://commons.wikimedia.org), by way of Wikipedia | Each under its own free licence; credited and linked beside the photograph. |
 | Weather | [MET Norway](https://api.met.no) Locationforecast | CC BY 4.0. Asked for through the site's own function (or by the browser if that fails), with coordinates rounded to about a kilometre. |
+| Weather warnings | Met Office, through [MeteoAlarm](https://www.meteoalarm.org)'s feed for the United Kingdom | Terms equivalent to CC BY 4.0, with conditions: shown unaltered, with the time of issue, the source named, a link, a stated disclaimer, and never more than ten minutes behind. Fetched by the site's function only. |
+| Flood warnings | [Environment Agency](https://environment.data.gov.uk/flood-monitoring/doc/reference) real-time flood-monitoring API | Open Government Licence v3.0, no key. England only. |
 | Gust speeds and the chance of rain | [Open-Meteo](https://open-meteo.com/) forecast | CC BY 4.0; free for non-commercial use, under 10,000 requests a day. Asked for the same way. |
 | Open access land (England) | [Natural England](https://naturalengland-defra.opendata.arcgis.com) CRoW Act 2000 access layer | © Natural England. Contains Ordnance Survey data © Crown copyright. Open Government Licence. |
 | Topographic base map | [OpenTopoMap](https://opentopomap.org) | CC-BY-SA. |
@@ -662,6 +672,14 @@ JS, Preact) carry their own open licences.
   drawn, gets no warning; nor does the app know the day's tide or firing
   times, only where to look them up. Cliff edges, rivers in spate, snow and
   ice are not known about.
+- **Official warnings are not complete.** Weather warnings are the Met
+  Office's, so they cover Northern Ireland but not the Republic (Met Éireann's
+  come as lists of counties, which the app does not read). Flood warnings are
+  England's only: Wales's need a key, Scotland's feed states no terms of
+  reuse, and Northern Ireland and the Republic publish none. They are shown
+  only when they could be fetched, so a walk with no warning showing has not
+  been declared safe. The flood feed matches by area, perhaps by its bounding
+  box, so an alert may show for a walk just outside it.
 - **The forecast is a forecast**, for the start of the walk (and the highest
   point of a high one), from MET Norway, with gust speeds and the chance of
   rain from Open-Meteo. The two come from different weather models, so now

@@ -185,6 +185,14 @@ function Privacy() {
           site's share of its free allowance is spent.
         </li>
         <li>
+          <b>The Environment Agency</b>: the middle of a route, to about a kilometre, for flood warnings in force round it (England only). Asked
+          through this site, or by your browser if that fails.
+        </li>
+        <li>
+          <b>MeteoAlarm</b>, for the Met Office's weather warnings: nothing about you or where you are. This site fetches every warning for
+          the United Kingdom and picks out those for the route itself.
+        </li>
+        <li>
           <b>Wikipedia, Wikidata and Wikimedia Commons</b>: the places a route passes, for what is written about them and their photographs;
           and, for the photographs from along the way, a handful of points on the route itself.
         </li>
@@ -307,6 +315,22 @@ function Terms() {
             Open-Meteo
           </a>
           , also CC BY 4.0.
+        </li>
+        <li>
+          Weather warnings: Met Office, through{' '}
+          <a href="https://www.meteoalarm.org" target="_blank" rel="noopener noreferrer">
+            MeteoAlarm
+          </a>
+          , shown as issued with the time of issue. Time delays between this website and the www.meteoalarm.org website are possible. For the
+          most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please
+          refer to www.meteoalarm.org.
+        </li>
+        <li>
+          Flood warnings: this uses Environment Agency flood and river level data from the real-time data API (Beta), under the{' '}
+          <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/" target="_blank" rel="noopener">
+            Open Government Licence
+          </a>
+          . England only.
         </li>
         <li>
           About the places, and the story of a walk: text from{' '}

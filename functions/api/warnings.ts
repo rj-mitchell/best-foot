@@ -106,7 +106,8 @@ export async function answer(
   if (!xml) {
     let res: Response;
     try {
-      res = await fetchFn(FEED, { headers: { 'User-Agent': agentFor(url.origin), Accept: 'application/atom+xml' } });
+      // (The feed refuses a request that asks for Atom by name; it answers one that will take anything.)
+      res = await fetchFn(FEED, { headers: { 'User-Agent': agentFor(url.origin), Accept: '*/*' } });
     } catch {
       return json({ error: 'the warnings could not be reached' }, 502);
     }

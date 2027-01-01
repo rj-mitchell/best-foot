@@ -58,7 +58,11 @@ describe('weather warnings, from the Met Office', () => {
     const m = new Map<string, Response>();
     const store = { match: async (k: string) => m.get(k)?.clone(), put: async (k: string, r: Response) => void m.set(k, r) };
     const asked: string[] = [];
-    const net = async (u: string) => (asked.push(u), new Response(FEED));
+    const net = async (u: string, init: { headers: Record<string, string> }) => {
+      asked.push(u);
+      // As the feed does: it refuses a request that asks for Atom by name.
+      return init.headers.Accept === '*/*' ? new Response(FEED) : new Response('Not Acceptable', { status: 406 });
+    };
     const waits: Promise<unknown>[] = [];
     const a = await answer(new URL('https://bestfoot.example/api/warnings?lat=56.401&lon=-3.399'), store, net, (p) => waits.push(p), NOW);
     await Promise.all(waits);

@@ -167,7 +167,10 @@ up at, still carry its working name, Trails.)
   eat and drink show whether they should be open when you get there (where the
   map records opening hours, with the whole week's hours a tap away), what they serve (cuisine, real ale, vegetarian
   and vegan options), whether dogs are welcome, and links to their website and
-  phone. Pubs and cafés near the end of the walk are listed too.
+  phone. Pubs and cafés near the end of the walk are listed too. When it
+  suggests a pub to stop at, one the map says keeps real ale or real cider, or
+  brews its own beer, is preferred a little. (CAMRA's Good Beer Guide and its
+  heritage-pub stars are CAMRA's own, not open data, so they are not used.)
 - **Daylight.** Warns if you would finish after sunset.
 - **Open access land.** In England, land you may walk anywhere on can be shown
   on the map (off to begin with, under the layers button). In Scotland paths

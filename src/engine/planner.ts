@@ -236,6 +236,12 @@ const wants = (wish: StopWish, kind: PoiKind): boolean =>
 
 const STOP_NAME: Record<StopWish, string> = { none: 'a pub or café', pub: 'a pub', cafe: 'a café', either: 'a pub or café' };
 
+/** Whether the map says a pub keeps real ale or real cider, or brews its own beer. */
+export function keepsAle(p: Poi): boolean {
+  if (p.kind !== 'pub') return false;
+  return [p.info?.real_ale, p.info?.real_cider, p.info?.microbrewery].some((v) => !!v && v !== 'no');
+}
+
 /**
  * The best place for a break on a walk: partway round (not in the first 30%,
  * nor right at the end of a circuit), and not known to be closed when the
@@ -268,7 +274,9 @@ export function pickRefreshment(
       (open ? 0 : 0.08) +
       (h.kind === 'restaurant' && wish !== 'either' ? 0.15 : 0) +
       // Most places do not say either way: one that welcomes dogs is worth going a little out of the middle for.
-      (dog && h.dogs !== true ? (h.kind === 'pub' ? 0.06 : 0.12) : 0);
+      (dog && h.dogs !== true ? (h.kind === 'pub' ? 0.06 : 0.12) : 0) -
+      // A pub the map says keeps real ale or cider, or brews its own, is worth a little further too.
+      (keepsAle(h) ? 0.05 : 0);
     if (q < bq) {
       bq = q;
       best = h;

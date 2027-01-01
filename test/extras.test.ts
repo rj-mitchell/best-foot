@@ -176,6 +176,12 @@ describe('places to stop', () => {
     // A one-way walk can end at the pub; a circular one ends where it began, so that does not count.
     expect(pickRefreshment([list[4]], 10000, 150, depart, true, 'pub')?.name).toBe('Back in Town');
     expect(pickRefreshment([list[4]], 10000, 150, depart, false, 'pub')).toBeNull();
+    // A pub the map says keeps real ale is worth a little further from the middle, but not a lot further.
+    const ale = (name: string, atM: number, info: Record<string, string>): Highlight => ({ ...hl(name, 'pub', atM), info });
+    expect(pickRefreshment([hl('The Plain Arms', 'pub', 5500), ale('The Cask', 5900, { real_ale: 'yes' })], 10000, 150, depart, false, 'pub')?.name).toBe('The Cask');
+    expect(pickRefreshment([hl('The Plain Arms', 'pub', 5500), ale('The Brewery Tap', 5900, { microbrewery: 'yes' })], 10000, 150, depart, false, 'pub')?.name).toBe('The Brewery Tap');
+    expect(pickRefreshment([hl('The Plain Arms', 'pub', 5500), ale('The Keg', 5900, { real_ale: 'no' })], 10000, 150, depart, false, 'pub')?.name).toBe('The Plain Arms');
+    expect(pickRefreshment([hl('The Plain Arms', 'pub', 5500), ale('The Far Cask', 7500, { real_ale: 'yes' })], 10000, 150, depart, false, 'pub')?.name).toBe('The Plain Arms');
     // Setting off at 7 in the morning, nothing is open yet except places with unknown hours.
     expect(pickRefreshment(list, 10000, 150, at('2027-01-05T07:00Z'), false, 'pub')).toBeNull();
   });

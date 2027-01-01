@@ -71,8 +71,7 @@ everything runs in the browser, on open data.
   telling (its history first, then its legends, what was written or painted
   there, and where its name comes from), what it is listed as (a Munro, a
   scheduled monument, a National Trail, "founded in the 1150s") and a
-  photograph. Fells in Wainwright's Pictorial Guide are marked with the book
-  they are in, in the story, in the list of places and in "Why this walk?".
+  photograph.
 - **In their words.** Where a writer described the place a walk goes, the
   passage is quoted beside it: Pepys on Epsom Downs, Dorothy Wordsworth's
   daffodils by Ullswater, Ruskin at Friar's Crag, Borrow on Snowdon, Stevenson
@@ -515,7 +514,6 @@ used for, so they are worth reading before publishing it widely.
 | About places | [Wikipedia](https://en.wikipedia.org) and [Wikidata](https://www.wikidata.org) | Article openings are CC BY-SA and shown with a link to the article. Fetched from the browser when "About" is opened or a walk is saved. |
 | The story of a walk | [Wikipedia](https://en.wikipedia.org) | The article's opening and one section of its history, CC BY-SA, shortened and shown with a link to the article; what it is listed as is read from the article's categories. Fetched from the browser, a piece at a time, when a walk is opened or saved, and kept on the device. |
 | What writers said | [Project Gutenberg](https://www.gutenberg.org) and the [Internet Archive](https://archive.org) | Passages by authors who died before 1956, so out of copyright in the UK and Ireland; chosen by hand, each checked word for word against the text it is from (spelling left as printed), and shipped with the app in `src/ui/voices.json` as place, position, reach, author, work, year, words and source. |
-| The Wainwrights | Names, books and heights of the 214 fells | Facts only, in `src/engine/wainwrights.ts`. Nothing is quoted or drawn from the guides, which are in copyright until the end of 2061. |
 | Photographs of places | [Wikimedia Commons](https://commons.wikimedia.org), by way of Wikipedia | Each under its own free licence; credited and linked beside the photograph. |
 | Weather | [MET Norway](https://api.met.no) Locationforecast | CC BY 4.0. Asked for directly from the browser, with coordinates rounded to about a kilometre. |
 | Open access land (England) | [Natural England](https://naturalengland-defra.opendata.arcgis.com) CRoW Act 2000 access layer | © Natural England. Contains Ordnance Survey data © Crown copyright. Open Government Licence. |
@@ -604,7 +602,7 @@ JS, Preact) carry their own open licences.
   Snowdonia) and thin in East Anglia and the Midlands. A passage is shown when
   a walk passes within the reach set for its place, which was judged by hand.
   Writers who died in 1956 or later are left out, however well known their
-  words on a place: that includes Wainwright himself.
+  words on a place: nothing is quoted that is still in copyright.
 - **Photographs are Wikipedia's choice** for the place's article, and only
   places with an article have one. The credit is left as plain "Wikimedia
   Commons" when the photographer's name cannot be fetched.

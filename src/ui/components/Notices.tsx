@@ -317,8 +317,7 @@ function Terms() {
           <a href="https://archive.org" target="_blank" rel="noopener">
             Internet Archive
           </a>
-          , each with its author, the work, the year and a link to the whole. The Wainwrights are the 214 fells of Alfred Wainwright's Pictorial
-          Guide to the Lakeland Fells; the app says which book a fell is in and quotes nothing from them.
+          , each with its author, the work, the year and a link to the whole.
         </li>
         <li>
           Open access land (England only): © Natural England copyright. Contains Ordnance Survey data © Crown copyright and database right

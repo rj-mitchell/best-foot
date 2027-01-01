@@ -1,7 +1,6 @@
 /** The story of a walk: what is told about, which part of an article is told, and what it is listed as. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RouteResult } from '../src/engine/planner';
-import { wainwrightOf } from '../src/engine/wainwrights';
 import { heardOn, type VoiceRow } from '../src/ui/voices';
 import { badgesOf, fits, onceEach, knownStory, pageOf, readStory, sectionsOf, subjectsOf, tellingOf, type Subject } from '../src/ui/story';
 
@@ -152,18 +151,6 @@ describe('looking a story up', () => {
     expect(await readStory(downs)).toEqual(story);
     expect(asked.length).toBe(before);
     expect(knownStory(downs)).toEqual(story);
-  });
-
-  it('marks a fell that Wainwright wrote up', () => {
-    expect(wainwrightOf({ kind: 'peak', name: 'Latrigg', lat: 54.612, lon: -3.118, ele: 368 })).toEqual({ book: 5, title: 'The Northern Fells' });
-    expect(wainwrightOf({ kind: 'peak', name: 'The Old Man of Coniston', lat: 54.37, lon: -3.12, ele: 803 })?.book).toBe(4);
-    // Two fells of one name and nearly one height are told apart by where they are.
-    expect(wainwrightOf({ kind: 'peak', name: 'High Pike', lat: 54.47, lon: -2.95, ele: 656 })?.book).toBe(1);
-    expect(wainwrightOf({ kind: 'peak', name: 'High Pike', lat: 54.705, lon: -3.06, ele: 658 })?.book).toBe(5);
-    // A shoulder of the same name, a hill outside the Lakes, and a top he did not write up are not his.
-    expect(wainwrightOf({ kind: 'peak', name: 'Knott', lat: 54.3, lon: -2.9, ele: 300 })).toBeNull();
-    expect(wainwrightOf({ kind: 'peak', name: 'Latrigg', lat: 53.0, lon: -3.1 })).toBeNull();
-    expect(wainwrightOf({ kind: 'peak', name: 'Orrest Head', lat: 54.39, lon: -2.9, ele: 238 })).toBeNull();
   });
 });
 

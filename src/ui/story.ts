@@ -9,13 +9,12 @@
  * a walk in these islands is known for; the rest is worked out here: which
  * things are worth telling about, which part of a long article to tell, and
  * what the article's own filing says about it (a Munro, a scheduled monument,
- * a national trail). Fells that Wainwright wrote up are marked as his.
+ * a national trail).
  */
 import { fastDist } from '../engine/geo';
 import type { RouteResult } from '../engine/planner';
 import { fameOf, type Highlight } from '../engine/suggest';
 import { isRefreshment } from '../engine/types';
-import { wainwrightOf } from '../engine/wainwrights';
 import { getJson, photoOf, readAbout, squash, trim, type Photo } from './about';
 
 /** Something on a walk that has a story. */
@@ -288,7 +287,7 @@ async function nearbyTitle(s: Subject): Promise<string | null> {
 }
 
 /** An article, made into what is shown. */
-export async function storyOf(p: Page, s: Subject): Promise<Story> {
+export async function storyOf(p: Page): Promise<Story> {
   const sections = sectionsOf(p.extract);
   const opening = sections[0].text
     .split(/\n+/)
@@ -297,8 +296,7 @@ export async function storyOf(p: Page, s: Subject): Promise<Story> {
   const more = tellingOf(sections);
   // Where there is nothing of its past to tell, more of the opening is.
   const lead = trim(opening.slice(0, more ? 1 : 2).join(' ') || tidy(p.extract), more ? 380 : 620);
-  const his = s.poi ? wainwrightOf(s.poi) : null;
-  const badges = [...(his ? [`Wainwright: ${his.title}`] : []), ...badgesOf(p.categories)].slice(0, 4);
+  const badges = badgesOf(p.categories);
   const image = await photoOf(p.thumbnail, p.original);
   return {
     title: p.title,
@@ -312,7 +310,9 @@ export async function storyOf(p: Page, s: Subject): Promise<Story> {
 
 /* ---------- keeping what has been read ---------- */
 
-const STORE = 'trails.story.v1';
+const STORE = 'trails.story.v2';
+/** An earlier store, whose stories carried labels no longer given. */
+const OLD_STORE = 'trails.story.v1';
 const KEEP = 150;
 type Stored = Record<string, { s: Story | null; t: number }>;
 let store: Stored | null = null;
@@ -321,6 +321,7 @@ const inflight = new Map<string, Promise<Story | null>>();
 function load(): Stored {
   if (store) return store;
   try {
+    localStorage.removeItem(OLD_STORE);
     store = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Stored;
   } catch {
     store = {};
@@ -367,12 +368,11 @@ export function readStory(s: Subject): Promise<Story | null> {
           if (near) page = await fetchPage(near);
         }
       }
-      let found: Story | null = page ? await storyOf(page, s) : null;
+      let found: Story | null = page ? await storyOf(page) : null;
       // An article in Welsh, Irish or Gaelic, or a line from the catalogue, is better than nothing.
       if (!found && s.poi) {
         const a = await readAbout(s.poi);
-        const his = wainwrightOf(s.poi);
-        if (a) found = { title: s.name, lead: a.text, badges: his ? [`Wainwright: ${his.title}`] : [], url: a.url, ...(a.image ? { image: a.image } : {}) };
+        if (a) found = { title: s.name, lead: a.text, badges: [], url: a.url, ...(a.image ? { image: a.image } : {}) };
       }
       remember(s.id, found);
       return found;

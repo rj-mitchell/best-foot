@@ -7,7 +7,6 @@ import type { TransitInfo } from '../../engine/transit';
 import type { PrintJob } from './PrintView';
 import { isRefreshment, type Poi } from '../../engine/types';
 import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, saysNothing, servesOf, typeOf, type Article, type Photo } from '../about';
-import { wainwrightOf } from '../../engine/wainwrights';
 import { PlacePhoto } from './PlacePhoto';
 import { WalkStory } from './WalkStory';
 import { call } from '../api';
@@ -193,8 +192,7 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   if (place.dogs !== undefined) facts.push(place.dogs ? 'dogs welcome' : 'no dogs');
   if (place.outdoor) facts.push('outdoor seating');
   const type = stop ? null : typeOf(place);
-  const his = stop ? null : wainwrightOf(place);
-  const about = stop ? [] : [...(his ? [`a Wainwright (book ${his.book}, ${his.title})`] : []), ...factsOf(place, units)];
+  const about = stop ? [] : factsOf(place, units);
   const serves = stop ? servesOf(place) : [];
   const phone = place.info?.phone;
   return (

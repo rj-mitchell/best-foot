@@ -128,16 +128,15 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
   const sc = r.scenic ?? { water: 0, coast: 0, wood: 0, open: 0, grim: 0, loud: 0 };
   const out: string[] = [];
 
-  // What was asked for. Where the walk has it, the sentence that describes it says so (", as you
-  // asked"), so that nothing is said twice; where it has not, that is owned up to first.
+  // What was asked for. Where the walk has it, the sentence that describes it is answer enough and
+  // nothing more is said; where it has not, that is owned up to first.
   const likes = ctx.likes ?? [];
   const measure = { stats: { length: L, scenic: sc }, highlights: ctx.highlights, coords: r.coords };
   const met = new Set(likes.filter((k) => likedBy(k, measure) >= 0.6));
   const lacks = likes.filter((k) => likedBy(k, measure) < 0.35).map((k) => LIKE_NAME[k]);
   if (lacks.length) out.push(`It's light on the ${list(lacks.map((l) => l.replace(/^a /, '')))} you asked for${met.size ? '' : ', but nothing of this length from here has more'}.`);
-  let nods = 0;
-  /** A sentence, closed with a nod to the wish it answers if it answers one. */
-  const sentence = (wish: boolean, text: string) => `${cap(text)}${wish ? (nods++ ? ', which you also asked for' : ', as you asked') : ''}.`;
+  /** A sentence. (`wish` says it answers something asked for: that is tracked by `answers`, and not remarked on.) */
+  const sentence = (_wish: boolean, text: string) => `${cap(text)}.`;
   const answered = new Set<Like>();
   const answers = (k: Like, does: boolean) => {
     if (!does || !met.has(k)) return false;
@@ -319,7 +318,7 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
     if (old.length) {
       for (const h of old) said.add(h.id);
       answers('history', true);
-      out.push(`${nods++ ? "There's also the history you asked for" : "As you asked, there's history on the way"}: ${list(old.map((h) => plain(h.name!)))}.`);
+      out.push(`There's history on the way: ${list(old.map((h) => plain(h.name!)))}.`);
     }
   }
 

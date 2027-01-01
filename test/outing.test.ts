@@ -315,19 +315,19 @@ describe('why this walk', () => {
     const middling = walk({ title: 'middling', ascent: 320 });
     const set = [flat, steep, middling];
     expect(whyWalk(flat, { highlights: [], likes: ['water'] }, set)).toBe(
-      'A flat walk mostly on paths. About half of it is beside Mill Pond, as you asked. The gentlest of the three walks found here, with the most time by water.',
+      'A flat walk mostly on paths. About half of it is beside Mill Pond. The gentlest of the three walks found here, with the most time by water.',
     );
     expect(whyWalk(steep, { highlights: [], likes: ['water', 'summit'] }, set)).toBe(
       "It's light on the water and summit you asked for, but nothing of this length from here has more. A hilly walk on paths nearly all the way. The hilliest and the most off-road of the three walks found here.",
     );
     expect(whyWalk(middling, { highlights: [] }, set)).toBe('A hilly walk mostly on paths.');
   });
-  it('says a wish once, in the sentence that describes it', () => {
+  it('answers a wish by describing it, without remarking that it was asked for', () => {
     const top = place('Great Top', 'peak', 5000, { dominance: 2500, info: { wikipedia: 'en:Great Top' } });
     const r = walk({ highlights: [top], scenic: { water: 3000, coast: 0, wood: 4500, open: 0, grim: 0, loud: 0 }, waters: [{ name: 'Great Beck', length: 1200 }] });
     const text = whyWalk(r, { highlights: [top], likes: ['summit', 'water'] }, [r]);
-    expect(text).toBe("A hilly walk over the top of Great Top, as you asked. About half of it is through woodland, with a stretch beside Great Beck, which you also asked for. It's mostly on paths.");
-    expect(text.match(/asked/g)).toHaveLength(2);
+    expect(text).toBe("A hilly walk over the top of Great Top. About half of it is through woodland, with a stretch beside Great Beck. It's mostly on paths.");
+    expect(text).not.toMatch(/asked/);
   });
 
   it('leads with what kind of outing it is', () => {

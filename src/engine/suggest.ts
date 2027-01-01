@@ -20,6 +20,7 @@ import {
 } from './route';
 import { going } from './profile';
 import { taste } from './scenic';
+import { storiedAlong, storiedNear } from './storied';
 import { isRefreshment, type Poi } from './types';
 
 export type Shape = 'loop' | 'lollipop' | 'out-and-back' | 'linear';
@@ -329,6 +330,8 @@ export function scoreTerms(c: Omit<Candidate, 'score'>, target: number): Record<
     interest: (0.07 + 0.13 * taste.weight) * interest * sights,
     // Once round a lake is somewhere to go as much as a summit is.
     headline: 0.1 * taste.weight * sights * Math.max(headline(c.highlights, L, c.shape === 'linear'), c.how === 'round a lake' ? 0.7 : 0),
+    // Ground with a story (a trespass, a film, a line of Wordsworth's) is somewhere to have been.
+    storied: 0.1 * taste.weight * sights * storiedAlong(c.coords),
     // A walker wants somewhere to stop on the way; a runner, water on the way.
     refreshment: run ? (c.highlights.some((h) => h.kind === 'tap') ? 0.03 : 0) : 0.03 * refresh,
     grim: -0.3 * taste.weight * Math.min(1, s.scenic.grim / L / 0.25),
@@ -578,6 +581,14 @@ function loopsOnce(g: Graph, s: number, target: number, opts: LoopOptions): Cand
       fame.set(sn.vertex, f);
       pullId.set(sn.vertex, p.id);
     }
+  }
+  // Ground with a story pulls too, for a little less than a sight of the same standing: the point set down for
+  // it is the middle of a common or a moor, and anywhere near will do.
+  for (const p of storiedNear(sLat, sLon, 0.5 * D)) {
+    const sn = g.snap({ lat: p[0], lon: p[1] }, Math.min(500, p[2] * 1000 * 0.5), true);
+    if (!sn) continue;
+    const w = 0.65 * Math.min(1, p[3]);
+    if (w > (pull.get(sn.vertex) ?? 0)) pull.set(sn.vertex, w);
   }
   const lakes = lakesToCircle(g, sLat, sLon, D);
   // The best few are tried as turning points whatever else is on offer.

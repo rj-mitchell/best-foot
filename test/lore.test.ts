@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { storiedFrom } from '../scripts/build-storied';
+import storied from '../src/engine/storied.json';
+import { storiedAlong, storiedNear, type Storied } from '../src/engine/storied';
+import voices from '../src/ui/voices.json';
 import { listOf, topOf } from '../src/engine/hills';
 import type { RouteResult } from '../src/engine/planner';
 import areas from '../src/ui/areas.json';
@@ -229,5 +233,39 @@ describe('staying up to date', () => {
     // A page that names no program (an error page, a sign-in wall on hotel wifi) is not a newer version.
     expect(differs('https://bestfoot.uk/assets/index-AbC_12-x.js', '<html>Sign in to the network</html>')).toBe(false);
     expect(differs('http://localhost:5173/src/ui/fresh.ts', page('Zz9'))).toBe(false);
+  });
+});
+
+describe('ground with a story, in choosing a walk', () => {
+  const line = (lat: number, lon: number, dLat: number, dLon: number, n = 40) => {
+    const c: number[] = [];
+    for (let i = 0; i < n; i++) c.push(lat + (dLat * i) / n, lon + (dLon * i) / n);
+    return c;
+  };
+
+  it('keeps its list of places in step with the notes and quotations', () => {
+    // If this fails: npx tsx scripts/build-storied.ts
+    expect(storied).toEqual(storiedFrom(lore as never, voices as never));
+    expect(storied.length).toBeGreaterThan(400);
+  });
+
+  it('counts a walk over storied ground, and not one that only passes in the distance', () => {
+    const epsom = (lore as unknown as LoreRow[]).find((l) => l[0] === 'access' && l[1] === 'Epsom Downs')!;
+    const over = line(epsom[2] - 0.01, epsom[3] - 0.01, 0.02, 0.02);
+    expect(storiedAlong(over)).toBeGreaterThan(0.5);
+    // Four kilometres off, on a reach of two: the town below the downs, not the downs.
+    expect(storiedAlong(line(epsom[2] + 0.036, epsom[3] - 0.01, 0.001, 0.02))).toBe(0);
+    expect(storiedAlong(line(52.9, -0.9, 0.02, 0.02))).toBe(0);
+    expect(storiedNear(epsom[2], epsom[3], 1000).length).toBeGreaterThan(0);
+  });
+
+  it('adds less for each place more, and never a whole point', () => {
+    const rows: Storied[] = [[54, -2, 1, 1], [54.004, -2, 1, 1], [54.008, -2, 1, 0.7]];
+    const c = line(53.995, -2, 0.02, 0);
+    const one = storiedAlong(c, rows.slice(0, 1));
+    const three = storiedAlong(c, rows);
+    expect(three).toBeGreaterThan(one);
+    expect(three - one).toBeLessThan(one);
+    expect(three).toBeLessThan(1);
   });
 });

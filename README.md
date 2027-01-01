@@ -511,6 +511,16 @@ tells the top of a mountain from the shoulders on the way up; and a named
 spot with an article of its own and no houses (Malham Cove) counts as a
 landmark.
 
+**Ground with a story** counts too. The places the app has something to tell
+about (a right to walk fought for, a film shot there, a line of Pepys or
+Dorothy Wordsworth) are kept as a short list of points, each with a reach, in
+`src/engine/storied.json`, made from the notes and quotations by
+`scripts/build-storied.ts`. A walk that comes within six-tenths of a place's
+reach scores for it, less for each place more, and the nearer ones are tried
+as turning points. It is worth about as much as the best single sight, so it
+tips the choice between walks that are otherwise alike; it does not send a
+walk down a main road to reach a famous common.
+
 **A stop on the way** makes suitable pubs or cafés into turning points, so
 loops go out to one and come back another way, and one-way walks go via one
 before heading for the bus. A place counts only if it comes after the first

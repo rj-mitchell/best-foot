@@ -189,6 +189,14 @@ describe('places of interest', () => {
     expect(byId.n3.kind).toBe('church');
     expect(factsOf(byId.n3, 'km')).toEqual(['Grade II* listed', 'Anglican']);
     expect(servesOf(byId.n4)).toEqual(['Serves pub food and hungarian', 'real ale', 'vegetarian options']);
+    // "yes" and "various" are what a mapper writes in place of a brewery's name: they are not one.
+    const pub = (brewery: string, more: object = {}) => servesOf({ id: 'p', kind: 'pub', lat: 54, lon: -3, info: { brewery, ...more } } as never);
+    expect(pub('yes;various')).toEqual(['beers from several breweries']);
+    expect(pub('yes')).toEqual([]);
+    expect(pub('Jennings;various')).toEqual(['beers from Jennings and others']);
+    expect(pub('Jennings; Robinsons')).toEqual(['beers from Jennings and Robinsons']);
+    expect(pub('free_house')).toEqual([]);
+    expect(pub('yes', { cuisine: 'yes;pizza' })).toEqual(['Serves pizza']);
     expect(byId.n5).toBeUndefined();
     expect(factsOf(byId.n6, 'km')).toEqual(['20 m high']);
     expect(factsOf(byId.n6, 'mi')).toEqual(['66 ft high']);

@@ -167,6 +167,20 @@ const CUISINE: Record<string, string> = {
 };
 const NATIONS = /^(italian|indian|chinese|thai|french|spanish|greek|turkish|mexican|japanese|vietnamese|nepalese|lebanese|american|mediterranean|asian|bangladeshi|pakistani|korean|portuguese|german|polish|persian|moroccan|caribbean|african|european|cornish)$/;
 
+/** What the map says in place of an answer: "yes", "various", "unknown". None of it is the name of a dish or a brewery. */
+const NO_NAME = /^(yes|no|none|unknown|other|others|etc\.?|n\/a|various|multiple|several|many|mixed|varies|changing|local|independent|free[ _]?house)$/i;
+const SEVERAL = /^(various|multiple|several|many|mixed|varies|changing|others?)$/i;
+
+/** "beers from Jennings and Robinsons", "beers from Jennings and others", "beers from several breweries": or nothing, where no brewery is named. */
+function beersOf(tag: string | undefined): string | null {
+  if (!tag || tag.length >= 60) return null;
+  const said = tag.split(/[;,]/).map((b) => words(b)).filter(Boolean);
+  const names = said.filter((b) => !NO_NAME.test(b)).slice(0, 3);
+  const more = said.some((b) => SEVERAL.test(b));
+  if (!names.length) return more ? 'beers from several breweries' : null;
+  return `beers from ${listOf(more ? [...names, 'others'] : names)}`;
+}
+
 /**
  * What a pub, café, restaurant or shop offers, as far as the map records it:
  * "Serves pub food and pizza", "real ale", "vegetarian options".
@@ -175,7 +189,7 @@ export function servesOf(p: Poi): string[] {
   const i = p.info ?? {};
   const out: string[] = [];
   if (i.cuisine) {
-    const dishes = [...new Set(i.cuisine.split(/[;,]/).map((c) => c.trim().toLowerCase()).filter(Boolean))]
+    const dishes = [...new Set(i.cuisine.split(/[;,]/).map((c) => c.trim().toLowerCase()).filter((c) => c && !NO_NAME.test(c)))]
       .slice(0, 4)
       .map((c) => CUISINE[c] ?? (NATIONS.test(c) ? `${cap(c)} food` : words(c)));
     if (dishes.length) out.push(`Serves ${listOf(dishes)}`);
@@ -183,7 +197,8 @@ export function servesOf(p: Poi): string[] {
   if (yes(i.microbrewery)) out.push('brews its own beer');
   if (yes(i.real_ale)) out.push('real ale');
   if (yes(i.real_cider)) out.push('real cider');
-  if (i.brewery && i.brewery !== 'yes' && i.brewery.length < 60) out.push(`beers from ${listOf(i.brewery.split(/[;,]/).map((b) => b.trim()).filter(Boolean).slice(0, 3))}`);
+  const beers = beersOf(i.brewery);
+  if (beers) out.push(beers);
   const veg = i['diet:vegetarian'];
   const vegan = i['diet:vegan'];
   if (veg === 'only' || vegan === 'only') out.push(vegan === 'only' ? 'vegan' : 'vegetarian');

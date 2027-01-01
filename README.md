@@ -85,7 +85,7 @@ everything runs in the browser, on open data.
   pulled down by night on Berkhamsted Common, the Act that wrote the public's
   right to Epsom Downs into law, the crofters who raided a deer forest on
   Lewis, the gates a court ordered unlocked in the Trossachs, the villages
-  emptied for the army and never handed back. Some 140 places, each with a
+  emptied for the army and never handed back. Some 160 places, each with a
   source that is free to read.
 - **On screen.** Where a walk passes somewhere a film or series was made, it
   says which and what the place played: the cove in the wizard film, the

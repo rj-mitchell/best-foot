@@ -70,8 +70,8 @@ function pin(className: string, label = '', drawing = ''): HTMLElement {
   return el;
 }
 
-/** The marks for listed summits: the lists people set out to finish, the lesser lists, the Marilyns, and any summit done. */
-const HILL_MARKS: Record<string, string> = { 'hill-1': '#9a3412', 'hill-2': '#a16207', 'hill-3': '#6b7280', 'hill-done': '#15803d' };
+/** The marks for listed summits: the lists people set out to finish, the lesser lists, and the Marilyns. */
+const HILL_MARKS: Record<string, string> = { 'hill-1': '#9a3412', 'hill-2': '#a16207', 'hill-3': '#6b7280' };
 
 /** A small filled triangle with a white edge, as a picture the map can place. */
 function hillMark(fill: string): ImageData {
@@ -320,7 +320,7 @@ export class MapView {
       paint: { 'text-color': '#ffffff', 'text-halo-color': ['get', 'colour'], 'text-halo-width': 1.2 },
     });
 
-    // Listed summits: a small triangle each, by how well known its list is, and green once done.
+    // Listed summits: a small triangle each, by how well known its list is.
     for (const [name, fill] of Object.entries(HILL_MARKS)) if (!map.hasImage(name)) map.addImage(name, hillMark(fill), { pixelRatio: 2 });
     map.addSource('summits', { type: 'geojson', data: this.hills as never });
     map.addLayer({
@@ -330,7 +330,7 @@ export class MapView {
       minzoom: 9.5,
       layout: {
         visibility: this.showHills ? 'visible' : 'none',
-        'icon-image': ['case', ['==', ['get', 'd'], 1], 'hill-done', ['concat', 'hill-', ['to-string', ['get', 't']]]],
+        'icon-image': ['concat', 'hill-', ['to-string', ['get', 't']]],
         'icon-size': ['interpolate', ['linear'], ['zoom'], 9.5, 0.7, 13, 1],
         'icon-allow-overlap': ['step', ['zoom'], false, 12, true],
         'symbol-sort-key': ['get', 't'],
@@ -389,14 +389,14 @@ export class MapView {
     for (const id of ['access-fill', 'access-edge']) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', show ? 'visible' : 'none');
   }
 
-  /** Show the listed summits or not, with those the walker has done marked as done. */
-  setHills(show: boolean, summits: { done: Record<string, number> }): void {
+  /** Show the listed summits or not. */
+  setHills(show: boolean): void {
     this.showHills = show;
     this.hills = {
       type: 'FeatureCollection',
       features: (show ? HILLS : []).map((h) => ({
         type: 'Feature',
-        properties: { id: h.id, name: h.name, t: labelOf(h.lists)?.tier ?? 3, d: summits.done[h.id] ? 1 : 0 },
+        properties: { id: h.id, name: h.name, t: labelOf(h.lists)?.tier ?? 3 },
         geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
       })),
     };

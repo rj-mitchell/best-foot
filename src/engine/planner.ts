@@ -2,7 +2,7 @@
  * Ties the engine together: loads map data, finds and scores walks, measures
  * climb and time, and looks up public transport for one-way routes.
  */
-import { ALL_LISTS, collecting, hillFor, isNewTop } from './hills';
+import { hillFor } from './hills';
 import { storiedAlong } from './storied';
 import { bboxAround, bboxOfPoints, bearing, fastDist, inBritishIsles, projectOnSegment, tileKey, tilesForBBox, type BBox, type LatLon, type Tile } from './geo';
 import { directionLean, finerLean, finerReason, FINER_WEIGHT, turnRound, type Finer, type Reason } from './direction';
@@ -59,15 +59,11 @@ export interface SuggestRequest {
   surface?: Surface;
   /** Keep to streets and paths with lighting. */
   lit?: boolean;
-  /** For a summit new to the walker (the like "newTop"): the listed summits already done, by their numbers… */
-  done?: number[];
-  /** …and the lists followed, as the bits of HILL_LISTS added up (all of them if not given). */
-  lists?: number;
 }
 
 export type StopWish = 'none' | 'pub' | 'cafe' | 'either';
 export type HillWish = 'any' | 'gentle' | 'hilly';
-export type Like = 'water' | 'summit' | 'woods' | 'history' | 'newTop';
+export type Like = 'water' | 'summit' | 'woods' | 'history';
 
 /** Roads a car, a bus or a taxi can bring you along. */
 const DRIVABLE = /^(living_street|residential|unclassified|road|tertiary|secondary|primary|trunk)(_link)?$/;
@@ -104,9 +100,6 @@ export function likedBy(like: Like, c: { stats: { length: number; scenic: { coas
       // Ground with a story is history too, though nothing stands on it: a common fought for, a moor trespassed on.
       return Math.min(1, sum / 1.8 + (c.coords ? 0.6 * storiedAlong(c.coords) : 0));
     }
-    case 'newTop':
-      // A summit on a list the walker follows, that they have not stood on (see `collecting`).
-      return c.highlights.some((h) => h.name && isNewTop(h)) ? 1 : 0;
   }
 }
 
@@ -116,7 +109,6 @@ const LIKE_LACK: Record<Like, string> = {
   summit: 'goes over a summit',
   woods: 'spends much of its length in woodland',
   history: 'passes much in the way of historic places',
-  newTop: 'reaches a listed summit you have not done',
 };
 
 /** Somewhere to eat or drink close to where a walk ends. */
@@ -710,18 +702,16 @@ export class Planner {
     const wish: StopWish = req.stop ?? 'none';
     const hills: HillWish = req.hills ?? 'any';
     const likes: Like[] = [...new Set(req.likes ?? [])];
-    collecting.lists = req.lists ?? ALL_LISTS;
-    collecting.done = new Set(req.done ?? []);
     const dog = !!req.dog;
     const choosy = wish !== 'none' || hills !== 'any' || likes.length > 0;
     const flatMinutes = (len: number) => walkingMinutes(len, len * 0.02, pace, run);
     /** Places of the wished-for kind that walks could be built around. */
     const viaFor = (gr: Graph): Poi[] | undefined => {
       if (wish === 'none' && !likes.length) return undefined;
-      const want = { summit: likes.includes('summit'), history: likes.includes('history'), water: likes.includes('water'), newTop: likes.includes('newTop') };
+      const want = { summit: likes.includes('summit'), history: likes.includes('history'), water: likes.includes('water') };
       return gr.pois.filter((p) => {
         if (!p.name) return false;
-        if ((want.summit && isTop(p)) || (want.history && isOld(p)) || (want.water && p.kind === 'waterfall') || (want.newTop && isNewTop(p))) return true;
+        if ((want.summit && isTop(p)) || (want.history && isOld(p)) || (want.water && p.kind === 'waterfall')) return true;
         if (wish === 'none' || !wants(wish, p.kind) || (dog && p.dogs === false)) return false;
         const open = openAt(p.hours, new Date(depart.getTime() + flatMinutes(D) * 0.55 * 60000));
         return !open || open.open;

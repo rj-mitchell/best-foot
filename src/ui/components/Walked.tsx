@@ -1,10 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { RouteResult } from '../../engine/planner';
 import type { DoneWalk, Track } from '../done';
-import type { Hill } from '../../engine/hills';
 import { fmtDist, fmtDuration, fmtPace, kinds, type Units } from '../format';
-import type { Summits } from '../summits';
-import { SummitsReached } from './Summits';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -35,16 +32,13 @@ interface FinishProps {
   route: RouteResult;
   track: Track;
   units: Units;
-  /** The listed summits it went over, and the walker's count before this walk. */
-  tops?: Hill[];
-  summits?: Summits;
   onKeep: (rating: number, note: string) => void;
   onDiscard: () => void;
   onResume: () => void;
 }
 
 /** Shown when a walk is stopped: what was walked, and what the walker made of it. */
-export function FinishSheet({ route, track, units, tops, summits, onKeep, onDiscard, onResume }: FinishProps) {
+export function FinishSheet({ route, track, units, onKeep, onDiscard, onResume }: FinishProps) {
   const [rating, setRating] = useState(0);
   const [note, setNote] = useState('');
   const mins = (track.latest - track.started) / 60000;
@@ -59,7 +53,6 @@ export function FinishSheet({ route, track, units, tops, summits, onKeep, onDisc
         {run && track.walked > 300 && mins > 0.5 && <span> · {fmtPace((mins * 60) / (track.walked / 1000), units)}</span>}
         {!whole && <span class="muted"> · of {fmtDist(route.length, units)}</span>}
       </div>
-      {tops && summits && <SummitsReached tops={tops} summits={summits} />}
       <p class="hint">How was it? This is for your own record: it does not change what is suggested.</p>
       <Stars value={rating} onRate={setRating} />
       <textarea class="input walked-note" rows={2} maxLength={500} placeholder="A note for next time (optional)" value={note} onInput={(e) => setNote((e.target as HTMLTextAreaElement).value)} />

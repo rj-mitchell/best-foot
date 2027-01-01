@@ -928,21 +928,5 @@ a { color: var(--green-dark); }
   .print-profile, .print-sheet .service, .print-sheet footer { break-inside: avoid; }
 }
 
-/* Listed summits: the count of each list, and a list opened to tick its hills off */
-.summit-row { position: relative; padding-bottom: 14px; }
-.summit-row.is-off b { color: var(--muted); font-weight: 500; }
-.summit-bar { position: absolute; left: 12px; right: 12px; bottom: 6px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
-.summit-bar span { display: block; height: 100%; background: var(--green); }
-.summit-count { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; }
-.summit-count input { accent-color: var(--green); width: 18px; height: 18px; margin: 0; }
-.summit-list { list-style: none; margin: 8px 0 4px; padding: 0; }
-.summit-list li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
-.summit-list label { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
-.summit-list label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.summit-list input { accent-color: var(--green); width: 20px; height: 20px; margin: 0; flex: none; }
-.summit-map { background: none; border: 0; padding: 4px 2px; color: var(--green-dark); text-decoration: underline; cursor: pointer; }
-.summits-reached { margin: 10px 0 2px; padding: 10px 12px; border-radius: 10px; background: var(--green-tint); }
-.summits-reached ul { list-style: none; margin: 4px 0 0; padding: 0; }
-.summits-reached li { padding: 2px 0; }
+/* The legend's mark for a summit on a hill list */
 .lk-hill { width: 0; height: 0; border-top: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 11px solid #9a3412; background: none; border-radius: 0; }
-.lk-hill.is-done { border-bottom-color: #15803d; }

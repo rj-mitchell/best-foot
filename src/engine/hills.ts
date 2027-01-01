@@ -237,19 +237,6 @@ export function useHills(rows: HillRow[]): void {
 }
 useHills(rows as unknown as HillRow[]);
 
-export const hillById = (id: number): Hill | undefined => byId.get(id);
-
-/**
- * What the walker is collecting, for a search that asks for a summit new to them: the lists they
- * follow, and the summits they have done already. Set when a search begins (see Planner.suggest).
- */
-export const collecting = { lists: ALL_LISTS, done: new Set<number>() };
-
-/** Whether a place on the map is a listed summit the walker follows the list of and has not done. */
-export function isNewTop(p: Spot): boolean {
-  const hill = hillFor(p);
-  return !!hill && (hill.lists & collecting.lists) !== 0 && !collecting.done.has(hill.id);
-}
 
 const RAD = Math.PI / 180;
 /** Metres between two points close together. */
@@ -316,46 +303,4 @@ export function hillFor(p: Spot): Hill | null {
   }
   found.set(p, hill);
   return hill;
-}
-
-/** Metres from a point to the nearest part of the line from a to b. */
-function offLine(lat: number, lon: number, aLat: number, aLon: number, bLat: number, bLon: number): number {
-  const k = Math.cos(lat * RAD);
-  const ax = (aLon - lon) * k, ay = aLat - lat, bx = (bLon - lon) * k, by = bLat - lat;
-  const dx = bx - ax, dy = by - ay;
-  const len = dx * dx + dy * dy;
-  const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
-  const x = ax + t * dx, y = ay + t * dy;
-  return Math.sqrt(x * x + y * y) * 111_195;
-}
-
-/**
- * The listed summits a line (lat, lon, lat, lon…) goes over: those it passes within `within`
- * metres of, in the order it comes to them. A path round the side of a hill is not over it.
- */
-export function hillsAlong(coords: ArrayLike<number>, within = 90): Hill[] {
-  const n = coords.length >> 1;
-  if (n < 1 || !HILLS.length) return [];
-  let south = 90, north = -90, west = 180, east = -180;
-  for (let i = 0; i < n; i++) {
-    const la = coords[2 * i], lo = coords[2 * i + 1];
-    if (la < south) south = la;
-    if (la > north) north = la;
-    if (lo < west) west = lo;
-    if (lo > east) east = lo;
-  }
-  const dLat = within / 111_195;
-  const dLon = dLat / Math.max(0.2, Math.cos(north * RAD));
-  const out: { hill: Hill; at: number }[] = [];
-  for (const h of hillsIn([south - dLat, west - dLon, north + dLat, east + dLon])) {
-    for (let i = 0; i < n; i++) {
-      const j = Math.min(n - 1, i + 1);
-      if (Math.abs(coords[2 * i] - h.lat) > 0.02 && Math.abs(coords[2 * j] - h.lat) > 0.02) continue;
-      if (offLine(h.lat, h.lon, coords[2 * i], coords[2 * i + 1], coords[2 * j], coords[2 * j + 1]) <= within) {
-        out.push({ hill: h, at: i });
-        break;
-      }
-    }
-  }
-  return out.sort((a, b) => a.at - b.at).map((o) => o.hill);
 }

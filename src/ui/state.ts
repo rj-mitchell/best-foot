@@ -71,11 +71,16 @@ const DEFAULTS: Settings = {
 };
 
 const KEY = 'trails.settings.v1';
+const KNOWN_LIKES: Like[] = ['water', 'summit', 'woods', 'history'];
 
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) } : DEFAULTS;
+    if (!raw) return DEFAULTS;
+    const s = { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) };
+    // A wish an earlier version offered and this one does not is let go of.
+    s.likes = (Array.isArray(s.likes) ? s.likes : []).filter((l) => KNOWN_LIKES.includes(l));
+    return s;
   } catch {
     return DEFAULTS;
   }

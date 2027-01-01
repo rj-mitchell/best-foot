@@ -16,7 +16,7 @@ import { gradeOf, hardestStretch } from './elevation';
 import { fastDist } from './geo';
 import { isOld, isTop, likedBy, type Like, type RouteResult } from './planner';
 import { fameOf, goalOf, interestOf, type Highlight } from './suggest';
-import { isNewTop, listOf, topOf } from './hills';
+import { listOf, topOf } from './hills';
 import type { TransitInfo } from './transit';
 import { isRefreshment } from './types';
 
@@ -105,7 +105,7 @@ const NOT_A_SIGHT = /#\s*\d|photo post|\bbench\b/i;
 /** A river is walked beside, and said so where it is: it is not passed. */
 const NOT_PASSED = /^(river|afon)\b|\b(beck|burn|brook|canal|navigation|goit)$/i;
 
-const LIKE_NAME: Record<Like, string> = { water: 'water', summit: 'a summit', woods: 'woodland', history: 'history', newTop: 'a new summit' };
+const LIKE_NAME: Record<Like, string> = { water: 'water', summit: 'a summit', woods: 'woodland', history: 'history' };
 
 export interface WhyContext {
   /** The places the walk was judged by, before the list was tidied for showing. */
@@ -192,7 +192,6 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
     const lead = first.slice(0, first.length - theRiver(goal.name).length);
     const then = !second ? '' : toPlace(second, level).startsWith(lead) ? ` and ${theRiver(second.name!)}` : ` and ${toPlace(second, level)}`;
     const summit = answers('summit', both.some(isTop));
-    const fresh = answers('newTop', both.some(isNewTop));
     const history = answers('history', both.some(isOld));
     // What a hill-walker would say of it first: that it is a Munro, or that nothing in the county is higher.
     const known = both.map((h) => topOf(h) ?? (listOf(h) ? `a ${listOf(h)}` : null));
@@ -210,7 +209,7 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
                 ? `: ${known[0]}, and ${known[1]}`
                 : '';
     // (A hill walk, unless "hilly" has said so already.)
-    out.push(sentence(summit || history || fresh, `${outing(both.some(isTop) && effort !== 'hilly' && effort !== 'flat' ? 'hill' : '')} ${first}${then}${listed}`));
+    out.push(sentence(summit || history, `${outing(both.some(isTop) && effort !== 'hilly' && effort !== 'flat' ? 'hill' : '')} ${first}${then}${listed}`));
   } else if (water && water.length >= 0.25 * L) {
     out.push(sentence(answers('water', true), `${outing()} that follows ${theRiver(water.name)} for ${shareWord(water.length / L) ?? 'a good stretch'} of the way`));
     followsWater = true;
@@ -248,15 +247,6 @@ export function whyWalk(r: RouteResult, ctx: WhyContext, set: RouteResult[]): st
     if (top) {
       said.add(top.id);
       out.push(sentence(answers('summit', true), `it goes over the top of ${top.name}`));
-    }
-  }
-  if (met.has('newTop') && !answered.has('newTop')) {
-    const top = ctx.highlights.find((h) => h.name && isNewTop(h));
-    if (top) {
-      answered.add('newTop');
-      const on = listOf(top);
-      out.push(`${said.has(top.id) ? 'That' : cap(theRiver(top.name!))} is ${on ? `a ${on}` : 'a summit'} you have not done.`);
-      said.add(top.id);
     }
   }
 

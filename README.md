@@ -91,11 +91,7 @@ everything runs in the browser, on open data.
   walk?" and in the list of places, with a line on what the list is ("a walk
   up Ben Lomond, a Munro"; "Leith Hill, the highest point in Surrey"). The
   map marks listed summits with a small triangle; tap one for its name,
-  height and list. **Summits**, under the planner, keeps count of the ones
-  you have done ("Wainwrights 7 of 214"): a summit is ticked when you keep a
-  walk that went over it, and the ones done before can be ticked by hand.
-  Pick **A new summit** and the search looks for walks to one you have not
-  done, on the lists you choose to count.
+  height and list. The app does not keep count of the ones you have done.
 - **Along the way, in pictures.** A strip of photographs taken close to the
   line of the walk, in the order they are come to, each with what it shows,
   how far in it is and who took it. Tap one to see where on the map.
@@ -536,8 +532,7 @@ to take a newer version, get the CSV from hills-database.co.uk and run
 A summit is called by the best-known list it is on, with a line saying what
 that list is, so no list is treated as special. A listed summit counts for
 more as somewhere to go (most for the lists people set out to finish, least
-for a Marilyn). The map marks them. A count of the summits you have done is
-kept on the device, and a search can ask for one you have not done.
+for a Marilyn). The map marks them.
 
 **A stop on the way** makes suitable pubs or cafés into turning points, so
 loops go out to one and come back another way, and one-way walks go via one
@@ -668,9 +663,7 @@ JS, Preact) carry their own open licences.
   the park is named.
 - **A listed summit is known by where it stands.** A top the map marks within
   150 m of the database's summit, or of the same name within 500 m, is taken
-  to be it; one the map does not mark at all is added from the database. A
-  summit is ticked as done when a kept walk's track passed within 75 m of it,
-  or the walk was done in full and its line goes over the top. The Irish
+  to be it; one the map does not mark at all is added from the database. The Irish
   lists (Arderins, Vandeleur-Lynams) are not carried.
 - **The quotations are a collection, not a survey.** They are thickest where
   the famous books are (the Lakes, the southern downs, Wessex, the Highlands,

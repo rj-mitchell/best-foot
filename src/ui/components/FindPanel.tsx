@@ -36,10 +36,6 @@ interface Props {
   onOpenSaved: (route: RouteResult) => void;
   /** Shown under the saved walks. */
   after?: ComponentChildren;
-  /** The walker's count of listed summits, shown below the walks done. */
-  summits?: ComponentChildren;
-  /** The hill lists are to hand, so a summit new to the walker can be asked for. */
-  canBag?: boolean;
   onSearch: () => void;
   onEdit: () => void;
   onSelect: (id: string) => void;
@@ -77,7 +73,7 @@ const LIKES: [Like, string][] = [
   ['history', 'History'],
 ];
 
-export function FindPanel({ settings: s, update, depart, setDepart, find, selected, colourOf, near, searchDepart, saved, last, onOpenSaved, after, summits, canBag, onSearch, onEdit, onSelect, onOpen }: Props) {
+export function FindPanel({ settings: s, update, depart, setDepart, find, selected, colourOf, near, searchDepart, saved, last, onOpenSaved, after, onSearch, onEdit, onSelect, onOpen }: Props) {
   const units: Units = s.units;
   const [optionsOpen, setOptionsOpen] = useState(false);
   const byTime = s.targetKind === 'time';
@@ -273,7 +269,7 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
 
       <h2 class="panel-title">Anything in particular?</h2>
       <div class="chips">
-        {[...LIKES, ...(canBag ? [['newTop', 'A new summit'] as [Like, string]] : [])].map(([id, label]) => {
+        {LIKES.map(([id, label]) => {
           const on = s.likes.includes(id);
           return (
             <label key={id} class={`chip ${on ? 'on' : ''}`}>
@@ -294,7 +290,6 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
       {(s.likes.length > 0 || s.dog || s.lit) && (
         <div class="muted small seg-note">
           {s.likes.length > 0 ? `${run ? 'Runs' : 'Walks'} with more of what you picked come first. ` : ''}
-          {canBag && s.likes.includes('newTop') ? 'A new summit is one on a hill list that you have not ticked off: see Summits, below. ' : ''}
           {s.dog ? `Routes with fewer stiles are preferred${run ? '' : ', stops that say no dogs are left out, and ones that welcome them preferred'}. ` : ''}
           {s.lit ? 'For after dark: keeps to streets and paths with lighting where the map records it, and to streets among houses where it does not say.' : ''}
         </div>
@@ -370,7 +365,6 @@ export function FindPanel({ settings: s, update, depart, setDepart, find, select
         </section>
       )}
       {after}
-      {summits}
     </div>
   );
 }

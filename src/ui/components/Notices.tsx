@@ -193,6 +193,10 @@ function Privacy() {
           the United Kingdom and picks out those for the route itself.
         </li>
         <li>
+          <b>A pub's or café's own website</b>, where the map has no opening hours for it: nothing about you. This site, not your browser,
+          reads the place's page (once a week at most) and passes on only the hours it states.
+        </li>
+        <li>
           <b>Wikipedia, Wikidata and Wikimedia Commons</b>: the places a route passes, for what is written about them and their photographs;
           and, for the photographs from along the way, a handful of points on the route itself.
         </li>

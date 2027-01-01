@@ -304,7 +304,8 @@ who asks until it goes stale (try it with `npx wrangler pages dev dist`). Where
 the app is served without it, the app asks MET Norway itself.
 `functions/api/gusts.ts` does the same for gust speeds and the chance of rain
 from Open-Meteo, and `functions/api/floods.ts` for the Environment Agency's
-flood warnings. `functions/api/warnings.ts` fetches the whole of MeteoAlarm's
+flood warnings. `functions/api/hours.ts` reads a place's own web page for its opening hours
+where the map has none (see below). `functions/api/warnings.ts` fetches the whole of MeteoAlarm's
 feed of Met Office warnings, keeps it four minutes, and picks out those whose
 outlines take in the place asked about.
 
@@ -739,6 +740,13 @@ JS, Preact) carry their own open licences.
   marks them so (access or foot "customers"); prices and opening times are not
   known to the app. A walk counts as a paid trail when three-tenths or more of
   it is on such paths, which is a rule of thumb.
+- **Hours from a place's own website** fill some of the gaps. Where the map
+  has a web address for a pub or café but no hours, the site's function reads
+  that one page and takes the hours if the page states them in the form
+  search engines read (schema.org). About one site in eight does. The page is
+  asked for once a week at most, under the function's own name, and not at
+  all if the site's robots.txt asks robots to keep out; listings sites such
+  as WhatPub are never read. Such hours are shown as "its website says".
 - **Opening hours are patchy.** They come from OpenStreetMap, where only some
   places have them recorded: about one pub in seven and three cafés in ten,
   in a count of some 6,000 across Britain and Ireland at the start of 2027.

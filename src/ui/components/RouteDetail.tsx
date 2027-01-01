@@ -7,6 +7,7 @@ import type { TransitInfo } from '../../engine/transit';
 import type { PrintJob } from './PrintView';
 import { isRefreshment, type Poi } from '../../engine/types';
 import { factsOf, hasMore, knownArticle, readAbout, readAboutInTurn, saysNothing, servesOf, typeOf, type Article, type Photo } from '../about';
+import { siteHours } from '../sitehours';
 import { leadOrder, readStoryInTurn } from '../story';
 import { hillFor, labelOf, listOf, topOf } from '../../engine/hills';
 import { Pictures } from './Pictures';
@@ -203,8 +204,20 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
   const offerAbout = written || !!found || (found === undefined && !!place.info?.wikipedia);
   const name = place.name ?? POI_LABEL[place.kind] ?? 'Place';
   const stop = isRefreshment(place.kind) || place.kind === 'shop';
-  const open = stop ? openAt(place.hours, arrive) : null;
-  const week = stop && open ? weekOf(place.hours, arrive) : null;
+  // Where the map has no hours, the place's own website may: it is asked quietly.
+  const [fromSite, setFromSite] = useState<string | null>(null);
+  useEffect(() => {
+    setFromSite(null);
+    if (!stop || place.hours || !place.web) return;
+    let live = true;
+    void siteHours(place.web).then((h) => live && setFromSite(h));
+    return () => {
+      live = false;
+    };
+  }, [place.id]);
+  const hours = place.hours ?? fromSite ?? undefined;
+  const open = stop ? openAt(hours, arrive) : null;
+  const week = stop && open ? weekOf(hours, arrive) : null;
   const [allHours, setAllHours] = useState(false);
   // Where the place is on OpenStreetMap, for anyone who knows its hours and would add them.
   const osm = /^[nwr]\d+$/.test(place.id) ? `https://www.openstreetmap.org/${{ n: 'node', w: 'way', r: 'relation' }[place.id[0] as 'n' | 'w' | 'r']}/${place.id.slice(1)}` : null;
@@ -243,8 +256,8 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
               </span>
             ) : (
               <span class="muted">
-                {place.hours ? `Hours: ${place.hours}` : 'Opening hours not on the map'}
-                {!place.hours && osm && (
+                {hours ? `Hours: ${hours}` : 'Opening hours not on the map'}
+                {!hours && osm && (
                   <>
                     {' ('}
                     <a href={osm} target="_blank" rel="noopener noreferrer" title="Add this place's hours to OpenStreetMap, and they will show here for everyone">
@@ -255,6 +268,7 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
                 )}
               </span>
             )}
+            {open && !place.hours && <span class="muted"> (its website says)</span>}
             {week && (
               <>
                 <span class="muted"> · </span>
@@ -289,7 +303,9 @@ function PlaceRow({ place, where, arrive, best, units, onFocus }: { place: Poi; 
                 <span>{l.days}</span> {l.times}
               </div>
             ))}
-            <div class="along-week-note">{week.seasonal ? 'This month’s hours, as OpenStreetMap has them.' : 'As OpenStreetMap has them.'} Worth a call if it matters.</div>
+            <div class="along-week-note">
+              {!place.hours ? 'As its own website gives them.' : week.seasonal ? 'This month’s hours, as OpenStreetMap has them.' : 'As OpenStreetMap has them.'} Worth a call if it matters.
+            </div>
           </div>
         )}
         {stop && place.kind !== 'shop' && (

@@ -1,8 +1,9 @@
 /** Not asking twice: timetables kept on the device, forecasts kept by the site. */
 import { describe, expect, it } from 'vitest';
 import { agentFor, answer, keepFor, upstreamFor } from '../functions/api/weather';
+import { gustsFor } from '../functions/api/gusts';
 import { remembering, type Keeper } from '../src/engine/remember';
-import { forecast } from '../src/ui/weather';
+import { forecast, gusts } from '../src/ui/weather';
 
 function memory(): Keeper & { m: Map<string, unknown> } {
   const m = new Map<string, unknown>();
@@ -146,5 +147,54 @@ describe('the app and the forecast', () => {
     }) as unknown as typeof fetch;
     expect(await forecast({ lat: 51.5, lon: -0.5 }, 120, net, 5)).toHaveLength(1);
     expect(asked).toEqual(['/api/weather?lat=51.50&lon=-0.50&alt=100', 'https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=51.50&lon=-0.50&altitude=100']);
+  });
+});
+
+describe('gusts, from a second service', () => {
+  const OM = 'https://api.open-meteo.com/v1/forecast?latitude=54.07&longitude=-2.15&hourly=wind_gusts_10m&wind_speed_unit=ms&timeformat=unixtime&forecast_days=10';
+  const good = JSON.stringify({ hourly: { time: [1800000000, 1800003600], wind_gusts_10m: [12.5, 14] } });
+
+  it('asks only about places in Britain and Ireland, to the kilometre', () => {
+    expect(gustsFor(new URLSearchParams('lat=54.07123&lon=-2.15456'))).toBe(OM);
+    expect(gustsFor(new URLSearchParams('lat=40.7&lon=-74'))).toBeNull();
+    expect(gustsFor(new URLSearchParams('lat=54'))).toBeNull();
+  });
+
+  it('keeps a real answer, and neither keeps nor passes on a refusal dressed as one', async () => {
+    const m = new Map<string, Response>();
+    const store = { match: async (k: string) => m.get(k)?.clone(), put: async (k: string, r: Response) => void m.set(k, r) };
+    const url = new URL('https://bestfoot.example/api/gusts?lat=54.071&lon=-2.154');
+    const other = { to: gustsFor, has: '"wind_gusts_10m"' };
+    const asked: string[] = [];
+    // Told the day's allowance is spent, with a 200: nothing is kept.
+    const spent = async (u: string) => (asked.push(u), new Response('{"error":true,"reason":"Daily API request limit exceeded."}'));
+    const no = await answer(url, store, spent, () => {}, 0, other);
+    expect(no.status).toBe(502);
+    expect(m.size).toBe(0);
+    const waits: Promise<unknown>[] = [];
+    const yes = await answer(url, store, async (u: string) => (asked.push(u), new Response(good)), (p) => waits.push(p), 0, other);
+    await Promise.all(waits);
+    expect(await yes.text()).toBe(good);
+    expect(asked).toEqual([OM, OM]);
+    // Asked again, it answers from what it kept.
+    await answer(url, store, spent, () => {}, 0, other);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('is asked through the site first, and by the browser itself when the site cannot say', async () => {
+    const asked: string[] = [];
+    const net = (async (u: string) => {
+      asked.push(u);
+      return u.startsWith('/api/') ? new Response('{"error":"no forecast"}', { status: 502 }) : new Response(good);
+    }) as unknown as typeof fetch;
+    const g = await gusts({ lat: 54.07123, lon: -2.15456 }, net, 5);
+    expect([...g]).toEqual([[1800000000000, 12.5], [1800003600000, 14]]);
+    expect(asked).toEqual(['/api/gusts?lat=54.07&lon=-2.15', OM]);
+    // Within the hour the same square is not asked about again.
+    await gusts({ lat: 54.0744, lon: -2.1512 }, net, 50 * 60000);
+    expect(asked).toHaveLength(2);
+    // With neither to be had it fails, and the forecast is shown without gusts.
+    const down = (async () => new Response('', { status: 503 })) as unknown as typeof fetch;
+    await expect(gusts({ lat: 50, lon: -5 }, down, 0)).rejects.toThrow();
   });
 });

@@ -4,6 +4,10 @@
  *
  * It is asked for a place rounded to about a kilometre, which is all the
  * weather needs and all it gets told about where the walk is.
+ *
+ * MET Norway gives gust speeds for the Nordic countries only, so those come
+ * from a second service, Open-Meteo (free to sites that charge nothing), asked
+ * in the same way. The forecast stands without them if they cannot be had.
  */
 import type { LatLon } from '../engine/geo';
 import type { Units } from './format';
@@ -101,6 +105,58 @@ export function forecast(at: LatLon, altitude?: number, fetchFn: typeof fetch = 
   return hours;
 }
 
+const GUSTS = 'https://api.open-meteo.com/v1/forecast';
+const OWN_GUSTS = '/api/gusts';
+
+/** The strongest gust in each hour, in metres a second, by the time the hour ends (ms): Open-Meteo's reply. */
+export function readGusts(json: any): Map<number, number> {
+  const out = new Map<number, number>();
+  const times = json?.hourly?.time;
+  const gusts = json?.hourly?.wind_gusts_10m;
+  if (!Array.isArray(times) || !Array.isArray(gusts)) return out;
+  times.forEach((t: unknown, i: number) => {
+    if (typeof t === 'number' && typeof gusts[i] === 'number') out.set(t * 1000, gusts[i]);
+  });
+  return out;
+}
+
+const gustCache = new Map<string, { at: number; gusts: Promise<Map<number, number>> }>();
+
+/** Gusts near a place, hour by hour. Asked for once an hour per square kilometre. Throws if they cannot be had. */
+export function gusts(at: LatLon, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<Map<number, number>> {
+  const lat = at.lat.toFixed(2);
+  const lon = at.lon.toFixed(2);
+  const key = `${lat},${lon}`;
+  const hit = gustCache.get(key);
+  if (hit && now - hit.at < 2 * FRESH) return hit.gusts;
+  const read = async (url: string) => {
+    const res = await fetchFn(url, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const got = readGusts(await res.json());
+    if (!got.size) throw new Error('No gusts');
+    return got;
+  };
+  // Through this site first (functions/api/gusts.ts), so that the service hears from the site and not the
+  // walker; straight to it if the site has been told its allowance is spent, or is served without the function.
+  const got = read(`${OWN_GUSTS}?lat=${lat}&lon=${lon}`).catch(() =>
+    read(`${GUSTS}?latitude=${lat}&longitude=${lon}&hourly=wind_gusts_10m&wind_speed_unit=ms&timeformat=unixtime&forecast_days=10`),
+  );
+  gustCache.set(key, { at: now, gusts: got });
+  got.catch(() => gustCache.delete(key));
+  return got;
+}
+
+/** The forecast with each period given its strongest gust, where one is known. */
+export function withGusts(hours: Hour[], known: Map<number, number> | null): Hour[] {
+  if (!known?.size) return hours;
+  return hours.map((h) => {
+    // A gust figure is for the hour just gone, so a period's gusts are those of the hours ending within it.
+    let top = -1;
+    for (let k = 1; k <= h.span; k++) top = Math.max(top, known.get(h.t + k * 3600000) ?? -1);
+    return top < 0 ? h : { ...h, gust: Math.max(top, h.wind, h.gust ?? 0) };
+  });
+}
+
 /** A picture for each kind of weather. */
 export function symbolOf(h: Pick<Hour, 'sym' | 'night'>): string {
   const s = h.sym;
@@ -148,6 +204,8 @@ export interface Outlook {
   coarse: boolean;
   coldest: number;
   windiest: number;
+  /** The strongest gust, if the forecast has gusts. */
+  gust: number | null;
 }
 
 /**
@@ -197,26 +255,28 @@ export function outlook(all: Hour[], depart: number, minutes: number): Outlook |
   const feels = coldest <= lo - 3 ? `, feeling like ${deg(coldest)}${windiest >= 5.5 ? ' in the wind' : ''}` : '';
   const strength = windiest < 5.5 ? 'Light winds' : windiest < 10.8 ? 'A fresh breeze' : windiest < 17.2 ? 'Strong winds' : 'Gale-force winds';
   const dir = COMPASS[Math.round(gusty.from / 45) % 8];
-  const line = `${skyWord}, ${range}${feels}. ${strength}${windiest >= 3 ? `, ${fmtWind(windiest)} from the ${dir}` : ''}.`;
+  // Declared here, used below: the line gives the figures, the warnings say what they mean.
+  const line = (gusting: string) => `${skyWord}, ${range}${feels}. ${strength}${windiest >= 3 ? `, ${fmtWind(windiest)} from the ${dir}` : ''}${gusting}.`;
 
   // What came before matters for what is underfoot: a frost the night before, a day of rain. (Only
   // what the forecast still covers is known: for a walk setting off now, that is nothing.)
   const before = (h: number) => all.filter((x) => x.t < depart && x.t + x.span * 3600000 > depart - h * 3600000);
   const nightLow = Math.min(lo, ...before(12).map((h) => h.temp));
   const rainBefore = before(24).reduce((a, h) => a + h.rain, 0);
-  // The forecast gives gusts for the Nordic countries only: where it gives none, say what gusts usually do.
+  // Gusts come from a second service: if it could not be reached, say what gusts usually do.
   const gustsKnown = hours.some((h) => h.gust !== undefined);
   const gust = Math.max(windiest, ...hours.map((h) => h.gust ?? 0));
-  const gusting = gust >= windiest + 2.5 ? `, gusting ${fmtWind(gust)}` : '';
+  // Worth saying when they are well above the steady wind and strong enough to be felt.
+  const gusting = gustsKnown && gust >= windiest + 2.5 && gust >= 9 ? `, gusting ${fmtWind(gust)}` : '';
   const hardest = Math.max(...hours.map(rate));
   const uv = Math.max(0, ...hours.map((h) => h.uv ?? 0));
   const falling = total >= 0.6 && frozen !== 'snow';
 
   const warnings: string[] = [];
   if (hours.some((h) => h.sym.includes('thunder'))) warnings.push('Thunder is forecast: keep off high and open ground.');
-  if (windiest >= 17.2 || gust >= 24.5) warnings.push(`Gales${gusting}: exposed ground will be hard going and can be dangerous, and branches come down in woods.`);
-  else if (windiest >= 13.5 || gust >= 20) warnings.push(`Strong winds${gusting}: expect to be pushed about on ridges and open ground.`);
-  else if (gust >= 15.5) warnings.push(`Gusty: up to ${fmtWind(gust)} at times, and more on high or open ground.`);
+  if (windiest >= 17.2 || gust >= 24.5) warnings.push(`${windiest >= 17.2 ? 'Gales' : 'Gale-force gusts'}: exposed ground will be hard going and can be dangerous, and branches come down in woods.`);
+  else if (windiest >= 13.5 || gust >= 20) warnings.push(`${windiest >= 13.5 ? 'Strong winds' : 'Strong gusts'}: expect to be pushed about on ridges and open ground.`);
+  else if (gust >= 15.5) warnings.push('Gusty: enough to unsteady you on high or open ground, and stronger there than forecast.');
   else if (!gustsKnown && windiest >= 10) warnings.push(`Windy: gusts usually run about half as strong again as the steady wind, so say ${fmtWind(windiest * 1.5)}, and more on high or open ground.`);
   if (frozen === 'snow' && total >= 1) warnings.push('Snow is forecast: paths may be hidden, and the hills are a different undertaking under it.');
   // Ice: the air need not be below freezing for the ground to be, least of all after a clear night.
@@ -236,7 +296,7 @@ export function outlook(all: Hour[], depart: number, minutes: number): Outlook |
   const usual = hours[Math.floor(hours.length / 2)];
   const symbol = symbolOf(wetHour && wetShare >= 0.3 ? wetHour : (hours.find((h) => (SKY.find(([re]) => re.test(h.sym))?.[1] ?? 'Cloudy') === sky) ?? usual));
 
-  return { hours, line, wet, warn: warnings.length ? warnings.slice(0, 3).join(' ') : null, warnings: warnings.slice(0, 3), symbol, coarse, coldest, windiest };
+  return { hours, line: line(gusting), wet, warn: warnings.length ? warnings.slice(0, 3).join(' ') : null, warnings: warnings.slice(0, 3), symbol, coarse, coldest, windiest, gust: gustsKnown ? gust : null };
 }
 
 /** The highest point of a walk, if it is far enough above the start for its weather to differ: where, and how high. */
@@ -254,5 +314,6 @@ export function topLine(o: Outlook, ele: number, units: Units): string {
   const lo = Math.min(...o.hours.map((h) => h.temp));
   const height = units === 'mi' ? `${Math.round((ele * 3.28084) / 100) * 100} ft` : `${Math.round(ele / 10) * 10} m`;
   const feels = o.coldest <= lo - 3 ? `, feeling like ${deg(o.coldest)}` : '';
-  return `At the highest point (about ${height}): ${deg(lo)}${feels}, wind ${fmtWind(o.windiest)}.`;
+  const gusting = o.gust != null && o.gust >= o.windiest + 2.5 && o.gust >= 9 ? `, gusting ${fmtWind(o.gust)}` : '';
+  return `At the highest point (about ${height}): ${deg(lo)}${feels}, wind ${fmtWind(o.windiest)}${gusting}.`;
 }

@@ -16,18 +16,25 @@ export function agentFor(origin: string): string {
   return `bestfoot-weather/1 ${origin}`;
 }
 
-/** The forecast address for what was asked, or null if it is not a place this app covers. */
-export function upstreamFor(q: URLSearchParams): string | null {
+/** The place asked about, to two decimals of a degree, or null if it is not one this app covers. */
+export function placeOf(q: URLSearchParams): { lat: string; lon: string } | null {
   const lat = Number(q.get('lat'));
   const lon = Number(q.get('lon'));
   if (!q.get('lat') || !q.get('lon') || !isFinite(lat) || !isFinite(lon)) return null;
   // Britain and Ireland, with room to spare: nobody needs this for anywhere else.
   if (lat < 49 || lat > 61.5 || lon < -11.5 || lon > 2.5) return null;
+  return { lat: lat.toFixed(2), lon: lon.toFixed(2) };
+}
+
+/** The forecast address for what was asked, or null if it is not a place this app covers. */
+export function upstreamFor(q: URLSearchParams): string | null {
+  const at = placeOf(q);
+  if (!at) return null;
   const alt = q.get('alt');
   const height = alt == null || alt === '' ? null : Number(alt);
   if (height != null && (!isFinite(height) || height < 0 || height > 1400)) return null;
   // Square kilometres and fifty-metre steps of height: the same question from the same hillside is one question.
-  const where = `lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}${height == null ? '' : `&altitude=${Math.round(height / 50) * 50}`}`;
+  const where = `lat=${at.lat}&lon=${at.lon}${height == null ? '' : `&altitude=${Math.round(height / 50) * 50}`}`;
   return `https://api.met.no/weatherapi/locationforecast/2.0/complete?${where}`;
 }
 
@@ -50,8 +57,10 @@ export async function answer(
   fetchFn: (url: string, init: { headers: Record<string, string> }) => Promise<Response>,
   later: (p: Promise<unknown>) => void = () => {},
   now = Date.now(),
+  /** Another question for another service (functions/api/gusts.ts): its address, and what a real answer has in it. */
+  other?: { to: (q: URLSearchParams) => string | null; has: string },
 ): Promise<Response> {
-  const upstream = upstreamFor(url.searchParams);
+  const upstream = (other?.to ?? upstreamFor)(url.searchParams);
   if (!upstream) return new Response('{"error":"lat and lon, within Britain and Ireland"}', { status: 400, headers: { 'Content-Type': 'application/json' } });
   const kept = await store?.match(upstream).catch(() => undefined);
   if (kept) return kept;
@@ -63,6 +72,8 @@ export async function answer(
   }
   if (!res.ok) return new Response('{"error":"no forecast"}', { status: res.status === 429 ? 503 : 502, headers: { 'Content-Type': 'application/json' } });
   const body = await res.text();
+  // A refusal dressed as an answer is not kept, or passed on as one.
+  if (other && !body.includes(other.has)) return new Response('{"error":"no forecast"}', { status: 502, headers: { 'Content-Type': 'application/json' } });
   const out = () =>
     new Response(body, {
       headers: {

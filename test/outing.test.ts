@@ -7,7 +7,7 @@ import { readAbout, saysNothing } from '../src/ui/about';
 import { RIDE_NAME, rideKind, rideSvg } from '../src/ui/transport';
 import { accessLand } from '../src/ui/access';
 import { fmtWhen } from '../src/ui/format';
-import { forecast, highPoint, outlook, readForecast, topLine, type Hour } from '../src/ui/weather';
+import { forecast, highPoint, outlook, readForecast, readGusts, topLine, withGusts, type Hour } from '../src/ui/weather';
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -47,10 +47,16 @@ describe('the forecast for a walk', () => {
   it('warns of gusts, downpours, ground left wet, heat and strong sun', () => {
     // A breeze that gusts: the gusts are what knock a walker about.
     const gusty = outlook(full([[0, 9, 9, 0, 'cloudy', 17], [1, 9, 10, 0, 'cloudy', 21]]), T0, 90)!;
-    expect(gusty.warnings).toEqual(['Strong winds, gusting 45 mph: expect to be pushed about on ridges and open ground.']);
-    expect(outlook(full([[0, 9, 7, 0, 'cloudy', 16]]), T0, 60)!.warn).toMatch(/^Gusty: up to 35 mph at times/);
-    expect(outlook(full([[0, 9, 18, 0, 'cloudy', 27]]), T0, 60)!.warn).toMatch(/^Gales, gusting 60 mph: .*branches come down in woods\.$/);
-    // Where the forecast gives no gusts (anywhere outside the Nordic countries), a stiff wind says what gusts usually do.
+    expect(gusty.line).toBe('Cloudy, 9°, feeling like 5° in the wind. A fresh breeze, 20 mph from the west, gusting 45 mph.');
+    expect(gusty.warnings).toEqual(['Strong gusts: expect to be pushed about on ridges and open ground.']);
+    expect(gusty.gust).toBe(21);
+    expect(outlook(full([[0, 9, 7, 0, 'cloudy', 16]]), T0, 60)!.warn).toMatch(/^Gusty: enough to unsteady you/);
+    const gale = outlook(full([[0, 9, 18, 0, 'cloudy', 27]]), T0, 60)!;
+    expect(gale.line).toMatch(/Gale-force winds, 40 mph from the west, gusting 60 mph\.$/);
+    expect(gale.warn).toMatch(/^Gales: .*branches come down in woods\.$/);
+    // Gusts barely above the steady wind, or too light to feel, are not worth a word.
+    expect(outlook(full([[0, 9, 3, 0, 'cloudy', 6]]), T0, 60)!.line).toBe('Cloudy, 9°. Light winds, 5 mph from the west.');
+    // With no gusts to be had (the second service could not be reached), a stiff wind says what gusts usually do.
     expect(outlook(full([[0, 9, 11, 0, 'cloudy']]), T0, 60)!.warnings).toEqual(['Windy: gusts usually run about half as strong again as the steady wind, so say 35 mph, and more on high or open ground.']);
     expect(outlook(full([[0, 9, 8, 0, 'cloudy']]), T0, 60)!.warnings).toEqual([]);
     // A cloudburst in an otherwise middling day.
@@ -135,6 +141,25 @@ describe('the forecast for a walk', () => {
     expect(asked[2]).toBe('/api/weather?lat=50.00&lon=-5.00');
   });
 
+  it('puts the second service’s gusts on the forecast’s hours', () => {
+    const at = (h: number) => (T0 + h * 3600000) / 1000;
+    // A gust figure is the strongest of the hour just gone: the one stamped 10:00 belongs to the hour from 9.
+    const known = readGusts({ hourly: { time: [at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8)], wind_gusts_10m: [30, 12, 14, null, 9, 9, 9, 22, 9] } });
+    expect(known.size).toBe(8);
+    const got = withGusts(hours([[0, 8, 6, 0, 'cloudy'], [1, 8, 6, 0, 'cloudy'], [2, 8, 6, 0, 'cloudy'], [3, 8, 15, 0, 'cloudy', true]]), known);
+    // Hour by hour; none where the service gave none; and a six-hour period takes the strongest within it
+    // (never less than the steady wind, since the two come from different models).
+    expect(got.map((h) => h.gust)).toEqual([12, 14, undefined, 22]);
+    expect(withGusts(hours([[3, 8, 25, 0, 'cloudy', true]]), known)[0].gust).toBe(25);
+    const o = outlook(got, T0, 120)!;
+    expect(o.line).toBe('Cloudy, 8°, feeling like 5° in the wind. A fresh breeze, 15 mph from the west, gusting 30 mph.');
+    // A reply that is not a forecast gives nothing, and the hours are left as they were.
+    expect(readGusts({ error: true }).size).toBe(0);
+    const plain = hours([[0, 8, 6, 0, 'cloudy']]);
+    expect(withGusts(plain, new Map())).toBe(plain);
+    expect(withGusts(plain, null)).toBe(plain);
+  });
+
   it('gives the top of a hill its own forecast only when it is well above the start', () => {
     expect(highPoint({ dist: [0, 2000, 4000], ele: [150, 930, 150] })).toEqual({ dist: 2000, ele: 930, start: 150 });
     expect(highPoint({ dist: [0, 2000, 4000], ele: [150, 330, 150] })).toBeNull();
@@ -143,6 +168,8 @@ describe('the forecast for a walk', () => {
     const up = outlook(hours([[0, 1, 14, 0, 'cloudy', false, -6]]), T0, 60)!;
     expect(topLine(up, 931, 'km')).toBe('At the highest point (about 930 m): 1°, feeling like −6°, wind 30 mph.');
     expect(topLine(up, 931, 'mi')).toBe('At the highest point (about 3100 ft): 1°, feeling like −6°, wind 30 mph.');
+    const blowy = outlook(full([[0, 1, 14, 0, 'cloudy', 24]]), T0, 60)!;
+    expect(topLine(blowy, 931, 'km')).toMatch(/wind 30 mph, gusting 55 mph\.$/);
   });
 });
 

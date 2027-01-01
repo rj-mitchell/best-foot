@@ -181,6 +181,10 @@ function Privacy() {
           passes the question on without saying who asked; only if that fails does your browser ask MET Norway itself.
         </li>
         <li>
+          <b>Open-Meteo</b>: the same, for how hard the wind will gust. It is asked through this site too, and by your browser when the
+          site's share of its free allowance is spent.
+        </li>
+        <li>
           <b>Wikipedia, Wikidata and Wikimedia Commons</b>: the places a route passes, for what is written about them and their photographs;
           and, for the photographs from along the way, a handful of points on the route itself.
         </li>
@@ -298,7 +302,11 @@ function Terms() {
           <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">
             CC BY 4.0
           </a>
-          , put into words by the app.
+          , put into words by the app. Gust speeds:{' '}
+          <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">
+            Open-Meteo
+          </a>
+          , also CC BY 4.0.
         </li>
         <li>
           About the places, and the story of a walk: text from{' '}

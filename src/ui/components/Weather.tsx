@@ -2,12 +2,15 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { RouteResult } from '../../engine/planner';
 import { cumulative, pointAt } from '../follow';
 import { fmtClock, type Units } from '../format';
-import { forecast, highPoint, outlook, symbolOf, topLine, type Hour } from '../weather';
+import { forecast, gusts, highPoint, outlook, symbolOf, topLine, withGusts, type Hour } from '../weather';
 
 /** The forecast for the hours the walk would take, and for its highest point if that is well above the start. */
 export function Weather({ route, depart, units }: { route: RouteResult; depart: string; units: Units }) {
   const [low, setLow] = useState<Hour[] | null | undefined>(undefined);
   const [high, setHigh] = useState<Hour[] | null>(null);
+  // Gusts come from a second service, and the forecast is shown without waiting for them.
+  const [lowGusts, setLowGusts] = useState<Map<number, number> | null>(null);
+  const [highGusts, setHighGusts] = useState<Map<number, number> | null>(null);
   const top = useMemo(() => highPoint(route.profile), [route.id]);
   // Asked again when the hour changes, not with every tick of the clock.
   const hour = Math.floor(Date.parse(depart) / 3600000);
@@ -16,6 +19,11 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
     let live = true;
     setLow(undefined);
     setHigh(null);
+    setLowGusts(null);
+    setHighGusts(null);
+    gusts(route.start)
+      .then((g) => live && setLowGusts(g))
+      .catch(() => undefined);
     forecast(route.start, route.profile?.ele[0])
       .then((h) => live && setLow(h))
       .catch(() => live && setLow(null));
@@ -25,6 +33,9 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
       forecast(where, top.ele)
         .then((h) => live && setHigh(h))
         .catch(() => undefined);
+      gusts(where)
+        .then((g) => live && setHighGusts(g))
+        .catch(() => undefined);
     }
     return () => {
       live = false;
@@ -33,7 +44,7 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
 
   if (low === undefined) return null;
   const start = Date.parse(depart);
-  const o = low && outlook(low, start, route.minutes);
+  const o = low && outlook(withGusts(low, lowGusts), start, route.minutes);
   if (!o) {
     return low === null ? (
       <section>
@@ -42,7 +53,7 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
       </section>
     ) : null;
   }
-  const up = high && top ? outlook(high, start, route.minutes) : null;
+  const up = high && top ? outlook(withGusts(high, highGusts), start, route.minutes) : null;
   // What the tops add to the valley's warnings: the same kind of warning said once, the graver place winning.
   const kind = (w: string) => w.split(/[:,(]/)[0];
   const higher = up ? up.warnings.filter((w) => !o.warnings.some((x) => kind(x) === kind(w))) : [];
@@ -94,6 +105,14 @@ export function Weather({ route, depart, units }: { route: RouteResult; depart: 
         <a href="https://www.met.no/en" target="_blank" rel="noopener noreferrer">
           MET Norway
         </a>
+        {o.gust != null && (
+          <>
+            , gusts from{' '}
+            <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">
+              Open-Meteo
+            </a>
+          </>
+        )}
         .
       </div>
     </section>

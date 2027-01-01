@@ -68,9 +68,10 @@ everything runs in the browser, on open data.
   on footbridges and in shade), cold, heavy rain or the mud and full streams
   it leaves behind, fog, heat and strong sun; no more than three at once, the
   gravest first. A walk that climbs high has a separate line for its top, and
-  any warnings that apply only up there. (MET Norway forecasts gusts for
-  the Nordic countries only, so here a windy day is given with what gusts
-  usually add to the steady wind.)
+  any warnings that apply only up there. Gust speeds come from a second
+  service (MET Norway gives them for the Nordic countries only): "Strong
+  winds, 25 mph from the west, gusting 45 mph". If that service cannot be
+  reached, a windy day is given with what gusts usually add.
 - **The story of a walk.** Under "Why this walk?", what is known of the ground
   it covers: the fell it climbs, the common it crosses, the river or the old
   road it follows, each with what it is, the part of its past most worth
@@ -285,6 +286,7 @@ that is not a file: `functions/api/weather.ts`, a Pages Function that fetches
 each square kilometre's forecast from MET Norway once and hands it to everyone
 who asks until it goes stale (try it with `npx wrangler pages dev dist`). Where
 the app is served without it, the app asks MET Norway itself.
+`functions/api/gusts.ts` does the same for gust speeds from Open-Meteo.
 
 Three small files go up with the app and matter only on Cloudflare Pages.
 `public/_headers` says what browsers are told about every file: the page may
@@ -576,7 +578,8 @@ used for, so they are worth reading before publishing it widely.
 | Country and county tops | [Wikipedia](https://en.wikipedia.org)'s lists | Names and places only, in `src/engine/hills.ts`. |
 | What writers said | [Project Gutenberg](https://www.gutenberg.org) and the [Internet Archive](https://archive.org) | Passages by authors who died before 1956, so out of copyright in the UK and Ireland; chosen by hand, each checked word for word against the text it is from (spelling left as printed), and shipped with the app in `src/ui/voices.json` as place, position, reach, author, work, year, words and source. |
 | Photographs of places | [Wikimedia Commons](https://commons.wikimedia.org), by way of Wikipedia | Each under its own free licence; credited and linked beside the photograph. |
-| Weather | [MET Norway](https://api.met.no) Locationforecast | CC BY 4.0. Asked for directly from the browser, with coordinates rounded to about a kilometre. |
+| Weather | [MET Norway](https://api.met.no) Locationforecast | CC BY 4.0. Asked for through the site's own function (or by the browser if that fails), with coordinates rounded to about a kilometre. |
+| Gust speeds | [Open-Meteo](https://open-meteo.com/) forecast | CC BY 4.0; free for non-commercial use, under 10,000 requests a day. Asked for the same way. |
 | Open access land (England) | [Natural England](https://naturalengland-defra.opendata.arcgis.com) CRoW Act 2000 access layer | © Natural England. Contains Ordnance Survey data © Crown copyright. Open Government Licence. |
 | Topographic base map | [OpenTopoMap](https://opentopomap.org) | CC-BY-SA. |
 | Standard base map | OpenStreetMap tile servers | Subject to the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/); not suitable for heavy use. |
@@ -605,6 +608,13 @@ What these terms ask of whoever publishes the app, beyond what the code does:
   (`functions/api/weather.ts`), which keeps each forecast until the service
   says it is stale and names the site in its User-Agent, as the terms ask. The
   terms themselves are to be read and accepted by a person.
+- **Open-Meteo** is free to sites that charge nothing and show no
+  advertising, up to 10,000 requests a day, and counts them by the address
+  they come from. A Pages Function shares its addresses with many other
+  sites, so `functions/api/gusts.ts` will sometimes be told the allowance is
+  spent; the walker's browser then asks for itself, and if that fails too the
+  forecast is shown without gusts. If the site ever carried advertising or
+  charged, this would need Open-Meteo's paid plan or another source.
 - **Transitous** is asked as little as can be: stops and timetables once
   fetched are kept on the device for six hours (`src/engine/remember.ts`), so
   a search repeated, or a saved route reopened, asks nothing.
@@ -650,9 +660,10 @@ JS, Preact) carry their own open licences.
   times, only where to look them up. Cliff edges, rivers in spate, snow and
   ice are not known about.
 - **The forecast is a forecast**, for the start of the walk (and the highest
-  point of a high one), from MET Norway. It has no gust speeds or chance of
-  rain for these islands, and beyond about two and a half days it is in
-  six-hour steps. It needs a connection.
+  point of a high one), from MET Norway, with gust speeds from Open-Meteo.
+  The two come from different weather models, so now and then the gusts sit
+  oddly with the steady wind. There is no chance of rain for these islands,
+  and beyond about two and a half days the forecast is in six-hour steps. It needs a connection.
 - **The story is only as good as the article.** It is told of things the map
   links to Wikipedia, or that have an article of the same name close by; a
   loved place with no article has no story, and a thin article gives a thin
